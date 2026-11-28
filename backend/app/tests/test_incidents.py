@@ -26,3 +26,17 @@ async def test_incidents_deduplicate_exact_evidence_and_enforce_lifecycle(client
         assert (await service.transition_incident(user, first.id, "RESOLVED")).status == "RESOLVED"
         with pytest.raises(ValueError, match="not allowed"):
             await service.transition_incident(user, first.id, "INVESTIGATING")
+
+
+@pytest.mark.asyncio
+async def test_incident_listing_is_scoped_to_its_owned_workspace(client):
+    async with get_sessionmaker()() as db:
+        user = User(clerk_id=f"incident-list-{uuid4()}", email=f"incident-list-{uuid4()}@example.test")
+        first, second = Workspace(name="first"), Workspace(name="second")
+        db.add_all([user, first, second])
+        await db.flush()
+        db.add_all([WorkspaceMember(workspace_id=first.id, user_id=user.id, role="owner"), WorkspaceMember(workspace_id=second.id, user_id=user.id, role="owner")])
+        service = MetricTraceService(db)
+        await service.create_incident(user, first.id, "First", {"report": "one"})
+        await service.create_incident(user, second.id, "Second", {"report": "two"})
+        assert [incident.title for incident in await service.incidents_for_user(user, first.id)] == ["First"]
