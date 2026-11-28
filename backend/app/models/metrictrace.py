@@ -93,6 +93,7 @@ class MetricIncident(Base):
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="OPEN")
     evidence_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     evidence: Mapped[dict] = mapped_column(JSON, nullable=False)
+    transition_history: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 

@@ -24,6 +24,8 @@ async def test_incidents_deduplicate_exact_evidence_and_enforce_lifecycle(client
         assert (await service.transition_incident(user, first.id, "ACKNOWLEDGED")).status == "ACKNOWLEDGED"
         assert (await service.transition_incident(user, first.id, "INVESTIGATING")).status == "INVESTIGATING"
         assert (await service.transition_incident(user, first.id, "RESOLVED")).status == "RESOLVED"
+        assert first.transition_history[-1]["from"] == "INVESTIGATING"
+        assert first.transition_history[-1]["to"] == "RESOLVED"
         with pytest.raises(ValueError, match="not allowed"):
             await service.transition_incident(user, first.id, "INVESTIGATING")
 

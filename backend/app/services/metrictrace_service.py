@@ -98,6 +98,9 @@ class MetricTraceService:
         allowed = {"OPEN": {"ACKNOWLEDGED", "RESOLVED"}, "ACKNOWLEDGED": {"INVESTIGATING", "RESOLVED"}, "INVESTIGATING": {"RESOLVED"}, "RESOLVED": {"REOPENED"}, "REOPENED": {"ACKNOWLEDGED", "INVESTIGATING", "RESOLVED"}}
         if status not in allowed.get(incident.status, set()):
             raise ValueError("Incident transition is not allowed from its current status.")
+        history = list(incident.transition_history or [])
+        history.append({"from": incident.status, "to": status, "at": datetime.now(timezone.utc).isoformat()})
+        incident.transition_history = history
         incident.status = status
         await self.db.flush()
         return incident
