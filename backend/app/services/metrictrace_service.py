@@ -241,7 +241,7 @@ class MetricTraceService:
         checkpoint = (await self.db.execute(select(CdcCheckpoint).where(CdcCheckpoint.source_id == source_id).with_for_update())).scalars().first()
         report = validate_cdc_batch(events, checkpoint.acknowledged_lsn if checkpoint else None)
         if checkpoint is None:
-            checkpoint = CdcCheckpoint(workspace_id=workspace_id, source_id=source_id)
+            checkpoint = CdcCheckpoint(workspace_id=workspace_id, source_id=source_id, accepted_event_count=0)
             self.db.add(checkpoint)
         checkpoint.acknowledged_lsn = report["acknowledgement_lsn"]
         checkpoint.accepted_event_count += report["accepted_count"]
