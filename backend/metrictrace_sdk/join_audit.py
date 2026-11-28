@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -39,6 +41,30 @@ def _profile(connection: Any, table: str, columns: list[str]) -> dict[str, int]:
     distinct = connection.execute(f"SELECT COUNT(*) FROM (SELECT {quoted} FROM {_quote(table)} WHERE NOT ({null_check}) GROUP BY {quoted})").fetchone()[0]
     duplicates = connection.execute(f"SELECT COUNT(*) FROM (SELECT {quoted} FROM {_quote(table)} WHERE NOT ({null_check}) GROUP BY {quoted} HAVING COUNT(*) > 1)").fetchone()[0]
     return {"rows": int(rows), "distinct_non_null_keys": int(distinct), "duplicate_key_groups": int(duplicates), "null_key_rows": int(null_rows)}
+
+
+def _fingerprint(paths: Mapping[str, Path], sql: str, limits: LocalReplayLimits, report: dict[str, Any]) -> str:
+    """Bind cardinality evidence to immutable inputs and execution bounds."""
+    payload = {
+        "datasets": {
+            name: {
+                "path": str(path),
+                "size": path.stat().st_size,
+                "mtime_ns": path.stat().st_mtime_ns,
+            }
+            for name, path in sorted(paths.items())
+        },
+        "sql": sql,
+        "limits": {
+            "memory_limit": limits.memory_limit,
+            "threads": limits.threads,
+            "timeout_seconds": limits.timeout_seconds,
+        },
+        "report": report,
+    }
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    ).hexdigest()
 
 
 def audit_sql_joins(
@@ -113,6 +139,14 @@ def audit_sql_joins(
                 "interpretation": "Cardinality evidence only; whether duplication is a defect requires business context.",
             })
         aggregates = [aggregate.sql(dialect="duckdb") for aggregate in statement.find_all(exp.AggFunc)]
-        return {"supported": bool(audits), "joins": audits, "uncertainty": uncertainty, "aggregations": aggregates, "tables": sorted(paths)}
+        report = {
+            "supported": bool(audits),
+            "joins": audits,
+            "uncertainty": uncertainty,
+            "aggregations": aggregates,
+            "tables": sorted(paths),
+        }
+        report["fingerprint"] = _fingerprint(paths, statement.sql(dialect="duckdb"), limits, report)
+        return report
     finally:
         connection.close()
