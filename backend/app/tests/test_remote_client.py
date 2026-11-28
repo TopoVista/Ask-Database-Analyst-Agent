@@ -1,15 +1,19 @@
 from __future__ import annotations
 
-from metrictrace_sdk.client import MetricTraceClient
+import json
+
+from metrictrace_sdk.client import MetricTraceClient, RemoteMetricTraceError
 from metrictrace_sdk.cli import main
-from metrictrace_sdk.models import IncidentTransitionRequest, StaticLineageRequest
+from metrictrace_sdk.models import CdcIngestRequest, IncidentTransitionRequest, StaticLineageRequest
 
 
 def test_public_sdk_exports_static_lineage_types():
+    from metrictrace_sdk import CdcIngestRequest as PublicCdcRequest
     from metrictrace_sdk import StaticLineageRequest as PublicRequest
     from metrictrace_sdk import StaticLineageResult
 
     assert PublicRequest is StaticLineageRequest
+    assert PublicCdcRequest is CdcIngestRequest
     assert StaticLineageResult(lineage={"source_tables": []}).lineage == {"source_tables": []}
 
 
@@ -64,6 +68,34 @@ def test_remote_client_handles_incident_lifecycle_requests(monkeypatch):
     ]
 
 
+def test_remote_client_sends_bounded_cdc_events(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = {}
+
+    def request(method, path, json=None):
+        captured.update(method=method, path=path, json=json)
+        return {"checkpoint_lsn": "0/B", "accepted_count": 1}
+
+    monkeypatch.setattr(client, "_request", request)
+    result = client.ingest_cdc_events(
+        "source/1",
+        CdcIngestRequest(
+            "workspace-id",
+            [{"event_id": "event-1", "operation": "INSERT", "commit_lsn": "0/B"}],
+        ),
+    )
+
+    assert result == {"checkpoint_lsn": "0/B", "accepted_count": 1}
+    assert captured == {
+        "method": "POST",
+        "path": "/api/v1/metrictrace/sources/source%2F1/cdc-events",
+        "json": {
+            "workspace_id": "workspace-id",
+            "events": [{"event_id": "event-1", "operation": "INSERT", "commit_lsn": "0/B"}],
+        },
+    }
+
+
 def test_remote_lineage_cli_uses_typed_client(monkeypatch, capsys):
     class FakeClient:
         def __init__(self, base_url, token):
@@ -80,3 +112,44 @@ def test_remote_lineage_cli_uses_typed_client(monkeypatch, capsys):
         "--workspace-id", "workspace-id", "--sql", "SELECT * FROM orders", "--tables", "orders",
     ]) == 0
     assert '"source_tables": ["orders"]' in capsys.readouterr().out
+
+
+def test_remote_cdc_cli_uses_typed_client(monkeypatch, capsys, tmp_path):
+    events = tmp_path / "events.json"
+    events.write_text('[{"event_id":"event-1","operation":"INSERT","commit_lsn":"0/B"}]')
+
+    class FakeClient:
+        def __init__(self, base_url, token):
+            assert (base_url, token) == ("https://metrictrace.example", "token")
+
+        def ingest_cdc_events(self, source_id, request):
+            assert source_id == "source-id"
+            assert request.workspace_id == "workspace-id"
+            assert request.events[0]["commit_lsn"] == "0/B"
+            return {"checkpoint_lsn": "0/B", "accepted_count": 1}
+
+    monkeypatch.setattr("metrictrace_sdk.client.MetricTraceClient", FakeClient)
+    assert main([
+        "remote-cdc-ingest", "--api-url", "https://metrictrace.example", "--token", "token",
+        "--workspace-id", "workspace-id", "--source-id", "source-id", "--events", str(events),
+    ]) == 0
+    assert '"checkpoint_lsn": "0/B"' in capsys.readouterr().out
+
+
+def test_remote_cli_returns_stable_remote_error(monkeypatch, capsys):
+    class FakeClient:
+        def __init__(self, base_url, token):
+            pass
+
+        def get_replay(self, replay_id):
+            raise RemoteMetricTraceError(503, "remote_error", "Service unavailable")
+
+    monkeypatch.setattr("metrictrace_sdk.client.MetricTraceClient", FakeClient)
+    assert main([
+        "replay-status", "--api-url", "https://metrictrace.example", "--token", "token",
+        "--replay-id", "replay-id",
+    ]) == 2
+    assert json.loads(capsys.readouterr().out) == {
+        "ok": False,
+        "error": {"code": "remote_error", "message": "Service unavailable", "status_code": 503},
+    }

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 from metrictrace_sdk.models import (
+    CdcIngestRequest,
     FourWayReplayRequest,
     IncidentTransitionRequest,
     ReplayResult,
@@ -31,15 +33,29 @@ class MetricTraceClient:
             import httpx
         except ImportError as exc:
             raise RuntimeError("Install metrictrace-lite[remote] for remote API support.") from exc
-        with httpx.Client(timeout=self.timeout_seconds) as client:
-            response = client.request(method, f"{self.base_url}{path}", headers=self._headers(), json=json)
+        try:
+            with httpx.Client(timeout=self.timeout_seconds) as client:
+                response = client.request(
+                    method, f"{self.base_url}{path}", headers=self._headers(), json=json
+                )
+        except httpx.HTTPError as exc:
+            raise RemoteMetricTraceError(
+                0, "remote_unavailable", "Remote MetricTrace request could not be completed."
+            ) from exc
         if response.is_error:
             try:
                 detail = response.json().get("detail", "Remote MetricTrace request failed")
             except ValueError:
                 detail = "Remote MetricTrace request failed"
             raise RemoteMetricTraceError(response.status_code, "remote_error", str(detail))
-        return response.json()
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise RemoteMetricTraceError(
+                response.status_code,
+                "remote_protocol_error",
+                "Remote MetricTrace returned an invalid JSON response.",
+            ) from exc
 
     def run_four_way_replay(self, request: FourWayReplayRequest) -> ReplayResult:
         data = self._request("POST", "/api/v1/metrictrace/replays", request.__dict__)
@@ -57,14 +73,19 @@ class MetricTraceClient:
         return StaticLineageResult(lineage=data["lineage"])
 
     def list_incidents(self, workspace_id: str) -> list[dict[str, Any]]:
-        from urllib.parse import quote
         return self._request("GET", f"/api/v1/metrictrace/incidents?workspace_id={quote(workspace_id, safe='')}")["incidents"]
 
     def transition_incident(self, incident_id: str, request: IncidentTransitionRequest) -> dict[str, Any]:
-        from urllib.parse import quote
-
         return self._request(
             "POST",
             f"/api/v1/metrictrace/incidents/{quote(incident_id, safe='')}/transition",
+            request.__dict__,
+        )
+
+    def ingest_cdc_events(self, source_id: str, request: CdcIngestRequest) -> dict[str, Any]:
+        """Submit a bounded event batch to an explicitly CDC-enabled remote source."""
+        return self._request(
+            "POST",
+            f"/api/v1/metrictrace/sources/{quote(source_id, safe='')}/cdc-events",
             request.__dict__,
         )
