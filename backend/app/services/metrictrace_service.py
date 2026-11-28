@@ -703,6 +703,14 @@ class MetricTraceService:
         fingerprint = hashlib.sha256(json.dumps({"policy": policy.definition_hash, "dataset": dataset.content_hash, "baseline": definitions[baseline_definition_id].normalized_sql_hash, "candidate": definitions[candidate_definition_id].normalized_sql_hash, "report": report}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         shadow = ShadowExecution(workspace_id=workspace.id, policy_id=policy.id, baseline_definition_id=baseline_definition_id, candidate_definition_id=candidate_definition_id, dataset_version_id=dataset.id, status=status, input_fingerprint=fingerprint, report=report)
         self.db.add(shadow)
+        if status != PASS:
+            incident_evidence = {"kind": "shadow_execution", "shadow_fingerprint": fingerprint, "status": status}
+            incident_fingerprint = hashlib.sha256(json.dumps(incident_evidence, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            incident = (await self.db.execute(select(MetricIncident).where(MetricIncident.workspace_id == workspace.id, MetricIncident.evidence_fingerprint == incident_fingerprint))).scalars().first()
+            if incident is None:
+                self.db.add(MetricIncident(workspace_id=workspace.id, title="Shadow regression gate failed", evidence_fingerprint=incident_fingerprint, evidence=incident_evidence))
+            elif incident.status == "RESOLVED":
+                incident.status = "REOPENED"
         await self.db.flush()
         return {"id": str(shadow.id), "status": shadow.status, "policy_id": str(policy.id), "input_fingerprint": fingerprint, "report": report}
 
