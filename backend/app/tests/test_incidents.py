@@ -1,0 +1,28 @@
+from __future__ import annotations
+
+from uuid import uuid4
+
+import pytest
+
+from app.models.database import get_sessionmaker
+from app.models.metrictrace import Workspace, WorkspaceMember
+from app.models.user import User
+from app.services.metrictrace_service import MetricTraceService
+
+
+@pytest.mark.asyncio
+async def test_incidents_deduplicate_exact_evidence_and_enforce_lifecycle(client):
+    async with get_sessionmaker()() as db:
+        user = User(clerk_id=f"incident-{uuid4()}", email=f"incident-{uuid4()}@example.test")
+        workspace = Workspace(name="incidents")
+        db.add_all([user, workspace])
+        await db.flush()
+        db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="owner"))
+        service = MetricTraceService(db)
+        first = await service.create_incident(user, workspace.id, "Contract failed", {"evaluation_id": "x", "status": "FAIL"})
+        assert (await service.create_incident(user, workspace.id, "Different title", {"evaluation_id": "x", "status": "FAIL"})).id == first.id
+        assert (await service.transition_incident(user, first.id, "ACKNOWLEDGED")).status == "ACKNOWLEDGED"
+        assert (await service.transition_incident(user, first.id, "INVESTIGATING")).status == "INVESTIGATING"
+        assert (await service.transition_incident(user, first.id, "RESOLVED")).status == "RESOLVED"
+        with pytest.raises(ValueError, match="not allowed"):
+            await service.transition_incident(user, first.id, "INVESTIGATING")

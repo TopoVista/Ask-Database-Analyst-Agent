@@ -37,6 +37,7 @@ from app.models.metrictrace import (
     MetricDefinition,
     MetricObservation,
     MetricLineageSnapshot,
+    MetricIncident,
     MetricPromotion,
     MetricSource,
     ReplayCell,
@@ -77,6 +78,29 @@ class MetricTraceService:
         self.db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="owner"))
         await self.db.flush()
         return workspace
+
+    async def create_incident(self, user: User, workspace_id: UUID, title: str, evidence: dict) -> MetricIncident:
+        await self._owned_workspace(user, workspace_id)
+        fingerprint = hashlib.sha256(json.dumps(evidence, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        existing = (await self.db.execute(select(MetricIncident).where(MetricIncident.workspace_id == workspace_id, MetricIncident.evidence_fingerprint == fingerprint))).scalars().first()
+        if existing:
+            return existing
+        incident = MetricIncident(workspace_id=workspace_id, title=title, evidence_fingerprint=fingerprint, evidence=evidence)
+        self.db.add(incident)
+        await self.db.flush()
+        return incident
+
+    async def transition_incident(self, user: User, incident_id: UUID, status: str) -> MetricIncident:
+        incident = await self.db.get(MetricIncident, incident_id)
+        if incident is None:
+            raise LookupError("Incident not found")
+        await self._owned_workspace(user, incident.workspace_id)
+        allowed = {"OPEN": {"ACKNOWLEDGED", "RESOLVED"}, "ACKNOWLEDGED": {"INVESTIGATING", "RESOLVED"}, "INVESTIGATING": {"RESOLVED"}, "RESOLVED": {"REOPENED"}, "REOPENED": {"ACKNOWLEDGED", "INVESTIGATING", "RESOLVED"}}
+        if status not in allowed.get(incident.status, set()):
+            raise ValueError("Incident transition is not allowed from its current status.")
+        incident.status = status
+        await self.db.flush()
+        return incident
 
     async def _owned_workspace(self, user: User, workspace_id: UUID) -> Workspace:
         result = await self.db.execute(
