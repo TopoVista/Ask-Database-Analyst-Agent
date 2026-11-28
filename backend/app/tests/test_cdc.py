@@ -27,6 +27,8 @@ def test_cdc_batch_preserves_commit_order_deduplicates_and_acknowledges_latest_l
 
 
 def test_cdc_batch_rejects_lsn_regression_and_conflicting_duplicates():
+    with pytest.raises(CdcError, match="format"):
+        validate_cdc_batch([{"event_id": "bad", "operation": "INSERT", "commit_lsn": "+0/A"}])
     with pytest.raises(CdcError, match="cannot move backwards"):
         validate_cdc_batch([{"event_id": "a", "operation": "DELETE", "commit_lsn": "0/9"}], "0/A")
     with pytest.raises(CdcError, match="conflicting"):
