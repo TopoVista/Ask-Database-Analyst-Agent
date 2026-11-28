@@ -1,0 +1,14 @@
+"use client";
+import { useAuth } from "@clerk/nextjs";
+import { useQuery } from "@tanstack/react-query";
+import { AlertTriangle } from "lucide-react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { getReplayWorkspace, listMetricIncidents } from "@/lib/api";
+
+export default function IncidentsPage() {
+  const { getToken, isLoaded, userId } = useAuth();
+  const workspace = useQuery({ queryKey: ["metrictrace", "replay-workspace"], queryFn: async () => getReplayWorkspace(await getToken()), enabled: isLoaded && Boolean(userId), retry: false });
+  const incidents = useQuery({ queryKey: ["metrictrace", "incidents", workspace.data?.workspace_id], queryFn: async () => listMetricIncidents(workspace.data!.workspace_id, await getToken()), enabled: Boolean(workspace.data?.workspace_id), retry: false });
+  return <section className="space-y-6"><Card><CardHeader><Badge className="w-fit border-accent/20 bg-accent/10 text-accent">Evidence-bound lifecycle</Badge><CardTitle className="mt-3 text-3xl">Incidents</CardTitle><CardDescription>Only incidents created from supplied deterministic evidence appear here. Alerts are not fabricated.</CardDescription></CardHeader></Card><Card><CardHeader><CardTitle>Current incidents</CardTitle></CardHeader><CardContent>{incidents.isLoading ? <p className="text-sm text-muted-fg">Loading incidents…</p> : incidents.data?.incidents.length ? <div className="space-y-3">{incidents.data.incidents.map((incident) => <div key={incident.id} className="rounded-xl border border-white/10 p-4"><div className="flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-accent" /><p className="font-medium">{incident.title}</p><Badge>{incident.status}</Badge></div><p className="mt-2 break-all font-mono text-xs text-muted-fg">{incident.evidence_fingerprint}</p></div>)}</div> : <p className="text-sm text-muted-fg">No evidence-bound incidents in this workspace.</p>}</CardContent></Card></section>;
+}
