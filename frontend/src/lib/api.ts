@@ -377,6 +377,9 @@ export interface MetricIncidentRead { id: string; title: string; status: string;
 export async function listMetricIncidents(workspaceId: string, token?: string | null) {
   return apiFetch<{ incidents: MetricIncidentRead[] }>(`/api/v1/metrictrace/incidents?workspace_id=${encodeURIComponent(workspaceId)}`, token);
 }
+export async function transitionMetricIncident(id: string, status: "ACKNOWLEDGED" | "INVESTIGATING" | "RESOLVED" | "REOPENED", token?: string | null) {
+  return apiFetch<{ id: string; status: string }>(`/api/v1/metrictrace/incidents/${encodeURIComponent(id)}/transition`, token, { method: "POST", body: JSON.stringify({ status }) });
+}
 
 export async function createPostgresSource(input: {
   workspace_id: string;
