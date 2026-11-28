@@ -373,7 +373,7 @@ export async function listMetricSources(workspaceId: string, token?: string | nu
   return apiFetch<{ sources: MetricSourceRead[] }>(`/api/v1/metrictrace/sources?workspace_id=${encodeURIComponent(workspaceId)}`, token);
 }
 
-export interface MetricIncidentRead { id: string; title: string; status: string; evidence_fingerprint: string; created_at: string; updated_at: string; }
+export interface MetricIncidentRead { id: string; title: string; status: string; evidence_fingerprint: string; transition_history: Array<{ from: string; to: string; at: string }>; created_at: string; updated_at: string; }
 export async function listMetricIncidents(workspaceId: string, token?: string | null) {
   return apiFetch<{ incidents: MetricIncidentRead[] }>(`/api/v1/metrictrace/incidents?workspace_id=${encodeURIComponent(workspaceId)}`, token);
 }
