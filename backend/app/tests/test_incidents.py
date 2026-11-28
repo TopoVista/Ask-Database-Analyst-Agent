@@ -55,3 +55,16 @@ async def test_incident_api_creates_lists_and_transitions_authoritative_state(cl
     transitioned = await client.post(f"/api/v1/metrictrace/incidents/{incident['id']}/transition", json={"status": "ACKNOWLEDGED"})
     assert transitioned.status_code == 200
     assert transitioned.json()["status"] == "ACKNOWLEDGED"
+
+
+async def test_failed_persisted_contract_evaluation_opens_evidence_bound_incident(client):
+    fixture = (await client.post("/api/v1/metrictrace/demo")).json()
+    created = await client.post("/api/v1/metrictrace/contracts", json={"workspace_id": fixture["workspace_id"], "name": "Impossible revenue maximum", "contracts": [{"id": "revenue-cap", "type": "maximum", "table": "source_data", "column": "amount_inr", "value": "1"}]})
+    assert created.status_code == 201, created.text
+    contract_id = created.json()["contract"]["id"]
+    evaluated = await client.post(f"/api/v1/metrictrace/contracts/{contract_id}/evaluations", json={"workspace_id": fixture["workspace_id"], "dataset_version_id": fixture["inputs"]["old_dataset_version"]})
+    assert evaluated.status_code == 201, evaluated.text
+    assert evaluated.json()["evaluation"]["status"] == "FAIL"
+    incidents = await client.get(f"/api/v1/metrictrace/incidents?workspace_id={fixture['workspace_id']}")
+    assert incidents.status_code == 200
+    assert incidents.json()["incidents"][0]["title"] == "Contract evaluation fail"
