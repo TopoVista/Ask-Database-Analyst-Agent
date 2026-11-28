@@ -6,10 +6,10 @@ description: Profile the real cardinality behavior of supported equality joins a
 # MetricTrace — SQL Join Auditor
 
 Use this skill to examine an executed join's evidence, rather than guessing
-from SQL text. It uses MetricTrace Lite's deterministic join-audit engine over
-explicitly authorized CSV or Parquet files. It requires Python 3.11+ and
-`metrictrace-lite`; it requires no AI key, account, Docker daemon, or network
-connection.
+from SQL text. It uses the included deterministic join-audit runner over
+explicitly authorized CSV or Parquet files. It requires Python 3.11+ with the
+declared dependencies; it requires no AI key, account, Docker daemon, or
+network connection.
 
 ## Activation and boundaries
 
@@ -44,9 +44,10 @@ names, or claim that a flagged risk proves a business error.
 ## Invocation
 
 ```bash
-metrictrace join-audit \
+python scripts/run_join_audit.py \
   --dataset-manifest datasets.json \
-  --sql-file candidate_metric.sql
+  --sql-file candidate_metric.sql \
+  --allow-root .
 ```
 
 `datasets.json` maps logical SQL table names to local files, for example:
@@ -57,14 +58,13 @@ metrictrace join-audit \
 
 The command emits structured JSON. Exit code `0` means the audit executed,
 not that every join is safe. Exit code `2` represents invalid or unauthorized
-inputs, `3` a policy/resource rejection, and `4` an execution failure.
+inputs and `4` an execution failure.
 
 ## Supported execution modes
 
-- Local CLI: validated on Windows with Python 3.11.
-- Local MCP: `audit_local_sql_joins`, after setting
-  `METRICTRACE_ALLOWED_DATA_DIRS` to authorized roots.
-- Remote MetricTrace execution is not implemented for this skill.
+- Standalone local Python script: validated on Windows with Python 3.11.
+- Agent hosts that can run local Python and read `SKILL.md` may invoke the
+  script. Do not claim MCP, remote, CI-hosted, Linux, or macOS compatibility.
 
 ## Security and error handling
 

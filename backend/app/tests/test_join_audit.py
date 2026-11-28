@@ -14,6 +14,7 @@ def test_join_audit_profiles_actual_duplicate_keys_unmatched_rows_and_amplificat
     )
 
     assert report["supported"] is True
+    assert len(report["fingerprint"]) == 64
     assert report["aggregations"] == ["SUM(orders.amount)"]
     join = report["joins"][0]
     assert join["joined_rows"] == 3
@@ -31,4 +32,5 @@ def test_join_audit_returns_uncertainty_for_non_equality_join_predicates(tmp_pat
     report = audit_sql_joins({"left_table": str(left), "right_table": str(right)}, "SELECT * FROM left_table JOIN right_table ON left_table.id < right_table.id")
 
     assert report["supported"] is False
+    assert len(report["fingerprint"]) == 64
     assert report["uncertainty"]

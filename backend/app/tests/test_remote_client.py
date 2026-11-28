@@ -1,15 +1,19 @@
 from __future__ import annotations
 
-from metrictrace_sdk.client import MetricTraceClient
+import json
+
+from metrictrace_sdk.client import MetricTraceClient, RemoteMetricTraceError
 from metrictrace_sdk.cli import main
-from metrictrace_sdk.models import StaticLineageRequest
+from metrictrace_sdk.models import CdcIngestRequest, IncidentTransitionRequest, StaticLineageRequest
 
 
 def test_public_sdk_exports_static_lineage_types():
+    from metrictrace_sdk import CdcIngestRequest as PublicCdcRequest
     from metrictrace_sdk import StaticLineageRequest as PublicRequest
     from metrictrace_sdk import StaticLineageResult
 
     assert PublicRequest is StaticLineageRequest
+    assert PublicCdcRequest is CdcIngestRequest
     assert StaticLineageResult(lineage={"source_tables": []}).lineage == {"source_tables": []}
 
 
@@ -34,6 +38,113 @@ def test_remote_client_sends_typed_static_lineage_request(monkeypatch):
     }
 
 
+def test_remote_client_lists_workspace_scoped_sources_and_versions(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = []
+
+    def request(method, path, json=None):
+        captured.append({"method": method, "path": path, "json": json})
+        if path.startswith("/api/v1/metrictrace/sources?"):
+            return {"sources": [{"id": "source-1"}]}
+        return {"dataset_versions": [{"id": "version-1"}]}
+
+    monkeypatch.setattr(client, "_request", request)
+
+    assert client.list_data_sources("workspace with space") == [{"id": "source-1"}]
+    assert client.list_dataset_versions("workspace with space") == [{"id": "version-1"}]
+    assert captured == [
+        {
+            "method": "GET",
+            "path": "/api/v1/metrictrace/sources?workspace_id=workspace%20with%20space",
+            "json": None,
+        },
+        {
+            "method": "GET",
+            "path": "/api/v1/metrictrace/replay-options?workspace_id=workspace%20with%20space",
+            "json": None,
+        },
+    ]
+
+
+def test_remote_client_queues_snapshot_for_authorized_scope(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = {}
+
+    def request(method, path, json=None):
+        captured.update(method=method, path=path, json=json)
+        return {"job_id": "capture-1", "status": "QUEUED"}
+
+    monkeypatch.setattr(client, "_request", request)
+
+    assert client.capture_snapshot("workspace with space", "source/1") == {
+        "job_id": "capture-1",
+        "status": "QUEUED",
+    }
+    assert captured == {
+        "method": "POST",
+        "path": "/api/v1/metrictrace/sources/source%2F1/captures?workspace_id=workspace%20with%20space",
+        "json": None,
+    }
+
+
+def test_remote_client_handles_incident_lifecycle_requests(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = []
+
+    def request(method, path, json=None):
+        captured.append({"method": method, "path": path, "json": json})
+        if method == "GET":
+            return {"incidents": [{"id": "incident-1", "status": "OPEN"}]}
+        return {"id": "incident-1", "status": "ACKNOWLEDGED"}
+
+    monkeypatch.setattr(client, "_request", request)
+
+    assert client.list_incidents("workspace with space") == [{"id": "incident-1", "status": "OPEN"}]
+    assert client.transition_incident(
+        "incident/1", IncidentTransitionRequest("ACKNOWLEDGED")
+    ) == {"id": "incident-1", "status": "ACKNOWLEDGED"}
+    assert captured == [
+        {
+            "method": "GET",
+            "path": "/api/v1/metrictrace/incidents?workspace_id=workspace%20with%20space",
+            "json": None,
+        },
+        {
+            "method": "POST",
+            "path": "/api/v1/metrictrace/incidents/incident%2F1/transition",
+            "json": {"status": "ACKNOWLEDGED"},
+        },
+    ]
+
+
+def test_remote_client_sends_bounded_cdc_events(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = {}
+
+    def request(method, path, json=None):
+        captured.update(method=method, path=path, json=json)
+        return {"checkpoint_lsn": "0/B", "accepted_count": 1}
+
+    monkeypatch.setattr(client, "_request", request)
+    result = client.ingest_cdc_events(
+        "source/1",
+        CdcIngestRequest(
+            "workspace-id",
+            [{"event_id": "event-1", "operation": "INSERT", "commit_lsn": "0/B"}],
+        ),
+    )
+
+    assert result == {"checkpoint_lsn": "0/B", "accepted_count": 1}
+    assert captured == {
+        "method": "POST",
+        "path": "/api/v1/metrictrace/sources/source%2F1/cdc-events",
+        "json": {
+            "workspace_id": "workspace-id",
+            "events": [{"event_id": "event-1", "operation": "INSERT", "commit_lsn": "0/B"}],
+        },
+    }
+
+
 def test_remote_lineage_cli_uses_typed_client(monkeypatch, capsys):
     class FakeClient:
         def __init__(self, base_url, token):
@@ -50,3 +161,44 @@ def test_remote_lineage_cli_uses_typed_client(monkeypatch, capsys):
         "--workspace-id", "workspace-id", "--sql", "SELECT * FROM orders", "--tables", "orders",
     ]) == 0
     assert '"source_tables": ["orders"]' in capsys.readouterr().out
+
+
+def test_remote_cdc_cli_uses_typed_client(monkeypatch, capsys, tmp_path):
+    events = tmp_path / "events.json"
+    events.write_text('[{"event_id":"event-1","operation":"INSERT","commit_lsn":"0/B"}]')
+
+    class FakeClient:
+        def __init__(self, base_url, token):
+            assert (base_url, token) == ("https://metrictrace.example", "token")
+
+        def ingest_cdc_events(self, source_id, request):
+            assert source_id == "source-id"
+            assert request.workspace_id == "workspace-id"
+            assert request.events[0]["commit_lsn"] == "0/B"
+            return {"checkpoint_lsn": "0/B", "accepted_count": 1}
+
+    monkeypatch.setattr("metrictrace_sdk.client.MetricTraceClient", FakeClient)
+    assert main([
+        "remote-cdc-ingest", "--api-url", "https://metrictrace.example", "--token", "token",
+        "--workspace-id", "workspace-id", "--source-id", "source-id", "--events", str(events),
+    ]) == 0
+    assert '"checkpoint_lsn": "0/B"' in capsys.readouterr().out
+
+
+def test_remote_cli_returns_stable_remote_error(monkeypatch, capsys):
+    class FakeClient:
+        def __init__(self, base_url, token):
+            pass
+
+        def get_replay(self, replay_id):
+            raise RemoteMetricTraceError(503, "remote_error", "Service unavailable")
+
+    monkeypatch.setattr("metrictrace_sdk.client.MetricTraceClient", FakeClient)
+    assert main([
+        "replay-status", "--api-url", "https://metrictrace.example", "--token", "token",
+        "--replay-id", "replay-id",
+    ]) == 2
+    assert json.loads(capsys.readouterr().out) == {
+        "ok": False,
+        "error": {"code": "remote_error", "message": "Service unavailable", "status_code": 503},
+    }

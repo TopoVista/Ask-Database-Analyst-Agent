@@ -8,6 +8,7 @@ must preserve before a transport adapter durably advances an LSN checkpoint.
 from __future__ import annotations
 
 from collections.abc import Iterable
+import re
 from typing import Any
 
 
@@ -16,11 +17,12 @@ class CdcError(ValueError):
 
 
 OPERATIONS = frozenset({"INSERT", "UPDATE", "DELETE"})
+LSN = re.compile(r"^[0-9A-Fa-f]{1,8}/[0-9A-Fa-f]{1,8}$")
 
 
 def parse_lsn(value: str) -> int:
     """Parse a PostgreSQL LSN formatted as hexadecimal `X/Y`."""
-    if not isinstance(value, str) or value.count("/") != 1:
+    if not isinstance(value, str) or not LSN.fullmatch(value):
         raise CdcError("LSN must use PostgreSQL hexadecimal X/Y format.")
     high, low = value.split("/", 1)
     try:

@@ -7,15 +7,20 @@ signals. It does not guess results for unsupported join syntax.
 
 ## Install
 
-Install MetricTrace Lite in a Python 3.11 environment:
+In a Windows Python 3.11 environment, install the two declared dependencies:
 
 ```bash
-pip install metrictrace-lite
+pip install -r requirements.txt
 ```
 
-Copy this directory into a skill-compatible host. Supply an explicitly
-authorized CSV/Parquet manifest and SQL file. No AI API key is required. Only
-Windows Python 3.11 is validated; Linux and macOS are not claimed as tested.
+Copy this directory into a skill-compatible host, then run
+`scripts/run_join_audit.py` with an explicitly authorized CSV/Parquet
+manifest, SQL file, and one or more `--allow-root` directories. No AI API key
+is required. Only Windows Python 3.11 is validated; Linux and macOS are not
+claimed as tested.
+
+The runner is generated from MetricTrace's shared deterministic core by
+`release/build_sql_join_auditor.py`; do not edit it directly.
 
 ## Test
 
@@ -23,13 +28,11 @@ From the repository's `backend` directory with development dependencies
 installed:
 
 ```bash
-python -m pytest app/tests/test_join_audit.py -q
-python C:/Users/KIIT0001/.codex/skills/.system/skill-creator/scripts/quick_validate.py ../skills/sql-join-auditor
+python -m pytest app/tests/test_join_audit.py app/tests/test_sql_join_auditor_generator.py -q
 ```
 
-The runner must also be tested from an extracted archive before marketplace
-release. This skill does not contain a runner implementation; it invokes the
-versioned shared `metrictrace` CLI.
+The generated standalone runner is also validated from a temporary extraction
+directory. It requires no MetricTrace installation.
 
 ## License
 

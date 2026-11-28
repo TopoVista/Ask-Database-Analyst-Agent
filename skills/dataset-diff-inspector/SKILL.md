@@ -6,9 +6,9 @@ description: Compare two user-authorized CSV or Parquet datasets with stable-key
 # MetricTrace — Dataset Diff Inspector
 
 Use this skill for deterministic evidence of how two authorized data files
-differ. It invokes MetricTrace Lite's shared dataset-diff engine and requires
-Python 3.11+ with `metrictrace-lite`. It is local-first: no AI key, hosted
-account, Docker daemon, or network connection is needed.
+differ. It invokes the included deterministic dataset-diff runner and requires
+Python 3.11+ with the declared dependencies. It is local-first: no AI key,
+hosted account, Docker daemon, or network connection is needed.
 
 ## Activation and boundaries
 
@@ -41,10 +41,11 @@ choosing an arbitrary match.
 ## Invocation
 
 ```bash
-metrictrace dataset-diff \
+python scripts/run_dataset_diff.py \
   --old-dataset before.parquet \
   --new-dataset after.parquet \
   --keys account_id,period \
+  --allow-root . \
   --limit 100
 ```
 
@@ -56,11 +57,9 @@ or resource rejection, and `4` means execution failure.
 
 ## Supported execution modes
 
-- Local CLI: validated on Windows with Python 3.11.
-- Local MCP: `compare_local_datasets`, after configuring
-  `METRICTRACE_ALLOWED_DATA_DIRS` for the approved roots.
-- Remote MetricTrace execution and historical platform snapshots are not
-  implemented for this skill.
+- Standalone local Python script: validated on Windows with Python 3.11.
+- Agent hosts that can run local Python and read `SKILL.md` may invoke the
+  script. Do not claim MCP, remote, CI-hosted, Linux, or macOS compatibility.
 
 ## Security and error handling
 

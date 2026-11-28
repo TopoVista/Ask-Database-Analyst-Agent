@@ -41,6 +41,16 @@ class CdcIngestRequest(BaseModel):
     events: list[dict[str, Any]] = Field(min_length=1, max_length=10_000)
 
 
+class IncidentCreateRequest(BaseModel):
+    workspace_id: str
+    title: str = Field(min_length=1, max_length=255)
+    evidence: dict[str, Any] = Field(min_length=1)
+
+
+class IncidentTransitionRequest(BaseModel):
+    status: str = Field(pattern="^(ACKNOWLEDGED|INVESTIGATING|RESOLVED|REOPENED)$")
+
+
 class PostgresDiscoveryRequest(BaseModel):
     workspace_id: str
     connection_id: str

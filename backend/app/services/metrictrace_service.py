@@ -37,6 +37,7 @@ from app.models.metrictrace import (
     MetricDefinition,
     MetricObservation,
     MetricLineageSnapshot,
+    MetricIncident,
     MetricPromotion,
     MetricSource,
     ReplayCell,
@@ -77,6 +78,36 @@ class MetricTraceService:
         self.db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="owner"))
         await self.db.flush()
         return workspace
+
+    async def create_incident(self, user: User, workspace_id: UUID, title: str, evidence: dict) -> MetricIncident:
+        await self._owned_workspace(user, workspace_id)
+        fingerprint = hashlib.sha256(json.dumps(evidence, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        existing = (await self.db.execute(select(MetricIncident).where(MetricIncident.workspace_id == workspace_id, MetricIncident.evidence_fingerprint == fingerprint))).scalars().first()
+        if existing:
+            return existing
+        incident = MetricIncident(workspace_id=workspace_id, title=title, evidence_fingerprint=fingerprint, evidence=evidence)
+        self.db.add(incident)
+        await self.db.flush()
+        return incident
+
+    async def transition_incident(self, user: User, incident_id: UUID, status: str) -> MetricIncident:
+        incident = await self.db.get(MetricIncident, incident_id)
+        if incident is None:
+            raise LookupError("Incident not found")
+        await self._owned_workspace(user, incident.workspace_id)
+        allowed = {"OPEN": {"ACKNOWLEDGED", "RESOLVED"}, "ACKNOWLEDGED": {"INVESTIGATING", "RESOLVED"}, "INVESTIGATING": {"RESOLVED"}, "RESOLVED": {"REOPENED"}, "REOPENED": {"ACKNOWLEDGED", "INVESTIGATING", "RESOLVED"}}
+        if status not in allowed.get(incident.status, set()):
+            raise ValueError("Incident transition is not allowed from its current status.")
+        history = list(incident.transition_history or [])
+        history.append({"from": incident.status, "to": status, "at": datetime.now(timezone.utc).isoformat()})
+        incident.transition_history = history
+        incident.status = status
+        await self.db.flush()
+        return incident
+
+    async def incidents_for_user(self, user: User, workspace_id: UUID) -> list[MetricIncident]:
+        await self._owned_workspace(user, workspace_id)
+        return list((await self.db.execute(select(MetricIncident).where(MetricIncident.workspace_id == workspace_id).order_by(MetricIncident.updated_at.desc()))).scalars())
 
     async def _owned_workspace(self, user: User, workspace_id: UUID) -> Workspace:
         result = await self.db.execute(
@@ -241,7 +272,7 @@ class MetricTraceService:
         checkpoint = (await self.db.execute(select(CdcCheckpoint).where(CdcCheckpoint.source_id == source_id).with_for_update())).scalars().first()
         report = validate_cdc_batch(events, checkpoint.acknowledged_lsn if checkpoint else None)
         if checkpoint is None:
-            checkpoint = CdcCheckpoint(workspace_id=workspace_id, source_id=source_id)
+            checkpoint = CdcCheckpoint(workspace_id=workspace_id, source_id=source_id, accepted_event_count=0)
             self.db.add(checkpoint)
         checkpoint.acknowledged_lsn = report["acknowledgement_lsn"]
         checkpoint.accepted_event_count += report["accepted_count"]
@@ -571,6 +602,14 @@ class MetricTraceService:
             report=evidence,
         )
         self.db.add(evaluation)
+        if evaluation_status != PASS:
+            incident_evidence = {"kind": "contract_evaluation", "evaluation_fingerprint": input_fingerprint, "status": evaluation_status}
+            incident_fingerprint = hashlib.sha256(json.dumps(incident_evidence, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            incident = (await self.db.execute(select(MetricIncident).where(MetricIncident.workspace_id == workspace.id, MetricIncident.evidence_fingerprint == incident_fingerprint))).scalars().first()
+            if incident is None:
+                self.db.add(MetricIncident(workspace_id=workspace.id, title=f"Contract evaluation {evaluation_status.lower()}", evidence_fingerprint=incident_fingerprint, evidence=incident_evidence))
+            elif incident.status == "RESOLVED":
+                incident.status = "REOPENED"
         await self.db.flush()
         return {"contract": self._contract_read(contract), "evaluation": self._evaluation_read(evaluation)}
 
@@ -664,6 +703,14 @@ class MetricTraceService:
         fingerprint = hashlib.sha256(json.dumps({"policy": policy.definition_hash, "dataset": dataset.content_hash, "baseline": definitions[baseline_definition_id].normalized_sql_hash, "candidate": definitions[candidate_definition_id].normalized_sql_hash, "report": report}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         shadow = ShadowExecution(workspace_id=workspace.id, policy_id=policy.id, baseline_definition_id=baseline_definition_id, candidate_definition_id=candidate_definition_id, dataset_version_id=dataset.id, status=status, input_fingerprint=fingerprint, report=report)
         self.db.add(shadow)
+        if status != PASS:
+            incident_evidence = {"kind": "shadow_execution", "shadow_fingerprint": fingerprint, "status": status}
+            incident_fingerprint = hashlib.sha256(json.dumps(incident_evidence, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            incident = (await self.db.execute(select(MetricIncident).where(MetricIncident.workspace_id == workspace.id, MetricIncident.evidence_fingerprint == incident_fingerprint))).scalars().first()
+            if incident is None:
+                self.db.add(MetricIncident(workspace_id=workspace.id, title="Shadow regression gate failed", evidence_fingerprint=incident_fingerprint, evidence=incident_evidence))
+            elif incident.status == "RESOLVED":
+                incident.status = "REOPENED"
         await self.db.flush()
         return {"id": str(shadow.id), "status": shadow.status, "policy_id": str(policy.id), "input_fingerprint": fingerprint, "report": report}
 

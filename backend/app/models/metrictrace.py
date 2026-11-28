@@ -84,6 +84,20 @@ class CdcCheckpoint(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 
 
+class MetricIncident(Base):
+    __tablename__ = "metric_incidents"
+    __table_args__ = (UniqueConstraint("workspace_id", "evidence_fingerprint", name="uq_incident_evidence"),)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="OPEN")
+    evidence_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    evidence: Mapped[dict] = mapped_column(JSON, nullable=False)
+    transition_history: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
 class Metric(Base):
     __tablename__ = "metrics"
     __table_args__ = (UniqueConstraint("workspace_id", "name", name="uq_metric_workspace_name"),)
@@ -292,6 +306,7 @@ Index("idx_workspace_members_user", WorkspaceMember.user_id)
 Index("idx_metric_sources_workspace", MetricSource.workspace_id)
 Index("idx_dataset_versions_source_capture", DatasetVersion.source_id, DatasetVersion.captured_at)
 Index("idx_cdc_checkpoints_workspace", CdcCheckpoint.workspace_id)
+Index("idx_metric_incidents_workspace_status", MetricIncident.workspace_id, MetricIncident.status)
 Index("idx_metrics_workspace", Metric.workspace_id)
 Index("idx_metric_contracts_workspace_name", MetricContract.workspace_id, MetricContract.name)
 Index("idx_contract_evaluations_workspace_created", ContractEvaluation.workspace_id, ContractEvaluation.created_at)

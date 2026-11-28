@@ -30,3 +30,14 @@ class StaticLineageRequest:
 @dataclass(frozen=True)
 class StaticLineageResult:
     lineage: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class IncidentTransitionRequest:
+    status: str
+
+
+@dataclass(frozen=True)
+class CdcIngestRequest:
+    workspace_id: str
+    events: list[dict[str, Any]]

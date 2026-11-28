@@ -249,6 +249,91 @@ def build_server():
             return {"ok": False, "error": {"code": "remote_lineage_rejected", "message": str(exc)[:512]}}
 
     @server.tool()
+    def list_data_sources(workspace_id: str) -> dict:
+        """List sources only through the configured authenticated MetricTrace tenant."""
+        try:
+            return {"ok": True, "sources": _remote_client().list_data_sources(workspace_id)}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "data_sources_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
+    def list_dataset_versions(workspace_id: str) -> dict:
+        """List immutable authorized dataset versions through the configured tenant."""
+        try:
+            return {"ok": True, "dataset_versions": _remote_client().list_dataset_versions(workspace_id)}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "dataset_versions_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
+    def get_replay_status(replay_id: str) -> dict:
+        """Read one authorized persisted replay without changing its state."""
+        try:
+            return {"ok": True, "replay": _remote_client().get_replay(replay_id)}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "replay_status_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
+    def capture_snapshot(workspace_id: str, source_id: str, confirm: bool = False) -> dict:
+        """Queue a source snapshot only after explicit caller confirmation."""
+        if not confirm:
+            return {
+                "ok": False,
+                "error": {"code": "explicit_confirmation_required", "message": "Set confirm=true to queue a snapshot capture."},
+            }
+        try:
+            return {"ok": True, "capture": _remote_client().capture_snapshot(workspace_id, source_id)}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "capture_snapshot_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
+    def run_four_way_replay(
+        workspace_id: str,
+        old_version_id: str,
+        new_version_id: str,
+        old_definition_id: str,
+        new_definition_id: str,
+        confirm: bool = False,
+    ) -> dict:
+        """Queue an authorized four-way replay only after explicit confirmation."""
+        if not confirm:
+            return {
+                "ok": False,
+                "error": {"code": "explicit_confirmation_required", "message": "Set confirm=true to queue a four-way replay."},
+            }
+        try:
+            from metrictrace_sdk.models import FourWayReplayRequest
+
+            replay = _remote_client().run_four_way_replay(
+                FourWayReplayRequest(
+                    workspace_id,
+                    old_version_id,
+                    new_version_id,
+                    old_definition_id,
+                    new_definition_id,
+                )
+            )
+            return {
+                "ok": True,
+                "replay": {
+                    "replay_id": replay.replay_id,
+                    "status": replay.status,
+                    "attribution": replay.attribution,
+                },
+            }
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "replay_submission_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
     def run_local_metric_replay(
         old_datasets: dict[str, str],
         new_datasets: dict[str, str],

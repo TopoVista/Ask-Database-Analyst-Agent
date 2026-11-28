@@ -373,12 +373,21 @@ export async function listMetricSources(workspaceId: string, token?: string | nu
   return apiFetch<{ sources: MetricSourceRead[] }>(`/api/v1/metrictrace/sources?workspace_id=${encodeURIComponent(workspaceId)}`, token);
 }
 
+export interface MetricIncidentRead { id: string; title: string; status: string; evidence_fingerprint: string; transition_history: Array<{ from: string; to: string; at: string }>; created_at: string; updated_at: string; }
+export async function listMetricIncidents(workspaceId: string, token?: string | null) {
+  return apiFetch<{ incidents: MetricIncidentRead[] }>(`/api/v1/metrictrace/incidents?workspace_id=${encodeURIComponent(workspaceId)}`, token);
+}
+export async function transitionMetricIncident(id: string, status: "ACKNOWLEDGED" | "INVESTIGATING" | "RESOLVED" | "REOPENED", token?: string | null) {
+  return apiFetch<{ id: string; status: string }>(`/api/v1/metrictrace/incidents/${encodeURIComponent(id)}/transition`, token, { method: "POST", body: JSON.stringify({ status }) });
+}
+
 export async function createPostgresSource(input: {
   workspace_id: string;
   connection_id: string;
   name: string;
   tables: Array<{ schema: string; table: string }>;
   schedule_seconds?: number;
+  cdc_ingestion_enabled?: boolean;
 }, token?: string | null) {
   return apiFetch<{ source_id: string; status: string; source_type: string }>("/api/v1/metrictrace/sources/postgresql", token, {
     method: "POST",

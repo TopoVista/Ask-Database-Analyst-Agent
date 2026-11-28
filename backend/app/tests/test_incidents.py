@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+from uuid import uuid4
+
+import pytest
+
+from app.models.database import get_sessionmaker
+from app.models.metrictrace import Workspace, WorkspaceMember
+from app.models.user import User
+from app.services.metrictrace_service import MetricTraceService
+
+
+@pytest.mark.asyncio
+async def test_incidents_deduplicate_exact_evidence_and_enforce_lifecycle(client):
+    async with get_sessionmaker()() as db:
+        user = User(clerk_id=f"incident-{uuid4()}", email=f"incident-{uuid4()}@example.test")
+        workspace = Workspace(name="incidents")
+        db.add_all([user, workspace])
+        await db.flush()
+        db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="owner"))
+        service = MetricTraceService(db)
+        first = await service.create_incident(user, workspace.id, "Contract failed", {"evaluation_id": "x", "status": "FAIL"})
+        assert (await service.create_incident(user, workspace.id, "Different title", {"evaluation_id": "x", "status": "FAIL"})).id == first.id
+        assert (await service.transition_incident(user, first.id, "ACKNOWLEDGED")).status == "ACKNOWLEDGED"
+        assert (await service.transition_incident(user, first.id, "INVESTIGATING")).status == "INVESTIGATING"
+        assert (await service.transition_incident(user, first.id, "RESOLVED")).status == "RESOLVED"
+        assert first.transition_history[-1]["from"] == "INVESTIGATING"
+        assert first.transition_history[-1]["to"] == "RESOLVED"
+        with pytest.raises(ValueError, match="not allowed"):
+            await service.transition_incident(user, first.id, "INVESTIGATING")
+
+
+@pytest.mark.asyncio
+async def test_incident_listing_is_scoped_to_its_owned_workspace(client):
+    async with get_sessionmaker()() as db:
+        user = User(clerk_id=f"incident-list-{uuid4()}", email=f"incident-list-{uuid4()}@example.test")
+        first, second = Workspace(name="first"), Workspace(name="second")
+        db.add_all([user, first, second])
+        await db.flush()
+        db.add_all([WorkspaceMember(workspace_id=first.id, user_id=user.id, role="owner"), WorkspaceMember(workspace_id=second.id, user_id=user.id, role="owner")])
+        service = MetricTraceService(db)
+        await service.create_incident(user, first.id, "First", {"report": "one"})
+        await service.create_incident(user, second.id, "Second", {"report": "two"})
+        assert [incident.title for incident in await service.incidents_for_user(user, first.id)] == ["First"]
+
+
+async def test_incident_api_creates_lists_and_transitions_authoritative_state(client):
+    fixture = (await client.post("/api/v1/metrictrace/demo")).json()
+    created = await client.post("/api/v1/metrictrace/incidents", json={
+        "workspace_id": fixture["workspace_id"], "title": "Regression gate failed", "evidence": {"shadow_execution_id": "evidence-1", "status": "FAIL"},
+    })
+    assert created.status_code == 201, created.text
+    incident = created.json()
+    listed = await client.get(f"/api/v1/metrictrace/incidents?workspace_id={fixture['workspace_id']}")
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()["incidents"]] == [incident["id"]]
+    transitioned = await client.post(f"/api/v1/metrictrace/incidents/{incident['id']}/transition", json={"status": "ACKNOWLEDGED"})
+    assert transitioned.status_code == 200
+    assert transitioned.json()["status"] == "ACKNOWLEDGED"
+    refreshed = await client.get(f"/api/v1/metrictrace/incidents?workspace_id={fixture['workspace_id']}")
+    assert refreshed.json()["incidents"][0]["transition_history"][0]["to"] == "ACKNOWLEDGED"
+
+
+async def test_failed_persisted_contract_evaluation_opens_evidence_bound_incident(client):
+    fixture = (await client.post("/api/v1/metrictrace/demo")).json()
+    created = await client.post("/api/v1/metrictrace/contracts", json={"workspace_id": fixture["workspace_id"], "name": "Impossible revenue maximum", "contracts": [{"id": "revenue-cap", "type": "maximum", "table": "source_data", "column": "amount_inr", "value": "1"}]})
+    assert created.status_code == 201, created.text
+    contract_id = created.json()["contract"]["id"]
+    evaluated = await client.post(f"/api/v1/metrictrace/contracts/{contract_id}/evaluations", json={"workspace_id": fixture["workspace_id"], "dataset_version_id": fixture["inputs"]["old_dataset_version"]})
+    assert evaluated.status_code == 201, evaluated.text
+    assert evaluated.json()["evaluation"]["status"] == "FAIL"
+    incidents = await client.get(f"/api/v1/metrictrace/incidents?workspace_id={fixture['workspace_id']}")
+    assert incidents.status_code == 200
+    assert incidents.json()["incidents"][0]["title"] == "Contract evaluation fail"

@@ -11,6 +11,7 @@ from importlib.resources import as_file, files
 from pathlib import Path
 
 from metrictrace_sdk import __version__
+from metrictrace_sdk.client import RemoteMetricTraceError
 from metrictrace_sdk.core import four_way_attribution, validate_metric_sql
 from metrictrace_sdk.contracts import ContractError, evaluate_contracts
 from metrictrace_sdk.cdc import CdcError, validate_cdc_batch
@@ -277,6 +278,25 @@ def build_parser() -> argparse.ArgumentParser:
     remote_lineage.add_argument("--sql")
     remote_lineage.add_argument("--sql-file")
     remote_lineage.add_argument("--tables", required=True, help="Comma-separated authorized logical tables")
+    remote_cdc = sub.add_parser(
+        "remote-cdc-ingest", help="Ingest a bounded CDC batch through an authenticated MetricTrace Platform"
+    )
+    remote_cdc.add_argument("--api-url", required=True)
+    remote_cdc.add_argument("--token", default="")
+    remote_cdc.add_argument("--workspace-id", required=True)
+    remote_cdc.add_argument("--source-id", required=True)
+    remote_cdc.add_argument("--events", required=True, help="JSON array of bounded CDC event metadata")
+    incidents = sub.add_parser("incidents-list", help="List authenticated MetricTrace incidents")
+    incidents.add_argument("--api-url", required=True)
+    incidents.add_argument("--token", default="")
+    incidents.add_argument("--workspace-id", required=True)
+    transition = sub.add_parser("incident-transition", help="Transition an authenticated MetricTrace incident")
+    transition.add_argument("--api-url", required=True)
+    transition.add_argument("--token", default="")
+    transition.add_argument("--incident-id", required=True)
+    transition.add_argument(
+        "--status", required=True, choices=("ACKNOWLEDGED", "INVESTIGATING", "RESOLVED", "REOPENED")
+    )
     return parser
 
 
@@ -402,11 +422,26 @@ def main(argv: list[str] | None = None) -> int:
             report = _local_replay(args)
         else:
             from metrictrace_sdk.client import MetricTraceClient
-            from metrictrace_sdk.models import FourWayReplayRequest
+            from metrictrace_sdk.models import CdcIngestRequest, FourWayReplayRequest, IncidentTransitionRequest
 
             client = MetricTraceClient(args.api_url, args.token)
             if args.command == "replay-status":
                 return _emit({"ok": True, "replay": client.get_replay(args.replay_id)})
+            if args.command == "remote-cdc-ingest":
+                raw_events = json.loads(Path(args.events).read_text(encoding="utf-8"))
+                if not isinstance(raw_events, list):
+                    raise CdcError("--events must contain a JSON array.")
+                result = client.ingest_cdc_events(
+                    args.source_id, CdcIngestRequest(args.workspace_id, raw_events)
+                )
+                return _emit({"ok": True, "cdc": result})
+            if args.command == "incidents-list":
+                return _emit({"ok": True, "incidents": client.list_incidents(args.workspace_id)})
+            if args.command == "incident-transition":
+                result = client.transition_incident(
+                    args.incident_id, IncidentTransitionRequest(args.status)
+                )
+                return _emit({"ok": True, "incident": result})
             if args.command == "remote-lineage-inspect":
                 from metrictrace_sdk.models import StaticLineageRequest
 
@@ -464,6 +499,14 @@ def main(argv: list[str] | None = None) -> int:
         code = EXIT_RESOURCE if "limit" in message or "terminated" in message else EXIT_POLICY
         return _emit(
             {"ok": False, "error": {"code": "local_replay_error", "message": message}}, code
+        )
+    except RemoteMetricTraceError as exc:
+        return _emit(
+            {
+                "ok": False,
+                "error": {"code": exc.code, "message": str(exc), "status_code": exc.status_code},
+            },
+            EXIT_REMOTE,
         )
     except Exception as exc:
         return _emit(

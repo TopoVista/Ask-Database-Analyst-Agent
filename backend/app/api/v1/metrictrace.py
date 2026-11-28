@@ -11,7 +11,7 @@ from app.dependencies import get_current_user, get_db
 from app.schemas.auth import AuthenticatedUser
 from app.infrastructure.capture import CaptureTable, SnapshotCaptureError
 from app.models.metrictrace import DurableJob, ReplayCell, ReplayJob
-from app.schemas.metrictrace import CdcIngestRequest, ContractCreateRequest, ContractEvaluateRequest, DatasetDiffRequest, JoinAuditRequest, MetricLineageSnapshotRequest, MetricPromotionRequest, PostgresDiscoveryRequest, PostgresSourceCreate, RegressionPolicyCreateRequest, ReplayRequest, ShadowExecutionRequest, SqlRegressionRequest, StaticLineageRequest
+from app.schemas.metrictrace import CdcIngestRequest, ContractCreateRequest, ContractEvaluateRequest, DatasetDiffRequest, IncidentCreateRequest, IncidentTransitionRequest, JoinAuditRequest, MetricLineageSnapshotRequest, MetricPromotionRequest, PostgresDiscoveryRequest, PostgresSourceCreate, RegressionPolicyCreateRequest, ReplayRequest, ShadowExecutionRequest, SqlRegressionRequest, StaticLineageRequest
 from metrictrace_sdk.lineage import LineageError
 from metrictrace_sdk.dataset_diff import DatasetDiffError
 from metrictrace_sdk.regression import RegressionError
@@ -21,6 +21,35 @@ from app.services.metrictrace_service import MetricTraceService
 from app.services.user_service import ensure_user
 
 router = APIRouter(prefix="/metrictrace", tags=["metrictrace"])
+
+
+@router.post("/incidents", status_code=status.HTTP_201_CREATED)
+async def create_incident(request: IncidentCreateRequest, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
+    user = await ensure_user(db, current_user)
+    try:
+        incident = await MetricTraceService(db).create_incident(user, UUID(request.workspace_id), request.title, request.evidence)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"id": str(incident.id), "status": incident.status, "evidence_fingerprint": incident.evidence_fingerprint}
+
+
+@router.get("/incidents")
+async def list_incidents(workspace_id: UUID, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
+    user = await ensure_user(db, current_user)
+    incidents = await MetricTraceService(db).incidents_for_user(user, workspace_id)
+    return {"incidents": [{"id": str(item.id), "title": item.title, "status": item.status, "evidence_fingerprint": item.evidence_fingerprint, "transition_history": item.transition_history, "created_at": item.created_at.isoformat(), "updated_at": item.updated_at.isoformat()} for item in incidents]}
+
+
+@router.post("/incidents/{incident_id}/transition")
+async def transition_incident(incident_id: UUID, request: IncidentTransitionRequest, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
+    user = await ensure_user(db, current_user)
+    try:
+        incident = await MetricTraceService(db).transition_incident(user, incident_id, request.status)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"id": str(incident.id), "status": incident.status}
 
 
 @router.post("/metric-definitions/{definition_id}/lineage", status_code=status.HTTP_201_CREATED)
