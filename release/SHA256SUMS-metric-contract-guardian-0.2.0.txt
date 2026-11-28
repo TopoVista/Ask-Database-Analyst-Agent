@@ -1,0 +1,1 @@
+f2678b6c0ec6b24b18de889b6d5703c3ceb1ad2f84f277a36a9725b8c90dcd75  metric-contract-guardian-0.2.0.zip
