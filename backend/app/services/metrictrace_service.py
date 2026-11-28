@@ -102,6 +102,10 @@ class MetricTraceService:
         await self.db.flush()
         return incident
 
+    async def incidents_for_user(self, user: User, workspace_id: UUID) -> list[MetricIncident]:
+        await self._owned_workspace(user, workspace_id)
+        return list((await self.db.execute(select(MetricIncident).where(MetricIncident.workspace_id == workspace_id).order_by(MetricIncident.updated_at.desc()))).scalars())
+
     async def _owned_workspace(self, user: User, workspace_id: UUID) -> Workspace:
         result = await self.db.execute(
             select(Workspace)
