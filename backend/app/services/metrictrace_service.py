@@ -599,6 +599,14 @@ class MetricTraceService:
             report=evidence,
         )
         self.db.add(evaluation)
+        if evaluation_status != PASS:
+            incident_evidence = {"kind": "contract_evaluation", "evaluation_fingerprint": input_fingerprint, "status": evaluation_status}
+            incident_fingerprint = hashlib.sha256(json.dumps(incident_evidence, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            incident = (await self.db.execute(select(MetricIncident).where(MetricIncident.workspace_id == workspace.id, MetricIncident.evidence_fingerprint == incident_fingerprint))).scalars().first()
+            if incident is None:
+                self.db.add(MetricIncident(workspace_id=workspace.id, title=f"Contract evaluation {evaluation_status.lower()}", evidence_fingerprint=incident_fingerprint, evidence=incident_evidence))
+            elif incident.status == "RESOLVED":
+                incident.status = "REOPENED"
         await self.db.flush()
         return {"contract": self._contract_read(contract), "evaluation": self._evaluation_read(evaluation)}
 
