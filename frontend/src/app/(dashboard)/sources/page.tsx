@@ -27,6 +27,7 @@ export default function SourcesPage() {
   const [connectionId, setConnectionId] = useState("");
   const [sourceName, setSourceName] = useState("");
   const [scheduleSeconds, setScheduleSeconds] = useState("");
+  const [cdcIngestionEnabled, setCdcIngestionEnabled] = useState(false);
   const [tables, setTables] = useState<PostgresDiscoveredTable[]>([]);
   const [selectedTables, setSelectedTables] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -79,6 +80,7 @@ export default function SourcesPage() {
       name: sourceName.trim(),
       tables: tables.filter((table) => selectedTables.includes(tableKey(table))).map(({ schema, table }) => ({ schema, table })),
       ...(scheduleSeconds ? { schedule_seconds: Number(scheduleSeconds) } : {}),
+      cdc_ingestion_enabled: cdcIngestionEnabled,
     }, await getToken()),
     onSuccess: async () => {
       setNotice("Data source registered. Start a capture when you are ready to create immutable history.");
@@ -86,6 +88,7 @@ export default function SourcesPage() {
       setSelectedTables([]);
       setSourceName("");
       setScheduleSeconds("");
+      setCdcIngestionEnabled(false);
       await queryClient.invalidateQueries({ queryKey: ["metrictrace", "sources"] });
     },
     onError: (error) => setNotice(error instanceof Error ? error.message : "Data source could not be registered."),
@@ -116,7 +119,7 @@ export default function SourcesPage() {
     {notice && <Notice message={notice} />}
     {captureTask && <CaptureProgress status={captureStatus} error={captureQuery.error instanceof Error ? captureQuery.error.message : null} onRetry={() => captureQuery.refetch()} />}
     <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
-      <Card><CardHeader><CardTitle>Register a PostgreSQL source</CardTitle><CardDescription>Credentials remain in the encrypted connection record; they are never copied into a source or job payload.</CardDescription></CardHeader><CardContent className="space-y-5"><label className="block space-y-2"><span className="text-xs font-medium text-fg">Saved PostgreSQL connection</span><select value={connectionId} onChange={(event) => { setConnectionId(event.target.value); setTables([]); setSelectedTables([]); }} className="h-11 w-full rounded-2xl border border-white/10 bg-[rgba(8,14,24,0.92)] px-4 text-sm text-fg"><option value="">Select a connection</option>{postgresConnections.map((connection) => <option key={connection.id} value={connection.id}>{connection.name} · {connection.host}</option>)}</select></label><Button variant="secondary" onClick={() => discoverMutation.mutate()} disabled={!canDiscover}>{discoverMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Table2 className="h-4 w-4" />}{discoverMutation.isPending ? "Discovering tables" : "Discover tables"}</Button>{tables.length > 0 && <><div className="grid gap-4 md:grid-cols-2"><TextInput label="Source name" value={sourceName} onChange={setSourceName} placeholder="Production orders" /><TextInput label="Schedule seconds (optional)" value={scheduleSeconds} onChange={setScheduleSeconds} placeholder="300 or greater" type="number" /></div><TablePicker tables={tables} selected={selectedTables} onChange={setSelectedTables} /><Button onClick={() => createMutation.mutate()} disabled={!canRegister}>{createMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{createMutation.isPending ? "Registering source" : "Register source"}</Button></>}</CardContent></Card>
+      <Card><CardHeader><CardTitle>Register a PostgreSQL source</CardTitle><CardDescription>Credentials remain in the encrypted connection record; they are never copied into a source or job payload.</CardDescription></CardHeader><CardContent className="space-y-5"><label className="block space-y-2"><span className="text-xs font-medium text-fg">Saved PostgreSQL connection</span><select value={connectionId} onChange={(event) => { setConnectionId(event.target.value); setTables([]); setSelectedTables([]); }} className="h-11 w-full rounded-2xl border border-white/10 bg-[rgba(8,14,24,0.92)] px-4 text-sm text-fg"><option value="">Select a connection</option>{postgresConnections.map((connection) => <option key={connection.id} value={connection.id}>{connection.name} · {connection.host}</option>)}</select></label><Button variant="secondary" onClick={() => discoverMutation.mutate()} disabled={!canDiscover}>{discoverMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Table2 className="h-4 w-4" />}{discoverMutation.isPending ? "Discovering tables" : "Discover tables"}</Button>{tables.length > 0 && <><div className="grid gap-4 md:grid-cols-2"><TextInput label="Source name" value={sourceName} onChange={setSourceName} placeholder="Production orders" /><TextInput label="Schedule seconds (optional)" value={scheduleSeconds} onChange={setScheduleSeconds} placeholder="300 or greater" type="number" /></div><label className="flex gap-3 rounded-xl border border-white/10 p-3 text-sm text-fg"><input type="checkbox" checked={cdcIngestionEnabled} onChange={(event) => setCdcIngestionEnabled(event.target.checked)} /><span><span className="block font-medium">Enable CDC event ingestion</span><span className="text-xs text-muted-fg">Accept only validated event metadata and durable LSN checkpoints. This does not create a replication slot.</span></span></label><TablePicker tables={tables} selected={selectedTables} onChange={setSelectedTables} /><Button onClick={() => createMutation.mutate()} disabled={!canRegister}>{createMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{createMutation.isPending ? "Registering source" : "Register source"}</Button></>}</CardContent></Card>
       <SourceList sources={sourcesQuery.data?.sources ?? []} loading={sourcesQuery.isLoading} onCapture={(source) => captureMutation.mutate(source)} capturing={captureMutation.isPending} />
     </div>
   </div>;

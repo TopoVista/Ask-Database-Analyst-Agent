@@ -379,6 +379,7 @@ export async function createPostgresSource(input: {
   name: string;
   tables: Array<{ schema: string; table: string }>;
   schedule_seconds?: number;
+  cdc_ingestion_enabled?: boolean;
 }, token?: string | null) {
   return apiFetch<{ source_id: string; status: string; source_type: string }>("/api/v1/metrictrace/sources/postgresql", token, {
     method: "POST",
