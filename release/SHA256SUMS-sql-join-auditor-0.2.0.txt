@@ -1,0 +1,1 @@
+3fc6d5edc682358ccbd26ffff95842d213143b3986ae907f843d25fd6da78484  sql-join-auditor-0.2.0.zip
