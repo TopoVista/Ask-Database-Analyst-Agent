@@ -40,3 +40,18 @@ async def test_incident_listing_is_scoped_to_its_owned_workspace(client):
         await service.create_incident(user, first.id, "First", {"report": "one"})
         await service.create_incident(user, second.id, "Second", {"report": "two"})
         assert [incident.title for incident in await service.incidents_for_user(user, first.id)] == ["First"]
+
+
+async def test_incident_api_creates_lists_and_transitions_authoritative_state(client):
+    fixture = (await client.post("/api/v1/metrictrace/demo")).json()
+    created = await client.post("/api/v1/metrictrace/incidents", json={
+        "workspace_id": fixture["workspace_id"], "title": "Regression gate failed", "evidence": {"shadow_execution_id": "evidence-1", "status": "FAIL"},
+    })
+    assert created.status_code == 201, created.text
+    incident = created.json()
+    listed = await client.get(f"/api/v1/metrictrace/incidents?workspace_id={fixture['workspace_id']}")
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()["incidents"]] == [incident["id"]]
+    transitioned = await client.post(f"/api/v1/metrictrace/incidents/{incident['id']}/transition", json={"status": "ACKNOWLEDGED"})
+    assert transitioned.status_code == 200
+    assert transitioned.json()["status"] == "ACKNOWLEDGED"
