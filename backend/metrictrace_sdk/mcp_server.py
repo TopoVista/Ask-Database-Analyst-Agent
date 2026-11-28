@@ -249,6 +249,26 @@ def build_server():
             return {"ok": False, "error": {"code": "remote_lineage_rejected", "message": str(exc)[:512]}}
 
     @server.tool()
+    def list_data_sources(workspace_id: str) -> dict:
+        """List sources only through the configured authenticated MetricTrace tenant."""
+        try:
+            return {"ok": True, "sources": _remote_client().list_data_sources(workspace_id)}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "data_sources_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
+    def list_dataset_versions(workspace_id: str) -> dict:
+        """List immutable authorized dataset versions through the configured tenant."""
+        try:
+            return {"ok": True, "dataset_versions": _remote_client().list_dataset_versions(workspace_id)}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "dataset_versions_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
     def run_local_metric_replay(
         old_datasets: dict[str, str],
         new_datasets: dict[str, str],

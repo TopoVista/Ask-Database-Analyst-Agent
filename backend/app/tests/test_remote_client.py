@@ -38,6 +38,34 @@ def test_remote_client_sends_typed_static_lineage_request(monkeypatch):
     }
 
 
+def test_remote_client_lists_workspace_scoped_sources_and_versions(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = []
+
+    def request(method, path, json=None):
+        captured.append({"method": method, "path": path, "json": json})
+        if path.startswith("/api/v1/metrictrace/sources?"):
+            return {"sources": [{"id": "source-1"}]}
+        return {"dataset_versions": [{"id": "version-1"}]}
+
+    monkeypatch.setattr(client, "_request", request)
+
+    assert client.list_data_sources("workspace with space") == [{"id": "source-1"}]
+    assert client.list_dataset_versions("workspace with space") == [{"id": "version-1"}]
+    assert captured == [
+        {
+            "method": "GET",
+            "path": "/api/v1/metrictrace/sources?workspace_id=workspace%20with%20space",
+            "json": None,
+        },
+        {
+            "method": "GET",
+            "path": "/api/v1/metrictrace/replay-options?workspace_id=workspace%20with%20space",
+            "json": None,
+        },
+    ]
+
+
 def test_remote_client_handles_incident_lifecycle_requests(monkeypatch):
     client = MetricTraceClient("https://metrictrace.example", "token")
     captured = []
