@@ -83,6 +83,31 @@ class MetricTraceClient:
             f"/api/v1/metrictrace/sources/{quote(source_id, safe='')}/captures?workspace_id={quote(workspace_id, safe='')}",
         )
 
+    def compare_dataset_versions(
+        self, workspace_id: str, old_version_id: str, new_version_id: str, key_columns: list[str]
+    ) -> dict[str, Any]:
+        """Compare two authorized immutable versions without exposing object paths."""
+        return self._request(
+            "POST",
+            "/api/v1/metrictrace/dataset-diff",
+            {
+                "workspace_id": workspace_id,
+                "old_version_id": old_version_id,
+                "new_version_id": new_version_id,
+                "key_columns": key_columns,
+            },
+        )
+
+    def evaluate_contracts(
+        self, workspace_id: str, contract_id: str, dataset_version_id: str
+    ) -> dict[str, Any]:
+        """Persist an explicit evaluation against an authorized immutable version."""
+        return self._request(
+            "POST",
+            f"/api/v1/metrictrace/contracts/{quote(contract_id, safe='')}/evaluations",
+            {"workspace_id": workspace_id, "dataset_version_id": dataset_version_id},
+        )
+
     def run_canonical_demo(self) -> dict[str, Any]:
         return self._request("POST", "/api/v1/metrictrace/demo")
 

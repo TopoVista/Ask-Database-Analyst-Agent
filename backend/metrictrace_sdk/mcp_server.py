@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from metrictrace_sdk.core import validate_metric_sql as validate_sql
-from metrictrace_sdk.contracts import ContractError, evaluate_contracts
+from metrictrace_sdk.contracts import ContractError, evaluate_contracts as evaluate_local_contracts_engine
 from metrictrace_sdk.cdc import CdcError, validate_cdc_batch
 from metrictrace_sdk.dataset_diff import DatasetDiffError, compare_datasets
 from metrictrace_sdk.regression import RegressionError
@@ -181,7 +181,7 @@ def build_server():
     def evaluate_local_contracts(datasets: dict[str, str], contracts: list[dict]) -> dict:
         """Evaluate typed data contracts against authorized local CSV/Parquet files."""
         try:
-            report = evaluate_contracts(datasets, contracts, allowed_roots=_authorized_roots())
+            report = evaluate_local_contracts_engine(datasets, contracts, allowed_roots=_authorized_roots())
             return {"ok": report["summary"]["mandatory_passed"], "contracts": report}
         except (ContractError, PermissionError, ValueError) as exc:
             return {"ok": False, "error": {"code": "contract_evaluation_rejected", "message": str(exc)}}
@@ -332,6 +332,36 @@ def build_server():
             return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
         except Exception as exc:
             return {"ok": False, "error": {"code": "replay_submission_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
+    def compare_dataset_versions(
+        workspace_id: str, old_version_id: str, new_version_id: str, key_columns: list[str] | None = None
+    ) -> dict:
+        """Compare two immutable tenant-authorized dataset versions without file-path access."""
+        try:
+            return {"ok": True, "comparison": _remote_client().compare_dataset_versions(
+                workspace_id, old_version_id, new_version_id, key_columns or []
+            )}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "dataset_comparison_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
+    def evaluate_contracts(
+        workspace_id: str, contract_id: str, dataset_version_id: str, confirm: bool = False
+    ) -> dict:
+        """Persist a contract evaluation only after explicit caller confirmation."""
+        if not confirm:
+            return {"ok": False, "error": {"code": "explicit_confirmation_required", "message": "Set confirm=true to evaluate and persist contract evidence."}}
+        try:
+            return {"ok": True, "contracts": _remote_client().evaluate_contracts(
+                workspace_id, contract_id, dataset_version_id
+            )}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "contract_evaluation_rejected", "message": str(exc)[:512]}}
 
     @server.tool()
     def run_local_metric_replay(

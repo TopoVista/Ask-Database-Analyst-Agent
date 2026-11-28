@@ -37,9 +37,11 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
             tools = await session.list_tools()
             assert {tool.name for tool in tools.tools} == {
                 "compare_local_datasets",
+                "compare_dataset_versions",
                 "compare_metric_definitions",
                 "capture_snapshot",
                 "evaluate_local_contracts",
+                "evaluate_contracts",
                 "check_local_sql_regression",
                 "audit_local_sql_joins",
                 "inspect_dataset",
@@ -101,6 +103,16 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
                 },
             )
             assert "explicit_confirmation_required" in _content(remote_replay)
+            comparison = await session.call_tool(
+                "compare_dataset_versions",
+                {"workspace_id": "workspace-id", "old_version_id": "old", "new_version_id": "new"},
+            )
+            assert "remote_configuration_required" in _content(comparison)
+            contract = await session.call_tool(
+                "evaluate_contracts",
+                {"workspace_id": "workspace-id", "contract_id": "contract-id", "dataset_version_id": "version-id"},
+            )
+            assert "explicit_confirmation_required" in _content(contract)
             replay = await session.call_tool(
                 "run_local_metric_replay",
                 {
