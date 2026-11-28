@@ -76,6 +76,13 @@ class MetricTraceClient:
             "GET", f"/api/v1/metrictrace/replay-options?workspace_id={quote(workspace_id, safe='')}"
         )["dataset_versions"]
 
+    def capture_snapshot(self, workspace_id: str, source_id: str) -> dict[str, Any]:
+        """Queue an authorized PostgreSQL capture; this changes remote state."""
+        return self._request(
+            "POST",
+            f"/api/v1/metrictrace/sources/{quote(source_id, safe='')}/captures?workspace_id={quote(workspace_id, safe='')}",
+        )
+
     def run_canonical_demo(self) -> dict[str, Any]:
         return self._request("POST", "/api/v1/metrictrace/demo")
 

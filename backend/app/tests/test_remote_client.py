@@ -66,6 +66,27 @@ def test_remote_client_lists_workspace_scoped_sources_and_versions(monkeypatch):
     ]
 
 
+def test_remote_client_queues_snapshot_for_authorized_scope(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = {}
+
+    def request(method, path, json=None):
+        captured.update(method=method, path=path, json=json)
+        return {"job_id": "capture-1", "status": "QUEUED"}
+
+    monkeypatch.setattr(client, "_request", request)
+
+    assert client.capture_snapshot("workspace with space", "source/1") == {
+        "job_id": "capture-1",
+        "status": "QUEUED",
+    }
+    assert captured == {
+        "method": "POST",
+        "path": "/api/v1/metrictrace/sources/source%2F1/captures?workspace_id=workspace%20with%20space",
+        "json": None,
+    }
+
+
 def test_remote_client_handles_incident_lifecycle_requests(monkeypatch):
     client = MetricTraceClient("https://metrictrace.example", "token")
     captured = []

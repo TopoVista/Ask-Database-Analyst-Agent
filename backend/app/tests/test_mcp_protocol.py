@@ -38,6 +38,7 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
             assert {tool.name for tool in tools.tools} == {
                 "compare_local_datasets",
                 "compare_metric_definitions",
+                "capture_snapshot",
                 "evaluate_local_contracts",
                 "check_local_sql_regression",
                 "audit_local_sql_joins",
@@ -47,8 +48,10 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
                 "list_data_sources",
                 "list_dataset_versions",
                 "generate_investigation_report",
+                "get_replay_status",
                 "validate_cdc_events",
                 "run_local_metric_replay",
+                "run_four_way_replay",
                 "validate_metric_sql",
                 "verify_replay_report",
             }
@@ -83,6 +86,21 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
             assert "remote_configuration_required" in _content(sources)
             versions = await session.call_tool("list_dataset_versions", {"workspace_id": "workspace-id"})
             assert "remote_configuration_required" in _content(versions)
+            capture = await session.call_tool(
+                "capture_snapshot", {"workspace_id": "workspace-id", "source_id": "source-id"}
+            )
+            assert "explicit_confirmation_required" in _content(capture)
+            remote_replay = await session.call_tool(
+                "run_four_way_replay",
+                {
+                    "workspace_id": "workspace-id",
+                    "old_version_id": "old-version",
+                    "new_version_id": "new-version",
+                    "old_definition_id": "old-definition",
+                    "new_definition_id": "new-definition",
+                },
+            )
+            assert "explicit_confirmation_required" in _content(remote_replay)
             replay = await session.call_tool(
                 "run_local_metric_replay",
                 {
