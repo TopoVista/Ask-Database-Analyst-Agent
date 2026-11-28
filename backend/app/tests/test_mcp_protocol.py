@@ -55,6 +55,7 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
                 "run_local_metric_replay",
                 "run_four_way_replay",
                 "validate_metric_sql",
+                "verify_decision_receipt",
                 "verify_replay_report",
             }
             valid_sql = await session.call_tool(
@@ -113,6 +114,8 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
                 {"workspace_id": "workspace-id", "contract_id": "contract-id", "dataset_version_id": "version-id"},
             )
             assert "explicit_confirmation_required" in _content(contract)
+            receipt = await session.call_tool("verify_decision_receipt", {"receipt_id": "receipt-id"})
+            assert "remote_configuration_required" in _content(receipt)
             replay = await session.call_tool(
                 "run_local_metric_replay",
                 {

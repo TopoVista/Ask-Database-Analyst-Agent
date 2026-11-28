@@ -364,6 +364,17 @@ def build_server():
             return {"ok": False, "error": {"code": "contract_evaluation_rejected", "message": str(exc)[:512]}}
 
     @server.tool()
+    def verify_decision_receipt(receipt_id: str) -> dict:
+        """Retrieve the platform's deterministic integrity verification for one authorized receipt."""
+        try:
+            receipt = _remote_client().get_decision_receipt(receipt_id)
+            return {"ok": bool(receipt.get("verification", {}).get("valid")), "receipt": receipt}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "decision_receipt_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
     def run_local_metric_replay(
         old_datasets: dict[str, str],
         new_datasets: dict[str, str],

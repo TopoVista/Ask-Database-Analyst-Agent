@@ -108,6 +108,12 @@ class MetricTraceClient:
             {"workspace_id": workspace_id, "dataset_version_id": dataset_version_id},
         )
 
+    def get_decision_receipt(self, receipt_id: str) -> dict[str, Any]:
+        """Retrieve platform verification for a tenant-authorized receipt."""
+        return self._request(
+            "GET", f"/api/v1/metrictrace/decision-receipts/{quote(receipt_id, safe='')}"
+        )
+
     def run_canonical_demo(self) -> dict[str, Any]:
         return self._request("POST", "/api/v1/metrictrace/demo")
 
