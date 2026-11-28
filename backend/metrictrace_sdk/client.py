@@ -4,6 +4,7 @@ from typing import Any
 
 from metrictrace_sdk.models import (
     FourWayReplayRequest,
+    IncidentTransitionRequest,
     ReplayResult,
     StaticLineageRequest,
     StaticLineageResult,
@@ -54,3 +55,16 @@ class MetricTraceClient:
         """Inspect tenant-scoped static dependencies through the Platform API."""
         data = self._request("POST", "/api/v1/metrictrace/lineage/inspect", request.__dict__)
         return StaticLineageResult(lineage=data["lineage"])
+
+    def list_incidents(self, workspace_id: str) -> list[dict[str, Any]]:
+        from urllib.parse import quote
+        return self._request("GET", f"/api/v1/metrictrace/incidents?workspace_id={quote(workspace_id, safe='')}")["incidents"]
+
+    def transition_incident(self, incident_id: str, request: IncidentTransitionRequest) -> dict[str, Any]:
+        from urllib.parse import quote
+
+        return self._request(
+            "POST",
+            f"/api/v1/metrictrace/incidents/{quote(incident_id, safe='')}/transition",
+            request.__dict__,
+        )

@@ -30,3 +30,8 @@ class StaticLineageRequest:
 @dataclass(frozen=True)
 class StaticLineageResult:
     lineage: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class IncidentTransitionRequest:
+    status: str
