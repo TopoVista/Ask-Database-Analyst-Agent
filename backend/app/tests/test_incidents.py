@@ -57,6 +57,8 @@ async def test_incident_api_creates_lists_and_transitions_authoritative_state(cl
     transitioned = await client.post(f"/api/v1/metrictrace/incidents/{incident['id']}/transition", json={"status": "ACKNOWLEDGED"})
     assert transitioned.status_code == 200
     assert transitioned.json()["status"] == "ACKNOWLEDGED"
+    refreshed = await client.get(f"/api/v1/metrictrace/incidents?workspace_id={fixture['workspace_id']}")
+    assert refreshed.json()["incidents"][0]["transition_history"][0]["to"] == "ACKNOWLEDGED"
 
 
 async def test_failed_persisted_contract_evaluation_opens_evidence_bound_incident(client):

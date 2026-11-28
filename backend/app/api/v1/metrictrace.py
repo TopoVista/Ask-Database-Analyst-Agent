@@ -37,7 +37,7 @@ async def create_incident(request: IncidentCreateRequest, current_user: Authenti
 async def list_incidents(workspace_id: UUID, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
     user = await ensure_user(db, current_user)
     incidents = await MetricTraceService(db).incidents_for_user(user, workspace_id)
-    return {"incidents": [{"id": str(item.id), "title": item.title, "status": item.status, "evidence_fingerprint": item.evidence_fingerprint, "created_at": item.created_at.isoformat(), "updated_at": item.updated_at.isoformat()} for item in incidents]}
+    return {"incidents": [{"id": str(item.id), "title": item.title, "status": item.status, "evidence_fingerprint": item.evidence_fingerprint, "transition_history": item.transition_history, "created_at": item.created_at.isoformat(), "updated_at": item.updated_at.isoformat()} for item in incidents]}
 
 
 @router.post("/incidents/{incident_id}/transition")
