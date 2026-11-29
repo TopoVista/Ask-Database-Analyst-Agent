@@ -301,12 +301,27 @@ def build_server():
             return {"ok": False, "error": {"code": "data_sources_rejected", "message": str(exc)[:512]}}
 
     @server.tool()
-    def list_dataset_versions(workspace_id: str, source_id: str | None = None) -> dict:
-        """List immutable versions, optionally scoped to one authorized source."""
+    def list_dataset_versions(
+        workspace_id: str,
+        source_id: str | None = None,
+        known_at: str | None = None,
+        source_observed_at: str | None = None,
+    ) -> dict:
+        """List immutable versions, optionally filtering one source's bitemporal history."""
+        if (known_at or source_observed_at) and not source_id:
+            return {
+                "ok": False,
+                "error": {
+                    "code": "source_id_required",
+                    "message": "Bitemporal version filters require an explicit source_id.",
+                },
+            }
         try:
             client = _remote_client()
             versions = (
-                client.list_source_versions(workspace_id, source_id)
+                client.list_source_versions(
+                    workspace_id, source_id, known_at, source_observed_at
+                )
                 if source_id
                 else client.list_dataset_versions(workspace_id)
             )
