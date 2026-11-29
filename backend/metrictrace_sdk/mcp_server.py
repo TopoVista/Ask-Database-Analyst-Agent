@@ -448,12 +448,39 @@ def build_server():
         return {"ok": True, "verification": verify_report(report)}
 
     @server.tool()
-    def generate_investigation_report(report: dict) -> dict:
-        """Create a deterministic, citation-bound brief from one verified local replay report."""
+    def generate_investigation_report(
+        report: dict | None = None, receipt_id: str | None = None
+    ) -> dict:
+        """Create a deterministic brief from a verified local report or authorized receipt."""
+        if (report is None) == (receipt_id is None):
+            return {
+                "ok": False,
+                "error": {
+                    "code": "exactly_one_evidence_source_required",
+                    "message": "Provide exactly one of report or receipt_id.",
+                },
+            }
         try:
+            if receipt_id:
+                return {
+                    "ok": True,
+                    "investigation": _remote_client().get_decision_receipt_investigation(
+                        receipt_id
+                    ),
+                }
             return {"ok": True, "investigation": generate_investigation_brief(report)}
+        except PermissionError as exc:
+            return {
+                "ok": False,
+                "error": {"code": "remote_configuration_required", "message": str(exc)},
+            }
         except ValueError as exc:
             return {"ok": False, "error": {"code": "unverified_evidence", "message": str(exc)}}
+        except Exception as exc:
+            return {
+                "ok": False,
+                "error": {"code": "investigation_rejected", "message": str(exc)[:512]},
+            }
 
     @server.tool()
     def validate_cdc_events(events: list[dict], checkpoint_lsn: str | None = None) -> dict:

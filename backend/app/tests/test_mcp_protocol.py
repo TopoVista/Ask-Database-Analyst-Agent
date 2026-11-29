@@ -137,6 +137,12 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
             assert '"valid":true' in _content(verified).replace(" ", "")
             investigation = await session.call_tool("generate_investigation_report", {"report": report})
             assert '"status":"VERIFIED"' in _content(investigation).replace(" ", "")
+            remote_investigation = await session.call_tool(
+                "generate_investigation_report", {"receipt_id": "receipt-id"}
+            )
+            assert "remote_configuration_required" in _content(remote_investigation)
+            missing_evidence = await session.call_tool("generate_investigation_report", {})
+            assert "exactly_one_evidence_source_required" in _content(missing_evidence)
             cdc = await session.call_tool("validate_cdc_events", {"events": [{"event_id": "1", "operation": "INSERT", "commit_lsn": "0/A"}]})
             assert '"acknowledgement_lsn":"0/A"' in _content(cdc).replace(" ", "")
             rejected = await session.call_tool(
