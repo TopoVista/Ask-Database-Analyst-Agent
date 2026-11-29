@@ -1276,6 +1276,42 @@ class MetricTraceService:
         }
 
     @staticmethod
+    def _read_verified_snapshot_manifest(
+        store: Any, workspace_id: UUID, version: DatasetVersion, error_type: type[Exception]
+    ) -> dict[str, Any]:
+        """Read a manifest only when it still matches the retained version hash."""
+        try:
+            raw_manifest = store.read(workspace_id, version.manifest_uri)
+            if hashlib.sha256(raw_manifest).hexdigest() != version.content_hash:
+                raise ValueError("Dataset version manifest hash does not match retained metadata.")
+            manifest = json.loads(raw_manifest)
+            if not isinstance(manifest, dict):
+                raise ValueError("Dataset version manifest must be an object.")
+            return manifest
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            raise error_type("Dataset version manifest is unavailable or invalid.") from exc
+
+    @staticmethod
+    def _materialize_verified_snapshot_object(
+        store: Any,
+        workspace_id: UUID,
+        object_key: str,
+        expected_sha256: object,
+        destination: Path,
+        error_type: type[Exception],
+        unavailable_message: str,
+    ) -> None:
+        if not isinstance(expected_sha256, str) or len(expected_sha256) != 64:
+            raise error_type(unavailable_message)
+        try:
+            body = store.read(workspace_id, object_key)
+            if hashlib.sha256(body).hexdigest() != expected_sha256:
+                raise ValueError("Snapshot object hash does not match its manifest.")
+            destination.write_bytes(body)
+        except (OSError, ValueError) as exc:
+            raise error_type(unavailable_message) from exc
+
+    @staticmethod
     def _materialize_diff_object(
         store: Any,
         workspace_id: UUID,
@@ -1285,12 +1321,12 @@ class MetricTraceService:
         label: str,
     ) -> tuple[Path, dict[str, str] | None]:
         """Resolve exactly one manifest object into a private bounded temp file."""
-        try:
-            manifest = json.loads(store.read(workspace_id, version.manifest_uri))
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            raise DatasetDiffError("Dataset version manifest is unavailable or invalid.") from exc
+        manifest = MetricTraceService._read_verified_snapshot_manifest(
+            store, workspace_id, version, DatasetDiffError
+        )
 
         object_key: str
+        object_sha256: object
         identity: dict[str, str] | None = None
         tables = manifest.get("tables")
         if isinstance(tables, list):
@@ -1310,6 +1346,7 @@ class MetricTraceService:
                 if entry is None:
                     raise DatasetDiffError(f"Selected table {selected_table.identity} is unavailable in this dataset version.")
             object_key = str(entry.get("object", {}).get("key", ""))
+            object_sha256 = entry.get("object", {}).get("sha256")
             identity = {"schema": str(entry["schema"]), "table": str(entry["table"])}
         else:
             if selected_table is not None:
@@ -1321,14 +1358,15 @@ class MetricTraceService:
             if not isinstance(relative_key, str) or not relative_key.endswith(".parquet"):
                 raise DatasetDiffError("Dataset version does not contain a Parquet object.")
             object_key = f"{version.manifest_uri.rsplit('/', 1)[0]}/{relative_key}"
+            object_sha256 = objects[0].get("sha256")
 
         if not object_key.endswith(".parquet"):
             raise DatasetDiffError("Dataset version does not contain a Parquet object.")
         destination = temp_dir / f"{label}.parquet"
-        try:
-            destination.write_bytes(store.read(workspace_id, object_key))
-        except (OSError, ValueError) as exc:
-            raise DatasetDiffError("Dataset version object is unavailable.") from exc
+        MetricTraceService._materialize_verified_snapshot_object(
+            store, workspace_id, object_key, object_sha256, destination,
+            DatasetDiffError, "Dataset version object is unavailable."
+        )
         return destination, identity
 
     @staticmethod
@@ -1336,10 +1374,9 @@ class MetricTraceService:
         store: Any, workspace_id: UUID, version: DatasetVersion, temp_dir: Path
     ) -> tuple[dict[str, str], list[dict[str, str]]]:
         """Materialize approved manifest tables with deterministic SQL names."""
-        try:
-            manifest = json.loads(store.read(workspace_id, version.manifest_uri))
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            raise JoinAuditError("Dataset version manifest is unavailable or invalid.") from exc
+        manifest = MetricTraceService._read_verified_snapshot_manifest(
+            store, workspace_id, version, JoinAuditError
+        )
         datasets: dict[str, str] = {}
         identities: list[dict[str, str]] = []
         entries = manifest.get("tables")
@@ -1347,16 +1384,17 @@ class MetricTraceService:
             for entry in entries:
                 schema, table = entry.get("schema"), entry.get("table")
                 object_key = entry.get("object", {}).get("key")
+                object_sha256 = entry.get("object", {}).get("sha256")
                 name = str(table).lower() if isinstance(table, str) else ""
                 if not schema or not name or not isinstance(object_key, str) or not object_key.endswith(".parquet"):
                     raise JoinAuditError("Dataset version has an invalid captured-table manifest.")
                 if name in datasets:
                     raise JoinAuditError("Captured table names must be unique across schemas for join auditing.")
                 destination = temp_dir / f"{name}.parquet"
-                try:
-                    destination.write_bytes(store.read(workspace_id, object_key))
-                except (OSError, ValueError) as exc:
-                    raise JoinAuditError(f"Captured table {schema}.{table} is unavailable.") from exc
+                MetricTraceService._materialize_verified_snapshot_object(
+                    store, workspace_id, object_key, object_sha256, destination,
+                    JoinAuditError, f"Captured table {schema}.{table} is unavailable."
+                )
                 datasets[name] = str(destination)
                 identities.append({"schema": str(schema), "table": str(table), "sql_name": name})
         else:

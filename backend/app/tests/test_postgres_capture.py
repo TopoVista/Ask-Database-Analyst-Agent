@@ -158,6 +158,29 @@ async def test_replay_executes_postgres_capture_from_tenant_snapshot_store(tmp_p
     assert result == "42"
     assert duration_ms >= 0
 
+    bad_manifest_key = f"{prefix}/bad-manifest.json"
+    bad_manifest_metadata = store.publish_manifest(
+        workspace_id,
+        bad_manifest_key,
+        {"format_version": 1, "tables": [{
+            "schema": "sales",
+            "table": "orders",
+            "object": {"key": object_key, "sha256": "0" * 64, "bytes": object_metadata.size_bytes},
+        }]},
+    )
+    bad_version = DatasetVersion(
+        source_id=source_id,
+        manifest_uri=bad_manifest_key,
+        content_hash=bad_manifest_metadata.sha256,
+        row_count=2,
+        byte_size=object_metadata.size_bytes,
+        schema_json={"tables": []},
+        consistency_level="postgresql_repeatable_read",
+        status="ready",
+    )
+    with pytest.raises(ValueError, match="Replay snapshot is unavailable or invalid"):
+        await MetricTraceService(None)._execute_cell(definition, bad_version, workspace_id, "postgresql")
+
 
 @pytest.mark.asyncio
 async def test_capture_records_declared_valid_time_bounds_inside_same_snapshot(tmp_path):
