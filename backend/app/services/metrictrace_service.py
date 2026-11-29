@@ -279,6 +279,32 @@ class MetricTraceService:
         await self.db.flush()
         return {"checkpoint_lsn": checkpoint.acknowledged_lsn, **report}
 
+    async def cdc_checkpoint_for_user(
+        self, user: User, workspace_id: UUID, source_id: UUID
+    ) -> dict[str, Any]:
+        """Return bounded CDC acknowledgement metadata for one owned source.
+
+        This endpoint exposes no raw event payload, source credentials, WAL
+        connection data, or replication-slot controls. It is deliberately a
+        read-only audit view of the explicit ingestion boundary.
+        """
+        await self._owned_workspace(user, workspace_id)
+        source = await self.db.get(MetricSource, source_id)
+        if source is None or source.workspace_id != workspace_id or source.source_type != "postgresql":
+            raise LookupError("PostgreSQL source not found")
+        checkpoint = (
+            await self.db.execute(
+                select(CdcCheckpoint).where(CdcCheckpoint.source_id == source_id)
+            )
+        ).scalars().one_or_none()
+        return {
+            "source_id": str(source.id),
+            "ingestion_enabled": bool(source.capture_config.get("cdc_ingestion_enabled")),
+            "checkpoint_lsn": checkpoint.acknowledged_lsn if checkpoint else None,
+            "accepted_event_count": checkpoint.accepted_event_count if checkpoint else 0,
+            "updated_at": checkpoint.updated_at.isoformat() if checkpoint else None,
+        }
+
     async def discover_postgres_tables(
         self, user: User, workspace_id: UUID, connection_id: UUID
     ) -> list[dict[str, Any]]:

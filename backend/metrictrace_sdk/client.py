@@ -160,3 +160,11 @@ class MetricTraceClient:
             f"/api/v1/metrictrace/sources/{quote(source_id, safe='')}/cdc-events",
             request.__dict__,
         )
+
+    def get_cdc_checkpoint(self, workspace_id: str, source_id: str) -> dict[str, Any]:
+        """Read remote CDC acknowledgement metadata for one authorized source."""
+        return self._request(
+            "GET",
+            "/api/v1/metrictrace/sources/"
+            f"{quote(source_id, safe='')}/cdc-checkpoint?workspace_id={quote(workspace_id, safe='')}",
+        )

@@ -286,6 +286,13 @@ def build_parser() -> argparse.ArgumentParser:
     remote_cdc.add_argument("--workspace-id", required=True)
     remote_cdc.add_argument("--source-id", required=True)
     remote_cdc.add_argument("--events", required=True, help="JSON array of bounded CDC event metadata")
+    remote_cdc_status = sub.add_parser(
+        "remote-cdc-status", help="Read authenticated CDC acknowledgement metadata"
+    )
+    remote_cdc_status.add_argument("--api-url", required=True)
+    remote_cdc_status.add_argument("--token", default="")
+    remote_cdc_status.add_argument("--workspace-id", required=True)
+    remote_cdc_status.add_argument("--source-id", required=True)
     incidents = sub.add_parser("incidents-list", help="List authenticated MetricTrace incidents")
     incidents.add_argument("--api-url", required=True)
     incidents.add_argument("--token", default="")
@@ -442,6 +449,10 @@ def main(argv: list[str] | None = None) -> int:
                     args.source_id, CdcIngestRequest(args.workspace_id, raw_events)
                 )
                 return _emit({"ok": True, "cdc": result})
+            if args.command == "remote-cdc-status":
+                return _emit(
+                    {"ok": True, "cdc": client.get_cdc_checkpoint(args.workspace_id, args.source_id)}
+                )
             if args.command == "incidents-list":
                 return _emit({"ok": True, "incidents": client.list_incidents(args.workspace_id)})
             if args.command == "source-versions":

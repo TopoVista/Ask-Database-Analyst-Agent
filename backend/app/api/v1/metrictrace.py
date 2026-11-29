@@ -367,6 +367,21 @@ async def ingest_cdc_events(source_id: UUID, request: CdcIngestRequest, current_
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.get("/sources/{source_id}/cdc-checkpoint")
+async def get_cdc_checkpoint(
+    source_id: UUID,
+    workspace_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Read CDC acknowledgement evidence without exposing events or credentials."""
+    user = await ensure_user(db, current_user)
+    try:
+        return await MetricTraceService(db).cdc_checkpoint_for_user(user, workspace_id, source_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
 @router.post("/sources/{source_id}/captures", status_code=status.HTTP_202_ACCEPTED)
 async def capture_postgres_source(source_id: UUID, workspace_id: UUID, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
     user = await ensure_user(db, current_user)

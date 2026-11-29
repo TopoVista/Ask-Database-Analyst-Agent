@@ -181,6 +181,26 @@ def test_remote_client_sends_bounded_cdc_events(monkeypatch):
     }
 
 
+def test_remote_client_reads_cdc_checkpoint(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = {}
+
+    def request(method, path, json=None):
+        captured.update(method=method, path=path, json=json)
+        return {"checkpoint_lsn": "0/B", "accepted_event_count": 1}
+
+    monkeypatch.setattr(client, "_request", request)
+
+    assert client.get_cdc_checkpoint("workspace with space", "source/1") == {
+        "checkpoint_lsn": "0/B", "accepted_event_count": 1
+    }
+    assert captured == {
+        "method": "GET",
+        "path": "/api/v1/metrictrace/sources/source%2F1/cdc-checkpoint?workspace_id=workspace%20with%20space",
+        "json": None,
+    }
+
+
 def test_remote_lineage_cli_uses_typed_client(monkeypatch, capsys):
     class FakeClient:
         def __init__(self, base_url, token):
@@ -219,6 +239,23 @@ def test_remote_cdc_cli_uses_typed_client(monkeypatch, capsys, tmp_path):
         "--workspace-id", "workspace-id", "--source-id", "source-id", "--events", str(events),
     ]) == 0
     assert '"checkpoint_lsn": "0/B"' in capsys.readouterr().out
+
+
+def test_remote_cdc_status_cli_uses_typed_client(monkeypatch, capsys):
+    class FakeClient:
+        def __init__(self, base_url, token):
+            assert (base_url, token) == ("https://metrictrace.example", "token")
+
+        def get_cdc_checkpoint(self, workspace_id, source_id):
+            assert (workspace_id, source_id) == ("workspace-id", "source-id")
+            return {"checkpoint_lsn": "0/B", "accepted_event_count": 1}
+
+    monkeypatch.setattr("metrictrace_sdk.client.MetricTraceClient", FakeClient)
+    assert main([
+        "remote-cdc-status", "--api-url", "https://metrictrace.example", "--token", "token",
+        "--workspace-id", "workspace-id", "--source-id", "source-id",
+    ]) == 0
+    assert '"accepted_event_count": 1' in capsys.readouterr().out
 
 
 def test_source_versions_cli_uses_typed_client(monkeypatch, capsys):
