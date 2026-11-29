@@ -56,7 +56,11 @@ from metrictrace_sdk.dataset_diff import DatasetDiffError, compare_datasets
 from metrictrace_sdk.regression import check_sql_regression, validate_regression_thresholds
 from metrictrace_sdk.join_audit import JoinAuditError, audit_sql_joins
 from metrictrace_sdk.contracts import ContractError, ERROR, PASS, evaluate_contracts
-from metrictrace_sdk.reporting import create_platform_decision_receipt, verify_platform_decision_receipt
+from metrictrace_sdk.reporting import (
+    create_platform_decision_receipt,
+    generate_platform_investigation_report,
+    verify_platform_decision_receipt,
+)
 from metrictrace_sdk.cdc import validate_cdc_batch
 
 
@@ -951,6 +955,18 @@ class MetricTraceService:
             raise LookupError("Decision receipt not found")
         await self._owned_workspace(user, receipt.workspace_id)
         return await self._receipt_read(receipt)
+
+    async def decision_receipt_investigation_for_user(
+        self, user: User, receipt_id: UUID
+    ) -> dict[str, Any]:
+        """Produce a deterministic, tenant-authorized brief from persisted evidence."""
+        receipt = await self.decision_receipt_for_user(user, receipt_id)
+        investigation = generate_platform_investigation_report(receipt["receipt"])
+        return {
+            "receipt_id": receipt["id"],
+            "evidence_availability": receipt["evidence_availability"],
+            "investigation": investigation,
+        }
 
     async def _receipt_read(self, receipt: DecisionReceipt) -> dict[str, Any]:
         cells = receipt.payload.get("cells", {})

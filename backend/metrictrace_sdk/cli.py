@@ -269,6 +269,12 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument("--api-url", required=True)
     status.add_argument("--token", default="")
     status.add_argument("--replay-id", required=True)
+    receipt_investigation = sub.add_parser(
+        "receipt-investigation", help="Read a deterministic brief for an authenticated decision receipt"
+    )
+    receipt_investigation.add_argument("--api-url", required=True)
+    receipt_investigation.add_argument("--token", default="")
+    receipt_investigation.add_argument("--receipt-id", required=True)
     remote_lineage = sub.add_parser(
         "remote-lineage-inspect", help="Inspect authorized SQL through an authenticated MetricTrace Platform"
     )
@@ -449,6 +455,15 @@ def main(argv: list[str] | None = None) -> int:
             client = MetricTraceClient(args.api_url, args.token)
             if args.command == "replay-status":
                 return _emit({"ok": True, "replay": client.get_replay(args.replay_id)})
+            if args.command == "receipt-investigation":
+                return _emit(
+                    {
+                        "ok": True,
+                        "investigation": client.get_decision_receipt_investigation(
+                            args.receipt_id
+                        ),
+                    }
+                )
             if args.command == "remote-cdc-ingest":
                 raw_events = json.loads(Path(args.events).read_text(encoding="utf-8"))
                 if not isinstance(raw_events, list):

@@ -106,6 +106,24 @@ async def get_decision_receipt(receipt_id: UUID, current_user: AuthenticatedUser
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
+@router.get("/decision-receipts/{receipt_id}/investigation")
+async def get_decision_receipt_investigation(
+    receipt_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Return a deterministic evidence-bound investigation brief for one receipt."""
+    user = await ensure_user(db, current_user)
+    try:
+        return await MetricTraceService(db).decision_receipt_investigation_for_user(
+            user, receipt_id
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
 @router.post("/regression-policies", status_code=status.HTTP_201_CREATED)
 async def create_regression_policy(
     request: RegressionPolicyCreateRequest,

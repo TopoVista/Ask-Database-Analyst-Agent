@@ -142,6 +142,25 @@ def test_remote_client_queues_snapshot_for_authorized_scope(monkeypatch):
     }
 
 
+def test_remote_client_reads_receipt_investigation(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = {}
+
+    def request(method, path, json=None):
+        captured.update(method=method, path=path, json=json)
+        return {"investigation": {"status": "VERIFIED"}}
+
+    monkeypatch.setattr(client, "_request", request)
+    assert client.get_decision_receipt_investigation("receipt/1") == {
+        "investigation": {"status": "VERIFIED"}
+    }
+    assert captured == {
+        "method": "GET",
+        "path": "/api/v1/metrictrace/decision-receipts/receipt%2F1/investigation",
+        "json": None,
+    }
+
+
 def test_remote_client_handles_incident_lifecycle_requests(monkeypatch):
     client = MetricTraceClient("https://metrictrace.example", "token")
     captured = []

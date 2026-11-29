@@ -135,6 +135,13 @@ class MetricTraceClient:
             "GET", f"/api/v1/metrictrace/decision-receipts/{quote(receipt_id, safe='')}"
         )
 
+    def get_decision_receipt_investigation(self, receipt_id: str) -> dict[str, Any]:
+        """Read the deterministic evidence-grounded brief for one authorized receipt."""
+        return self._request(
+            "GET",
+            f"/api/v1/metrictrace/decision-receipts/{quote(receipt_id, safe='')}/investigation",
+        )
+
     def run_canonical_demo(self) -> dict[str, Any]:
         return self._request("POST", "/api/v1/metrictrace/demo")
 

@@ -56,6 +56,67 @@ def verify_platform_decision_receipt(receipt: dict) -> dict[str, object]:
     }
 
 
+def generate_platform_investigation_report(receipt: dict) -> dict[str, object]:
+    """Create an evidence-bounded brief from one verified platform receipt.
+
+    This deliberately contains no model call. Every finding is a reference to
+    persisted receipt content, so an AI-capable host can narrate the evidence
+    without fabricating unrecorded causality or provenance.
+    """
+    verification = verify_platform_decision_receipt(receipt)
+    if not verification["valid"]:
+        raise ValueError("Platform investigation reports require a verified decision receipt.")
+    attribution = receipt["attribution"]
+    contracts = receipt.get("contract_outcomes", [])
+    contract_findings = [
+        {
+            "kind": "contract_outcome",
+            "status": outcome.get("status"),
+            "contract_id": outcome.get("contract_id"),
+            "dataset_version_id": outcome.get("dataset_version_id"),
+            "evidence_path": f"contract_outcomes[{index}]",
+        }
+        for index, outcome in enumerate(contracts)
+        if isinstance(outcome, dict)
+    ]
+    return {
+        "schema_version": "1.0",
+        "status": "VERIFIED",
+        "scope": "platform_decision_receipt",
+        "receipt_integrity_sha256": receipt["integrity_sha256"],
+        "verification": verification,
+        "findings": [
+            {
+                "kind": kind,
+                "value": attribution[key],
+                "evidence_path": f"attribution.{key}",
+            }
+            for kind, key in (
+                ("observed_total_change", "total_change"),
+                ("symmetric_data_contribution", "data_contribution"),
+                ("symmetric_definition_contribution", "definition_contribution"),
+                ("interaction_diagnostic", "interaction_effect"),
+            )
+        ],
+        "contract_findings": contract_findings,
+        "recommended_checks": [
+            {
+                "question": "Which retained dataset/version change explains the observed data contribution?",
+                "evidence_boundary": "The receipt quantifies contribution but does not establish cause.",
+            },
+            {
+                "question": "Does the interaction diagnostic warrant a segment-level replay?",
+                "evidence_boundary": "Interaction is a numerical diagnostic, not an ownership finding.",
+            },
+        ],
+        "limitations": [
+            "Findings are deterministic restatements of verified receipt evidence.",
+            "This report does not authenticate an author, prove source-system custody, or establish causality.",
+            "No raw rows, credentials, or external AI services are included or contacted.",
+        ],
+    }
+
+
 def _sha256_path(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:

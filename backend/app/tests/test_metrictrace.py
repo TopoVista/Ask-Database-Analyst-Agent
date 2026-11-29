@@ -358,6 +358,17 @@ async def test_decision_receipt_persists_and_verifies_completed_replay(client):
     fetched = await client.get(f"/api/v1/metrictrace/decision-receipts/{body['id']}")
     assert fetched.status_code == 200
     assert fetched.json()["integrity_sha256"] == body["integrity_sha256"]
+    investigation = await client.get(
+        f"/api/v1/metrictrace/decision-receipts/{body['id']}/investigation"
+    )
+    assert investigation.status_code == 200, investigation.text
+    report = investigation.json()["investigation"]
+    assert report["status"] == "VERIFIED"
+    assert report["findings"][0] == {
+        "kind": "observed_total_change",
+        "value": "-600000",
+        "evidence_path": "attribution.total_change",
+    }
 
 
 async def test_decision_receipt_binds_persisted_contract_outcomes(client):
