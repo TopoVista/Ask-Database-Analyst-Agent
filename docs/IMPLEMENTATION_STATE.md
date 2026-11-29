@@ -287,6 +287,19 @@ Commercial Metric Definition Reviewer package update on 2026-11-29:
   `release/SHA256SUMS-metric-definition-reviewer-0.2.0.txt`.
 - The package remains unsubmitted, unpublished, and unapproved by Agensi.
 
+Commercial Decision Evidence Verifier package update on 2026-11-29:
+
+- `release/decision-evidence-verifier-0.2.0.zip` provides a local standalone
+  verifier generated from the shared replay/reporting core. It checks report
+  structure, canonical digest, attribution reconciliation, and—only after
+  exact authorized input matching—deterministic re-execution. It makes no
+  authorship, custody, provenance, or signature claim.
+- A fresh extracted archive successfully verified a real, integrity-valid
+  replay receipt (`2 passed in 3.28s` including metadata coverage). Archive
+  inspection, scoped Ruff, and skill validation passed. Its SHA-256 is
+  recorded in `release/SHA256SUMS-decision-evidence-verifier-0.2.0.txt`.
+- The package remains unsubmitted, unpublished, and unapproved by Agensi.
+
 ## Delivery note
 
 The current branch is `codex/metrictrace-foundations`. Commit `387442d` is

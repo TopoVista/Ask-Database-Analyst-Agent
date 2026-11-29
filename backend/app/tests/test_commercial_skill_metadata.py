@@ -18,7 +18,7 @@ def test_first_commercial_expansion_skills_have_valid_metadata_and_shared_engine
         "dataset-diff-inspector": "scripts/run_dataset_diff.py",
         "sql-join-auditor": "scripts/run_join_audit.py",
         "data-lineage-inspector": "scripts/run_lineage.py",
-        "decision-evidence-verifier": "metrictrace reproduce-report",
+        "decision-evidence-verifier": "scripts/run_verifier.py",
     }
 
     for skill_name, invocation in expected_invocations.items():
