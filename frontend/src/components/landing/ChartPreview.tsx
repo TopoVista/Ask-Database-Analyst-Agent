@@ -50,7 +50,7 @@ function MetricTile({
   const bar = { accent: "from-accent/60 via-accent/30 to-transparent", blue: "from-blue/60 via-blue/30 to-transparent", green: "from-success/60 via-success/30 to-transparent" }[color] ?? "";
   const val = { accent: "text-accent", blue: "text-blue", green: "text-success" }[color] ?? "text-fg";
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-white/8 bg-[rgba(14,19,36,0.9)] p-5">
+    <div className="relative overflow-hidden rounded-[6px] border border-border bg-[rgba(14,19,36,0.9)] p-5">
       <div className={`absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r ${bar}`} />
       <p className="text-[10px] uppercase tracking-[0.2em] text-muted-fg">{label}</p>
       <p className={`mt-2 text-3xl font-semibold ${val}`}>{value}</p>
@@ -80,14 +80,14 @@ export function ChartPreview() {
       </div>
 
       {/* Simulated query result card */}
-      <div className="overflow-hidden rounded-3xl border border-white/8 bg-[rgba(14,19,36,0.92)] shadow-card backdrop-blur-xl">
+      <div className="overflow-hidden rounded-3xl border border-border bg-panel  ">
 
         {/* Fake question bar */}
-        <div className="flex items-center gap-3 border-b border-white/8 bg-[rgba(10,14,26,0.6)] px-6 py-4">
+        <div className="flex items-center gap-3 border-b border-border bg-[rgba(10,14,26,0.6)] px-6 py-4">
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-accent/25 bg-accent/10">
             <span className="text-[11px] font-bold text-accent">Q</span>
           </div>
-          <p className="text-sm text-fg/80 italic">&ldquo;How has revenue trended over the last 8 quarters, and what&apos;s driving churn?&rdquo;</p>
+          <p className="text-sm text-fg-secondary italic">&ldquo;How has revenue trended over the last 8 quarters, and what&apos;s driving churn?&rdquo;</p>
           <div className="ml-auto flex items-center gap-1.5 rounded-full border border-success/20 bg-success/8 px-2.5 py-1">
             <span className="h-1.5 w-1.5 rounded-full bg-success" />
             <span className="text-[10px] font-medium text-success">Answered in 3.2s</span>
@@ -95,21 +95,21 @@ export function ChartPreview() {
         </div>
 
         {/* Metric summary row */}
-        <div className="grid grid-cols-3 gap-4 border-b border-white/8 p-5">
+        <div className="grid grid-cols-3 gap-4 border-b border-border p-5">
           <MetricTile label="Total Revenue (TTM)"  value="$9.1M"  change="+22% YoY"      up={true}  color="accent" />
           <MetricTile label="Avg Quarterly Growth" value="18.4%"  change="+4.2pp vs prior" up={true}  color="blue"   />
           <MetricTile label="Churn Rate (latest)"  value="2.9%"   change="-1.3pp MoM"     up={false} color="green"  />
         </div>
 
         {/* Charts row */}
-        <div className="grid gap-px bg-white/[0.04] lg:grid-cols-3">
+        <div className="grid gap-px bg-panel-secondary lg:grid-cols-3">
 
           {/* Revenue trend — area chart */}
-          <div className="bg-[rgba(14,19,36,0.92)] p-5">
+          <div className="bg-panel p-5">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Activity className="h-3.5 w-3.5 text-accent/70" />
-                <p className="text-xs font-medium text-fg/80">Revenue trend (quarterly)</p>
+                <p className="text-xs font-medium text-fg-secondary">Revenue trend (quarterly)</p>
               </div>
               <span className="flex items-center gap-1 text-[10px] font-medium text-success">
                 <ArrowUpRight className="h-3 w-3" /> +141%
@@ -135,11 +135,11 @@ export function ChartPreview() {
           </div>
 
           {/* Churn rate — bar chart */}
-          <div className="bg-[rgba(14,19,36,0.92)] p-5">
+          <div className="bg-panel p-5">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <BarChart2 className="h-3.5 w-3.5 text-blue/70" />
-                <p className="text-xs font-medium text-fg/80">Monthly churn rate (%)</p>
+                <p className="text-xs font-medium text-fg-secondary">Monthly churn rate (%)</p>
               </div>
               <span className="flex items-center gap-1 text-[10px] font-medium text-success">
                 <TrendingDown className="h-3 w-3 text-success" /> Improving
@@ -159,10 +159,10 @@ export function ChartPreview() {
           </div>
 
           {/* Revenue by channel — donut */}
-          <div className="bg-[rgba(14,19,36,0.92)] p-5">
+          <div className="bg-panel p-5">
             <div className="mb-3 flex items-center gap-2">
               <PieIcon className="h-3.5 w-3.5 text-purple/70" />
-              <p className="text-xs font-medium text-fg/80">Revenue by channel</p>
+              <p className="text-xs font-medium text-fg-secondary">Revenue by channel</p>
             </div>
             <div className="flex items-center gap-4">
               <div className="h-[160px] w-[160px] shrink-0">
@@ -182,7 +182,7 @@ export function ChartPreview() {
                   <div key={name} className="flex items-center gap-2">
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: PIE_COLORS[i % PIE_COLORS.length] }} />
                     <span className="text-[11px] text-muted-fg">{name}</span>
-                    <span className="ml-auto pl-3 text-[11px] font-medium text-fg/70">{value}%</span>
+                    <span className="ml-auto pl-3 text-[11px] font-medium text-fg-secondary">{value}%</span>
                   </div>
                 ))}
               </div>
@@ -191,7 +191,7 @@ export function ChartPreview() {
         </div>
 
         {/* SQL evidence strip */}
-        <div className="border-t border-white/8 bg-[rgba(8,12,24,0.7)]">
+        <div className="border-t border-border bg-[rgba(8,12,24,0.7)]">
           <div className="flex items-start gap-3 px-6 py-4">
             <div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-blue/20 bg-blue/8">
               <span className="font-mono text-[9px] font-bold text-blue">SQL</span>
@@ -212,7 +212,7 @@ GROUP  BY 1 ORDER BY 1`}
       </div>
 
       {/* Caption */}
-      <p className="mt-4 text-center text-xs text-muted-fg/60">
+      <p className="mt-4 text-center text-xs text-muted-fg">
         Simulated output — your real data replaces this when you connect a database
       </p>
     </section>

@@ -115,23 +115,23 @@ export function QueryInput({
       onDragLeave={() => setDragging(false)}
       onDrop={handleDrop}
       className={cn(
-        "input-focus-ring relative rounded-2xl border transition-all duration-200 backdrop-blur-xl shadow-card",
+        "relative rounded-[6px] border transition-colors duration-150",
         dragging
-          ? "border-accent/60 bg-[rgba(22,26,42,0.96)]"
-          : "border-white/10 bg-[rgba(10,15,28,0.94)] hover:border-white/16",
+          ? "border-accent bg-panel-secondary"
+          : "border-border bg-panel hover:border-border-strong focus-within:border-accent",
       )}
     >
       {/* Attached file chips */}
       {hasFiles && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-white/6 px-4 pt-3 pb-2.5">
+        <div className="flex flex-wrap items-center gap-2 border-b border-border px-3.5 py-2.5">
           {attachments.map((file, index) => (
             <div
               key={`${file.name}-${file.size}-${index}`}
-              className="inline-flex max-w-full items-center gap-2 rounded-xl border border-accent/25 bg-accent/8 px-2.5 py-1 text-xs"
+              className="inline-flex max-w-full items-center gap-2 rounded-[4px] border border-border-strong bg-panel-secondary px-2.5 py-1 text-[12px]"
             >
               <FileText className="h-3.5 w-3.5 shrink-0 text-accent" />
               <span className="max-w-[180px] truncate font-medium text-fg">{file.name}</span>
-              <span className="text-[10px] uppercase text-muted-fg">
+              <span className="font-mono text-[11px] uppercase text-muted-fg">
                 {file.name.split(".").pop()} · {formatFileBytes(file.size)}
               </span>
               {onRemoveAttachment && (
@@ -139,7 +139,7 @@ export function QueryInput({
                   type="button"
                   onClick={() => onRemoveAttachment(index)}
                   aria-label={`Remove ${file.name}`}
-                  className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-full text-muted-fg hover:bg-white/10 hover:text-fg"
+                  className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-[2px] text-muted-fg hover:bg-panel hover:text-fg"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -150,7 +150,7 @@ export function QueryInput({
       )}
 
       {validationError && (
-        <div role="alert" className="border-b border-danger/20 bg-danger/10 px-4 py-2 text-xs text-danger">
+        <div role="alert" className="border-b border-danger/35 bg-danger/10 px-3.5 py-2 text-[12px] text-danger">
           {validationError}
         </div>
       )}
@@ -173,16 +173,14 @@ export function QueryInput({
           placeholder={
             placeholder ??
             (hasFiles
-              ? "Ask a specific question about the attached files (or press Enter for full analysis)…"
-              : hasConnection
-                ? "Describe a business problem, ask a question, or drop a PDF/CSV…"
-                : "Attach a PDF or dataset to investigate without a database, or connect one in Connections…")
+              ? "Ask a question about the attached files, or submit to extract and verify claims..."
+              : "Describe the problem you want to investigate...")
           }
           disabled={disabled}
-          rows={1}
+          rows={2}
           aria-label="Investigation prompt"
-          className="w-full resize-none bg-transparent px-4 py-3.5 pr-24 text-[14.5px] leading-6 text-fg outline-none placeholder:text-muted-fg/55 disabled:cursor-not-allowed disabled:opacity-50"
-          style={{ minHeight: "50px", maxHeight: "144px" }}
+          className="w-full resize-none bg-transparent px-3.5 py-3 pr-24 text-[14px] leading-6 text-fg outline-none placeholder:text-muted-fg disabled:cursor-not-allowed disabled:opacity-50"
+          style={{ minHeight: "64px", maxHeight: "160px" }}
         />
 
         <div className="absolute bottom-2.5 right-3 flex items-center gap-1.5">
@@ -193,10 +191,10 @@ export function QueryInput({
               title="Attach files or documents"
               aria-label="Attach files or documents"
               className={cn(
-                "flex h-9 w-9 items-center justify-center rounded-xl border transition-all duration-200",
+                "flex h-8 w-8 items-center justify-center rounded-[4px] border transition-colors duration-150",
                 attachActive || hasFiles
-                  ? "border-accent/50 bg-accent/15 text-accent"
-                  : "border-white/10 bg-white/5 text-muted-fg hover:border-accent/35 hover:bg-accent/10 hover:text-accent",
+                  ? "border-accent bg-accent/15 text-accent"
+                  : "border-border bg-panel-secondary text-fg-secondary hover:border-border-strong hover:text-fg",
               )}
             >
               <Paperclip className="h-4 w-4" />
@@ -209,10 +207,10 @@ export function QueryInput({
             disabled={!canSubmit}
             aria-label="Start investigation"
             className={cn(
-              "flex h-9 w-9 items-center justify-center rounded-xl border transition-all duration-200",
+              "flex h-8 w-8 items-center justify-center rounded-[4px] border transition-colors duration-150",
               canSubmit
-                ? "border-accent/50 bg-accent text-accent-fg shadow-glow-accent hover:brightness-110 active:scale-95"
-                : "border-white/8 bg-white/5 text-muted-fg/40 cursor-not-allowed",
+                ? "border-accent bg-accent text-accent-fg hover:border-accent-strong hover:bg-accent-strong"
+                : "cursor-not-allowed border-border bg-panel-secondary text-muted-fg/50",
             )}
           >
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
@@ -221,9 +219,9 @@ export function QueryInput({
       </div>
 
       {/* Footer: mode selector + operating mode */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/6 px-4 py-2">
-        <div className="flex items-center gap-1.5">
-          <span className="text-[10px] uppercase tracking-[0.18em] text-muted-fg/60 mr-1">Mode</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3.5 py-2">
+        <div className="flex items-center gap-1">
+          <span className="mr-1.5 text-[11px] font-medium text-muted-fg">Mode</span>
           {MODE_LABELS.map((item) => (
             <button
               key={item.id}
@@ -231,10 +229,10 @@ export function QueryInput({
               title={item.hint}
               onClick={() => onModeChange?.(item.id)}
               className={cn(
-                "rounded-lg px-2 py-0.5 text-[11px] font-medium transition",
+                "rounded-[4px] px-2 py-0.5 text-[12px] font-medium transition-colors",
                 mode === item.id
-                  ? "border border-accent/40 bg-accent/15 text-accent"
-                  : "border border-transparent text-muted-fg/70 hover:bg-white/5 hover:text-fg",
+                  ? "border border-accent/50 bg-accent/12 text-accent"
+                  : "border border-transparent text-muted-fg hover:bg-panel-secondary hover:text-fg",
               )}
             >
               {item.label}
@@ -242,11 +240,11 @@ export function QueryInput({
           ))}
         </div>
 
-        <div className="flex items-center gap-2 text-[11px] text-muted-fg/75">
+        <div className="flex items-center gap-2 text-[12px] text-muted-fg">
           <span
             className={cn(
               "h-1.5 w-1.5 rounded-full",
-              hasConnection || hasFiles ? "bg-success shadow-glow-green" : "bg-warning",
+              hasConnection || hasFiles ? "bg-success" : "bg-warning",
             )}
           />
           <span>{operatingLabel}</span>

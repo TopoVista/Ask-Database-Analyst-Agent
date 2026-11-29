@@ -110,15 +110,15 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
       aria-labelledby="attachment-dialog-title"
     >
       <div
-        className="fixed inset-0 bg-black/70 backdrop-blur-sm"
+        className="fixed inset-0 bg-black/70 "
         onClick={onClose}
       />
 
-      <div className="relative z-10 flex max-h-[85dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-white/12 bg-[rgba(10,14,26,0.98)] shadow-card">
+      <div className="relative z-10 flex max-h-[85dvh] w-full max-w-xl flex-col overflow-hidden rounded-[6px] border border-white/12 bg-[rgba(10,14,26,0.98)] ">
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-white/8 px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-accent/25 bg-accent/10">
+            <div className="flex h-8 w-8 items-center justify-center rounded-[6px] border border-accent/25 bg-accent/10">
               <FileText className="h-4 w-4 text-accent" />
             </div>
             <div>
@@ -134,7 +134,7 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
             type="button"
             onClick={onClose}
             aria-label="Close attachment dialog"
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-muted-fg transition hover:border-white/18 hover:text-fg"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-white/5 text-muted-fg transition hover:border-white/18 hover:text-fg"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -158,10 +158,10 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
               }
             }}
             className={cn(
-              "flex cursor-pointer flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed p-6 text-center transition-all outline-none focus-visible:ring-2 focus-visible:ring-accent",
+              "flex cursor-pointer flex-col items-center justify-center gap-2.5 rounded-[6px] border-2 border-dashed p-6 text-center transition-all outline-none focus-visible:ring-2 focus-visible:ring-accent",
               dragging
                 ? "border-accent/60 bg-accent/8"
-                : "border-white/14 bg-white/[0.02] hover:border-white/24 hover:bg-white/[0.04]",
+                : "border-white/14 bg-white/[0.02] hover:border-white/24 hover:bg-panel-secondary",
             )}
           >
             <input
@@ -177,7 +177,7 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
             />
 
             <div className={cn(
-              "flex h-11 w-11 items-center justify-center rounded-2xl border transition",
+              "flex h-11 w-11 items-center justify-center rounded-[6px] border transition",
               dragging ? "border-accent/40 bg-accent/15" : "border-white/12 bg-white/5",
             )}>
               <Upload className={cn("h-5 w-5", dragging ? "text-accent" : "text-muted-fg")} />
@@ -193,7 +193,7 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
           </div>
 
           {error && (
-            <div role="alert" className="flex items-center gap-2.5 rounded-xl border border-danger/25 bg-danger/10 px-4 py-3">
+            <div role="alert" className="flex items-center gap-2.5 rounded-[6px] border border-danger/25 bg-danger/10 px-4 py-3">
               <AlertCircle className="h-4 w-4 shrink-0 text-danger" />
               <p className="text-xs text-danger">{error}</p>
             </div>
@@ -208,7 +208,7 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
                 {staged.map((file, idx) => (
                   <div
                     key={`${file.name}-${file.size}-${idx}`}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-success/25 bg-success/5 px-3 py-2"
+                    className="flex items-center justify-between gap-3 rounded-[6px] border border-success/25 bg-success/5 px-3 py-2"
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
@@ -223,7 +223,7 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
                       type="button"
                       onClick={() => setStaged((prev) => prev.filter((_, i) => i !== idx))}
                       aria-label={`Remove ${file.name}`}
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-muted-fg hover:text-fg"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-border bg-white/5 text-muted-fg hover:text-fg"
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -235,7 +235,7 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
         </div>
 
         {/* Footer */}
-        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-white/8 bg-[rgba(8,12,24,0.8)] px-5 py-3">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-bg-nav px-5 py-3">
           <span className="text-[11px] text-muted-fg">
             Attachments stay scoped to your workspace.
           </span>
@@ -243,7 +243,7 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-xs font-medium text-fg/80 transition hover:bg-white/10 hover:text-fg"
+              className="rounded-[6px] border border-border bg-panel-secondary px-3.5 py-2 text-xs font-medium text-fg-secondary transition hover:border-border-strong hover:text-fg"
             >
               Cancel
             </button>
@@ -251,7 +251,7 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
               type="button"
               onClick={handleConfirm}
               disabled={isStreaming}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-accent/50 bg-accent px-4 py-2 text-xs font-semibold text-accent-fg shadow-glow-accent transition hover:brightness-110 disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-[6px] border border-accent bg-accent px-4 py-2 text-xs font-semibold text-accent-fg transition hover:border-accent-strong hover:brightness-105 disabled:opacity-40"
             >
               <Paperclip className="h-3.5 w-3.5" />
               {staged.length ? `Use ${staged.length} file${staged.length > 1 ? "s" : ""}` : "Done"}

@@ -37,11 +37,11 @@ export function DashboardView({ dashboard }: { dashboard: DashboardResult }) {
   if (!dashboard.panels.length) return null;
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-white/8 bg-[rgba(14,19,36,0.92)] shadow-card backdrop-blur-xl">
+    <div className="overflow-hidden rounded-[6px] border border-border bg-panel">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-white/8 px-6 py-5">
+      <div className="flex items-center justify-between border-b border-border px-6 py-5">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-accent/25 bg-accent/10">
+          <div className="flex h-9 w-9 items-center justify-center rounded-[6px] border border-accent/25 bg-accent/10">
             <LayoutDashboard className="h-4 w-4 text-accent" />
           </div>
           <div>
@@ -65,7 +65,7 @@ export function DashboardView({ dashboard }: { dashboard: DashboardResult }) {
           return (
             <div
               key={panel.id}
-              className="relative overflow-hidden rounded-2xl border border-white/8 bg-[rgba(10,14,26,0.9)]"
+              className="relative overflow-hidden rounded-[6px] border border-border bg-[rgba(10,14,26,0.9)]"
             >
               {/* Top gradient bar */}
               <div className={cn("h-0.5 bg-gradient-to-r", accent.bar)} />

@@ -66,7 +66,7 @@ function HeadlineMetric({ label, value }: { label: string; value: unknown }) {
         A single-row result is clearer as a metric card.
       </p>
       {label ? (
-        <p className="mt-3 text-[10px] uppercase tracking-[0.26em] text-muted-fg/60">{label}</p>
+        <p className="mt-3 text-[10px] uppercase tracking-[0.26em] text-muted-fg">{label}</p>
       ) : null}
     </div>
   );
@@ -89,7 +89,7 @@ function ChartCaption({ spec }: { spec: ChartSpec }) {
 function EmptyChart({ message }: { message: string }) {
   return (
     <div className="flex h-[200px] flex-col items-center justify-center gap-3 px-6">
-      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/8 bg-white/5">
+      <div className="flex h-10 w-10 items-center justify-center rounded-[6px] border border-border bg-white/5">
         <BarChart3 className="h-4 w-4 text-muted-fg" />
       </div>
       <p className="text-center text-sm text-muted-fg">{message}</p>
@@ -137,7 +137,7 @@ export function ChartRenderer({
   /* Metric card */
   if (spec.chart_type === "metric") {
     return (
-      <div className="rounded-2xl border border-white/8 bg-[rgba(12,17,32,0.9)]">
+      <div className="rounded-[6px] border border-border bg-[rgba(12,17,32,0.9)]">
         <HeadlineMetric label={spec.title} value={rows[0]?.[metricKey]} />
       </div>
     );
@@ -146,7 +146,7 @@ export function ChartRenderer({
   /* Table defer */
   if (spec.chart_type === "table") {
     return (
-      <div className="rounded-2xl border border-white/8 bg-[rgba(12,17,32,0.9)]">
+      <div className="rounded-[6px] border border-border bg-[rgba(12,17,32,0.9)]">
         {spec.title || spec.rationale ? <ChartCaption spec={spec} /> : null}
         <div className="flex h-[120px] items-center justify-center text-sm text-muted-fg px-5">
           Best viewed in the table below.
@@ -248,7 +248,7 @@ export function ChartRenderer({
   }
 
   return (
-    <div className="rounded-2xl border border-white/8 bg-[rgba(12,17,32,0.9)]">
+    <div className="rounded-[6px] border border-border bg-[rgba(12,17,32,0.9)]">
       {spec.title || spec.rationale ? (
         <div className="pt-4">
           <ChartCaption spec={spec} />

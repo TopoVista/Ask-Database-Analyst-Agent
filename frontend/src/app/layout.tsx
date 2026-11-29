@@ -1,16 +1,18 @@
 import type { Metadata } from "next";
-import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
+import { IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google";
 import { AppQueryProvider } from "@/components/providers/QueryProvider";
 import { Toaster } from "@/components/ui/toaster";
 import "./globals.css";
 
-const spaceGrotesk = Space_Grotesk({
+const plexSans = IBM_Plex_Sans({
   subsets: ["latin"],
+  weight: ["400", "500", "600"],
   variable: "--font-sans",
 });
 
-const jetBrainsMono = JetBrains_Mono({
+const plexMono = IBM_Plex_Mono({
   subsets: ["latin"],
+  weight: ["400", "500"],
   variable: "--font-mono",
 });
 
@@ -32,7 +34,7 @@ async function MaybeClerkProvider({ children }: { children: React.ReactNode }) {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <MaybeClerkProvider>
-      <html lang="en" className={`${spaceGrotesk.variable} ${jetBrainsMono.variable} dark`}>
+      <html lang="en" className={`${plexSans.variable} ${plexMono.variable} dark`}>
         <body className="min-h-screen bg-bg font-sans text-fg antialiased">
           <AppQueryProvider>
             {children}

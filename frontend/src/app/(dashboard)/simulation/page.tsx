@@ -86,7 +86,7 @@ export default function SimulationPage() {
         <SimMetric label="Events" value={String(events.length)} icon={FlaskConical} />
       </div>
       <Card>
-        <CardHeader className="border-b border-white/10 pb-6"><CardTitle>Scenario details</CardTitle><CardDescription className="mt-2">Define the metric and change to model. The source database is never modified.</CardDescription></CardHeader>
+        <CardHeader className="border-b border-border pb-6"><CardTitle>Scenario details</CardTitle><CardDescription className="mt-2">Define the metric and change to model. The source database is never modified.</CardDescription></CardHeader>
         <CardContent className="space-y-6 pt-6">
           <div className="space-y-2">
             <label htmlFor="simulation-question" className="text-xs font-medium text-fg">Scenario question</label>
@@ -94,16 +94,16 @@ export default function SimulationPage() {
           </div>
           <div className="grid gap-4 md:grid-cols-3">
             <div className="space-y-2"><label htmlFor="simulation-variable" className="text-xs font-medium text-fg">Metric to change</label><Input id="simulation-variable" value={variable} onChange={(e) => setVariable(e.target.value)} placeholder="price, revenue, or profit" /><p className="text-xs text-muted-fg">Optional; use a column name when known.</p></div>
-            <div className="space-y-2"><label htmlFor="simulation-direction" className="text-xs font-medium text-fg">Direction</label><select id="simulation-direction" value={direction} onChange={(e) => setDirection(e.target.value as "increase" | "decrease")} className="h-11 w-full rounded-2xl border border-white/10 bg-[rgba(8,14,24,0.92)] px-4 text-sm text-fg outline-none transition focus:border-accent/60 focus:ring-2 focus:ring-accent/18"><option value="increase">Increase</option><option value="decrease">Decrease</option></select></div>
+            <div className="space-y-2"><label htmlFor="simulation-direction" className="text-xs font-medium text-fg">Direction</label><select id="simulation-direction" value={direction} onChange={(e) => setDirection(e.target.value as "increase" | "decrease")} className="h-11 w-full rounded-[6px] border border-border bg-[rgba(8,14,24,0.92)] px-4 text-sm text-fg outline-none transition focus:border-accent/60 focus:ring-2 focus:ring-accent/18"><option value="increase">Increase</option><option value="decrease">Decrease</option></select></div>
             <div className="space-y-2"><label htmlFor="simulation-value" className="text-xs font-medium text-fg">Change (%)</label><Input id="simulation-value" type="number" min="0" max="900" value={changeValue} onChange={(e) => setChangeValue(e.target.value)} /><p className="text-xs text-muted-fg">Applied as a proportional estimate.</p></div>
           </div>
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.018] px-4 py-3"><span className="text-sm text-fg/88">{humanize(variable || "selected metric")} will {direction} by {changeValue || "0"}%.</span><span className="text-xs text-muted-fg">Deterministic estimate</span></div>
+          <div className="flex flex-wrap items-center gap-3 rounded-[6px] border border-border bg-white/[0.018] px-4 py-3"><span className="text-sm text-fg/88">{humanize(variable || "selected metric")} will {direction} by {changeValue || "0"}%.</span><span className="text-xs text-muted-fg">Deterministic estimate</span></div>
           <Button onClick={runSimulation} disabled={streaming || !activeConnectionId || !question.trim()}>
             {streaming ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
             {streaming ? "Running..." : "Run simulation"}
           </Button>
           {!activeConnectionId && <p className="text-xs text-muted-fg">Connect a database first.</p>}
-          {error && <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-400">{error}</div>}
+          {error && <div className="rounded-[6px] border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-400">{error}</div>}
         </CardContent>
       </Card>
       {events.length > 0 && (
@@ -111,7 +111,7 @@ export default function SimulationPage() {
           <CardHeader><CardTitle>Output</CardTitle><CardDescription>Streaming events</CardDescription></CardHeader>
           <CardContent className="space-y-3">
             {events.map((event, idx) => (
-              <div key={idx} className="rounded-[20px] border border-white/10 bg-[rgba(9,15,25,0.9)] p-4">
+              <div key={idx} className="rounded-[20px] border border-border bg-[rgba(9,15,25,0.9)] p-4">
                 <div className="mb-2"><Badge className="border-accent/20 bg-accent/10 text-accent">{event.type}</Badge></div>
                 <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[11px] leading-5 text-fg/90">
                   {typeof event.data === "string" ? event.data : JSON.stringify(event.data, null, 2)}
@@ -127,7 +127,7 @@ export default function SimulationPage() {
 
 function SimMetric({ label, value, icon: Icon }: { label: string; value: string; icon: React.ComponentType<{ className?: string }> }) {
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/[0.025] px-4 py-4 transition duration-200 hover:-translate-y-0.5 hover:border-white/20">
+    <div className="rounded-[6px] border border-border bg-panel-secondary px-4 py-4 transition duration-200 hover:-translate-y-0.5 hover:border-white/20">
       <div className="flex items-center gap-2">
         <Icon className="h-4 w-4 text-accent" />
         <p className="text-[10px] uppercase tracking-[0.22em] text-muted-fg">{label}</p>

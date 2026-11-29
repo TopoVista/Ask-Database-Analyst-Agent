@@ -106,12 +106,12 @@ export default function InvestigationDetailPage() {
       {inv && (
         <>
           <Card>
-            <CardHeader className="border-b border-white/10">
+            <CardHeader className="border-b border-border">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge className="border-accent/20 bg-accent/10 text-accent">{inv.status}</Badge>
-                    <Badge className="border-white/15 bg-white/5 text-fg/80">{inv.operating_mode}</Badge>
+                    <Badge className="border-white/15 bg-white/5 text-fg-secondary">{inv.operating_mode}</Badge>
                     <span className="text-xs text-muted-fg">Created {formatDate(inv.created_at)}</span>
                   </div>
                   <CardTitle className="text-2xl">{inv.title}</CardTitle>
@@ -147,7 +147,7 @@ export default function InvestigationDetailPage() {
                 ? executedTasks.map((task) => (
                     <div
                       key={task.id}
-                      className="rounded-xl border border-white/10 bg-white/[0.02] p-4 space-y-2"
+                      className="rounded-[6px] border border-border bg-white/[0.02] p-4 space-y-2"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5">
@@ -167,14 +167,14 @@ export default function InvestigationDetailPage() {
                         </p>
                       )}
                       {typeof task.output?.insight === "string" && (
-                        <p className="text-xs leading-relaxed text-fg/80">{task.output.insight}</p>
+                        <p className="text-xs leading-relaxed text-fg-secondary">{task.output.insight}</p>
                       )}
                     </div>
                   ))
                 : plannedTasks.map((pt) => (
                     <div
                       key={pt.task_key}
-                      className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.02] p-4"
+                      className="flex items-center justify-between rounded-[6px] border border-border bg-white/[0.02] p-4"
                     >
                       <div className="flex items-center gap-2.5">
                         <Clock className="h-4 w-4 text-muted-fg" />
@@ -207,7 +207,7 @@ export default function InvestigationDetailPage() {
                       {reportInsights.map((line, i) => (
                         <li
                           key={i}
-                          className="rounded-lg border border-white/10 bg-white/[0.02] p-3 text-sm text-fg/85"
+                          className="rounded-lg border border-border bg-white/[0.02] p-3 text-sm text-fg/85"
                         >
                           {line}
                         </li>
@@ -236,3 +236,4 @@ export default function InvestigationDetailPage() {
     </div>
   );
 }
+

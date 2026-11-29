@@ -9,7 +9,7 @@ export function DataTable({
 }) {
   if (!rows.length) {
     return (
-      <div className="rounded-2xl border border-white/8 bg-[rgba(8,12,24,0.9)] px-5 py-6 text-sm text-muted-fg">
+      <div className="rounded-[6px] border border-border bg-panel px-5 py-6 text-sm text-muted-fg">
         No rows returned.
       </div>
     );
@@ -18,15 +18,15 @@ export function DataTable({
   const headers = columns.length ? columns : Object.keys(rows[0] ?? {});
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-white/8 bg-[rgba(8,12,24,0.95)]">
+    <div className="overflow-hidden rounded-[6px] border border-border bg-panel">
       <div className="overflow-x-auto [scrollbar-width:thin]">
         <table className="min-w-full text-sm">
           <thead>
-            <tr className="border-b border-white/8 bg-white/[0.03]">
+            <tr className="border-b border-border bg-panel-secondary">
               {headers.map((col) => (
                 <th
                   key={col}
-                  className="px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.22em] text-muted-fg/80"
+                  className="px-4 py-3 text-left font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-fg"
                 >
                   {col}
                 </th>
@@ -37,12 +37,12 @@ export function DataTable({
             {rows.map((row, ri) => (
               <tr
                 key={ri}
-                className="border-b border-white/5 transition last:border-0 hover:bg-white/[0.025]"
+                className="border-b border-border transition last:border-0 hover:bg-panel-secondary"
               >
                 {headers.map((col) => (
                   <td
                     key={col}
-                    className="max-w-[18rem] truncate px-4 py-3 font-mono text-[12px] text-fg/82"
+                    className="max-w-[18rem] truncate px-4 py-3 font-mono text-[12px] text-fg-secondary"
                   >
                     {formatCell(row[col])}
                   </td>

@@ -108,7 +108,7 @@ export default function ConnectionsPage() {
   return (
     <div className="space-y-6 px-4 py-6 md:px-6 lg:px-8">
       <Card>
-        <CardHeader className="border-b border-white/10">
+        <CardHeader className="border-b border-border">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
               <Badge className="border-accent/20 bg-accent/10 text-accent">Connection management</Badge>
@@ -158,7 +158,7 @@ export default function ConnectionsPage() {
               />
             </div>
 
-            <div className="rounded-[24px] border border-white/10 bg-[rgba(10,16,27,0.9)] p-4">
+            <div className="rounded-[24px] border border-border bg-[rgba(10,16,27,0.9)] p-4">
               <GridInput
                 label="SSL mode"
                 value={form.ssl_mode}
@@ -192,7 +192,7 @@ export default function ConnectionsPage() {
               tokenQuery.data.map((connection) => (
                 <div
                   key={connection.id}
-                  className="rounded-[24px] border border-white/10 bg-[rgba(10,16,27,0.9)] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
+                  className="rounded-[24px] border border-border bg-[rgba(10,16,27,0.9)] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
                 >
                   <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
                     <div className="space-y-3">
@@ -205,7 +205,7 @@ export default function ConnectionsPage() {
                           <Badge className="border-accent/20 bg-accent/10 text-accent">Active</Badge>
                         ) : null}
                       </div>
-                      <div className="grid gap-2 text-sm text-fg/70 md:grid-cols-2">
+                      <div className="grid gap-2 text-sm text-fg-secondary md:grid-cols-2">
                         <p>{connection.host}</p>
                         <p>{connection.database_name}</p>
                         <p>Port {connection.port}</p>
@@ -311,7 +311,7 @@ function MetricPill({
   icon: React.ComponentType<{ className?: string }>;
 }) {
   return (
-    <div className="rounded-[22px] border border-white/10 bg-[rgba(10,16,27,0.9)] px-4 py-4">
+    <div className="rounded-[22px] border border-border bg-[rgba(10,16,27,0.9)] px-4 py-4">
       <div className="flex items-center gap-2">
         <Icon className="h-4 w-4 text-accent" />
         <p className="text-[10px] uppercase tracking-[0.22em] text-muted-fg">{label}</p>

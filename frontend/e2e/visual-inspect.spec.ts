@@ -57,8 +57,7 @@ test("sign-in page renders", async ({ page }) => {
 test("dashboard — empty state with investigation launcher", async ({ page }) => {
   await page.goto("/dashboard", { waitUntil: "networkidle", timeout: 20000 });
   await page.waitForSelector("aside", { timeout: 10000 }).catch(() => {});
-  await expect(page.getByRole("heading", { name: /Investigation System Architecture/i })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Ask MetricTrace/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /What changed, and why/i })).toBeVisible();
   await expect(page.getByLabel("Investigation prompt")).toBeVisible();
   await page.screenshot({ path: `${SCREENSHOTS}/07-dashboard-empty.png`, fullPage: false });
 });

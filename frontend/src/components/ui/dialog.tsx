@@ -26,7 +26,7 @@ export function DialogContent({ className, children }: { className?: string; chi
   if (!ctx?.open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className={cn("w-full max-w-lg rounded-2xl border border-white/10 bg-slate-950 p-6 shadow-glow", className)}>
+      <div className={cn("w-full max-w-lg rounded-[8px] border border-border-strong bg-panel p-6 shadow-overlay", className)}>
         {children}
       </div>
     </div>

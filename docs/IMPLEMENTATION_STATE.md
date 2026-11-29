@@ -452,7 +452,90 @@ Validation after Milestones 2–4 (Document Intelligence, Investigation Planner,
   - `npx playwright test --reporter=list` against production build on port 3100:
     `14 passed (45.4s)`.
 
-## Delivery note
+## Validation after precision design system overhaul (2026-11-29)
+
+Frontend design system and all application shell components replaced with an
+intentionally designed, precision dark engineering aesthetic:
+
+**Design system changes:**
+- `tailwind.config.ts` — flat CSS variable tokens; `rounded-2xl` mapped to 8px,
+  all glow/shimmer shadows set to `none`, keyframe animations removed.
+- `app/globals.css` — CSS custom properties for new palette: `--bg:#111315`,
+  `--bg-nav:#141618`, `--panel:#191C1F`, `--panel-secondary:#202326`,
+  `--border:#303438`, `--border-strong:#41464A`, `--fg:#ECEBE7`,
+  `--fg-secondary:#B3B6B9`, `--fg-muted:#969CA2`, `--accent:#D5B98C`,
+  `--success:#78A98B`, `--warning:#C6A15B`, `--danger:#D47A73`,
+  `--info:#7F9AB3`. IBM Plex Sans + IBM Plex Mono fonts.
+- `app/layout.tsx` — IBM Plex Sans/Mono (replacing Space Grotesk/JetBrains Mono).
+
+**Shell and navigation:**
+- `components/layout/Header.tsx` — minimal breadcrumb + connection selector;
+  no duplicate tab nav, no "LIVE OS" badge.
+- `components/layout/Sidebar.tsx` — flat precision nav, 4px left-border active
+  state, no glow icons, stale `COLOR_MAP` removed.
+- `components/layout/ConnectionSelector.tsx` — flat `border-border bg-panel`
+  select.
+- `components/ui/` — card, button, badge, input, textarea, separator, dialog
+  all replaced with flat 6px geometry, no gradients or glow.
+
+**Launcher and investigation workspace:**
+- `components/chat/ChatInterface.tsx` — restrained investigation launcher
+  ("What changed, and why?" heading), active canvas layout; `PdfUploadButton`
+  props corrected (TS error fixed).
+- `components/chat/QueryInput.tsx` — flat precision composer.
+- `components/chat/ThinkingSteps.tsx` — flat surface, no glow, tabular-num.
+- `components/chat/PdfUploadButton.tsx` — footer precision tokens, `role="dialog"`.
+- `components/chat/ExecutiveOverviewGrid.tsx` — deleted (decorative bento grid
+  with fake donut/progress bars/sparklines).
+
+**Results and evidence:**
+- `components/results/DataTable.tsx` — flat `bg-panel-secondary` header,
+  `border-border` row dividers, mono column labels.
+- `components/results/InsightCard.tsx` — flat single-surface card, no gradient
+  bar, no backdrop-blur.
+- `components/results/ResultsPanel.tsx` — flat surfaces throughout.
+- `components/results/DocumentEvidencePanel.tsx` — editorial layout, no glow.
+- `components/results/ChartRenderer.tsx` — flat chart container.
+- `components/results/DashboardView.tsx` — updated tokens.
+
+**Auth:**
+- `components/auth/AuthFrame.tsx` — flat split layout, no gradient bg.
+- `components/auth/NoAuthSignIn.tsx` — flat precision dev mode panel.
+
+**Landing page:**
+- `app/page.tsx` — entirely replaced: confident product statement, actual
+  four-way replay demonstration (synthetic labeled data), attribution waterfall,
+  six capability cards, minimal CTA. No ambient blobs, fake stats, or decorative
+  chart previews. Editorial dark precision design.
+
+**Specialist pages (bulk token update):**
+All 18 dashboard page files updated via bulk PowerShell replacement:
+`rounded-2xl`/`rounded-xl`/`rounded-lg` → `rounded-[6px]`;
+`border-white/8`, `border-white/10` → `border-border`;
+`bg-white/[0.03]`, `bg-[rgba(14,19,36,0.92)]` etc. → `bg-panel`/`bg-panel-secondary`;
+`shadow-card`, `shadow-glow-*`, `backdrop-blur-xl` → removed;
+`text-fg/80`, `text-fg/70` etc. → `text-fg-secondary`.
+Pages: connections, contracts, dashboard, dataset-diff, datasets, decision-receipts,
+evaluation, history, incidents, investigations, investigations/[id], join-audit,
+lineage, replay, schema, shadow-runs, simulation, sources, specialists, sql-regression.
+
+**Playwright:**
+- `e2e/visual-inspect.spec.ts` test #7 updated: assertion changed from
+  `"Investigation System Architecture"` → `"What changed, and why?"` to match
+  new launcher heading.
+
+**Validation:**
+- `npx tsc --noEmit`: **passed** (0 errors).
+- `npm run build`: **passed** (exit code 0, all 25 routes built, landing page `/`
+  now 176B static).
+
+## Exact next executable task
+
+Run `npx playwright test --reporter=list` on port 3100 (production build) to
+validate the 14 visual and integration tests pass. Then push the branch:
+`git push origin codex/metrictrace-foundations`.
+
+
 
 The current branch is `codex/metrictrace-foundations`; its latest verified
 GitHub push before this uncommitted replay-storage milestone is `f70b128`
