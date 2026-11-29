@@ -123,6 +123,44 @@ def test_remote_client_lists_bounded_metric_observations(monkeypatch):
     }
 
 
+def test_remote_client_manages_explicit_observation_schedules(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = []
+
+    def request(method, path, json=None):
+        captured.append({"method": method, "path": path, "json": json})
+        if method == "GET":
+            return {"schedules": [{"id": "schedule-1", "is_active": True}]}
+        return {"id": "schedule-1", "is_active": method == "POST"}
+
+    monkeypatch.setattr(client, "_request", request)
+    assert client.create_metric_observation_schedule("workspace 1", "definition/1", "source 1", 300)["is_active"]
+    assert client.list_metric_observation_schedules("workspace 1") == [{"id": "schedule-1", "is_active": True}]
+    assert client.deactivate_metric_observation_schedule("workspace 1", "schedule/1")["is_active"] is False
+    assert captured == [
+        {
+            "method": "POST",
+            "path": "/api/v1/metrictrace/observation-schedules",
+            "json": {
+                "workspace_id": "workspace 1",
+                "definition_id": "definition/1",
+                "source_id": "source 1",
+                "interval_seconds": 300,
+            },
+        },
+        {
+            "method": "GET",
+            "path": "/api/v1/metrictrace/observation-schedules?workspace_id=workspace%201",
+            "json": None,
+        },
+        {
+            "method": "DELETE",
+            "path": "/api/v1/metrictrace/observation-schedules/schedule%2F1?workspace_id=workspace%201",
+            "json": None,
+        },
+    ]
+
+
 def test_remote_client_reads_workspace_queue_health(monkeypatch):
     client = MetricTraceClient("https://metrictrace.example", "token")
     captured = {}

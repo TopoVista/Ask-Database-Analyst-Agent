@@ -12,7 +12,7 @@ from app.dependencies import get_current_user, get_db
 from app.schemas.auth import AuthenticatedUser
 from app.infrastructure.capture import CaptureTable, SnapshotCaptureError
 from app.models.metrictrace import DurableJob, ReplayCell, ReplayJob
-from app.schemas.metrictrace import CdcIngestRequest, ContractCreateRequest, ContractEvaluateRequest, DatasetDiffRequest, IncidentCreateRequest, IncidentTransitionRequest, InvestigationPlanRequest, JoinAuditRequest, MetricLineageSnapshotRequest, MetricPromotionRequest, PostgresDiscoveryRequest, PostgresSourceCreate, RegressionPolicyCreateRequest, ReplayRequest, ShadowExecutionRequest, SqlRegressionRequest, StaticLineageRequest
+from app.schemas.metrictrace import CdcIngestRequest, ContractCreateRequest, ContractEvaluateRequest, DatasetDiffRequest, IncidentCreateRequest, IncidentTransitionRequest, InvestigationPlanRequest, JoinAuditRequest, MetricLineageSnapshotRequest, MetricObservationScheduleCreateRequest, MetricPromotionRequest, PostgresDiscoveryRequest, PostgresSourceCreate, RegressionPolicyCreateRequest, ReplayRequest, ShadowExecutionRequest, SqlRegressionRequest, StaticLineageRequest
 from metrictrace_sdk.lineage import LineageError
 from metrictrace_sdk.dataset_diff import DatasetDiffError
 from metrictrace_sdk.regression import RegressionError
@@ -136,6 +136,58 @@ async def list_metric_observations(
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     return {"observations": observations}
+
+
+@router.post("/observation-schedules", status_code=status.HTTP_201_CREATED)
+async def create_metric_observation_schedule(
+    request: MetricObservationScheduleCreateRequest,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Explicitly enable durable periodic evaluation for one owned source."""
+    user = await ensure_user(db, current_user)
+    try:
+        schedule = await MetricTraceService(db).create_observation_schedule(
+            user,
+            UUID(request.workspace_id),
+            UUID(request.definition_id),
+            UUID(request.source_id),
+            request.interval_seconds,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return MetricTraceService._observation_schedule_read(schedule)
+
+
+@router.get("/observation-schedules")
+async def list_metric_observation_schedules(
+    workspace_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    user = await ensure_user(db, current_user)
+    try:
+        schedules = await MetricTraceService(db).observation_schedules_for_user(user, workspace_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return {"schedules": schedules}
+
+
+@router.delete("/observation-schedules/{schedule_id}")
+async def deactivate_metric_observation_schedule(
+    schedule_id: UUID,
+    workspace_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    user = await ensure_user(db, current_user)
+    try:
+        schedule = await MetricTraceService(db).deactivate_observation_schedule(user, workspace_id, schedule_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return MetricTraceService._observation_schedule_read(schedule)
 
 
 @router.get("/system-health")

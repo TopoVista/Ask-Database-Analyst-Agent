@@ -14,6 +14,7 @@ from app.models.metrictrace import (
     MetricContract,
     MetricDefinition,
     MetricObservation,
+    MetricObservationSchedule,
     MetricSource,
     ReplayCell,
     ReplayJob,

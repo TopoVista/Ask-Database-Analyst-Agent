@@ -341,6 +341,28 @@ def build_parser() -> argparse.ArgumentParser:
     observations.add_argument("--workspace-id", required=True)
     observations.add_argument("--definition-id", required=True)
     observations.add_argument("--limit", type=int, default=100)
+    observation_schedules = sub.add_parser(
+        "observation-schedules-list", help="List authenticated metric observation schedules"
+    )
+    observation_schedules.add_argument("--api-url", required=True)
+    observation_schedules.add_argument("--token", default="")
+    observation_schedules.add_argument("--workspace-id", required=True)
+    observation_schedule_create = sub.add_parser(
+        "observation-schedule-create", help="Explicitly enable an authenticated metric observation schedule"
+    )
+    observation_schedule_create.add_argument("--api-url", required=True)
+    observation_schedule_create.add_argument("--token", default="")
+    observation_schedule_create.add_argument("--workspace-id", required=True)
+    observation_schedule_create.add_argument("--definition-id", required=True)
+    observation_schedule_create.add_argument("--source-id", required=True)
+    observation_schedule_create.add_argument("--interval-seconds", required=True, type=int)
+    observation_schedule_deactivate = sub.add_parser(
+        "observation-schedule-deactivate", help="Disable an authenticated metric observation schedule"
+    )
+    observation_schedule_deactivate.add_argument("--api-url", required=True)
+    observation_schedule_deactivate.add_argument("--token", default="")
+    observation_schedule_deactivate.add_argument("--workspace-id", required=True)
+    observation_schedule_deactivate.add_argument("--schedule-id", required=True)
     system_health = sub.add_parser("system-health", help="Read authenticated aggregate queue health")
     system_health.add_argument("--api-url", required=True)
     system_health.add_argument("--token", default="")
@@ -542,6 +564,31 @@ def main(argv: list[str] | None = None) -> int:
                         "ok": True,
                         "observations": client.list_metric_observations(
                             args.workspace_id, args.definition_id, args.limit
+                        ),
+                    }
+                )
+            if args.command == "observation-schedules-list":
+                return _emit(
+                    {"ok": True, "schedules": client.list_metric_observation_schedules(args.workspace_id)}
+                )
+            if args.command == "observation-schedule-create":
+                return _emit(
+                    {
+                        "ok": True,
+                        "schedule": client.create_metric_observation_schedule(
+                            args.workspace_id,
+                            args.definition_id,
+                            args.source_id,
+                            args.interval_seconds,
+                        ),
+                    }
+                )
+            if args.command == "observation-schedule-deactivate":
+                return _emit(
+                    {
+                        "ok": True,
+                        "schedule": client.deactivate_metric_observation_schedule(
+                            args.workspace_id, args.schedule_id
                         ),
                     }
                 )

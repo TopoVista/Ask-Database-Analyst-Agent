@@ -16,6 +16,7 @@ from metrictrace_sdk.models import (
     LineageGraphResponse,
     MetricSummary,
     MetricObservationSummary,
+    MetricObservationScheduleSummary,
     QueueHealthResponse,
     ReplayResult,
     ReceiptInvestigationResponse,
@@ -131,6 +132,42 @@ class MetricTraceClient:
             f"workspace_id={quote(workspace_id, safe='')}&"
             f"definition_id={quote(definition_id, safe='')}&limit={limit}",
         )["observations"])
+
+    def create_metric_observation_schedule(
+        self, workspace_id: str, definition_id: str, source_id: str, interval_seconds: int
+    ) -> MetricObservationScheduleSummary:
+        """Explicitly enable one remote observation schedule."""
+        if not 300 <= interval_seconds <= 2_592_000:
+            raise ValueError("interval_seconds must be between 300 seconds and 30 days.")
+        return cast(MetricObservationScheduleSummary, self._request(
+            "POST",
+            "/api/v1/metrictrace/observation-schedules",
+            {
+                "workspace_id": workspace_id,
+                "definition_id": definition_id,
+                "source_id": source_id,
+                "interval_seconds": interval_seconds,
+            },
+        ))
+
+    def list_metric_observation_schedules(
+        self, workspace_id: str
+    ) -> list[MetricObservationScheduleSummary]:
+        return cast(list[MetricObservationScheduleSummary], self._request(
+            "GET",
+            "/api/v1/metrictrace/observation-schedules?"
+            f"workspace_id={quote(workspace_id, safe='')}",
+        )["schedules"])
+
+    def deactivate_metric_observation_schedule(
+        self, workspace_id: str, schedule_id: str
+    ) -> MetricObservationScheduleSummary:
+        """Disable a remote schedule; an already-claimed job is safely skipped."""
+        return cast(MetricObservationScheduleSummary, self._request(
+            "DELETE",
+            "/api/v1/metrictrace/observation-schedules/"
+            f"{quote(schedule_id, safe='')}?workspace_id={quote(workspace_id, safe='')}",
+        ))
 
     def get_queue_health(self, workspace_id: str) -> QueueHealthResponse:
         """Read tenant-scoped aggregate queue health without worker internals."""

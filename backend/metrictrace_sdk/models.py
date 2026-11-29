@@ -76,11 +76,24 @@ class MetricObservationSummary(TypedDict):
     id: str
     definition_id: str
     dataset_version_id: str
+    schedule_id: str | None
     result: str | None
     status: str
     warnings: list[Any]
     duration_ms: int
     created_at: str
+
+
+class MetricObservationScheduleSummary(TypedDict):
+    id: str
+    workspace_id: str
+    definition_id: str
+    source_id: str
+    interval_seconds: int
+    is_active: bool
+    last_enqueued_at: str | None
+    created_at: str
+    updated_at: str
 
 
 class QueueHealthResponse(TypedDict):

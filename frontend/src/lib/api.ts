@@ -591,3 +591,48 @@ export interface MetricLineageSnapshotResult {
 export async function snapshotMetricLineage(definitionId: string, input: { workspace_id: string; dataset_version_id: string }, token?: string | null) {
   return apiFetch<MetricLineageSnapshotResult>(`/api/v1/metrictrace/metric-definitions/${encodeURIComponent(definitionId)}/lineage`, token, { method: "POST", body: JSON.stringify(input) });
 }
+
+// ── PDF document analysis ────────────────────────────────────────────────────
+
+/**
+ * Upload a PDF and stream back business insights.
+ *
+ * Returns the raw `Response` so the caller can pipe it through
+ * `consumeEventStream`. The backend streams SSE events in the same format as
+ * /queries/run, plus an extra "pdf_context" event emitted first with the
+ * extracted question and document summary.
+ */
+export async function analyzePdf(
+  file: File,
+  connectionId: string,
+  sessionId: string | null | undefined,
+  token?: string | null,
+): Promise<Response> {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("connection_id", connectionId);
+  if (sessionId) formData.append("session_id", sessionId);
+
+  const url = `${API_URL}/api/v1/documents/analyze`;
+  const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
+
+  const response = await fetch(url, {
+    method: "POST",
+    headers,
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => `HTTP ${response.status}`);
+    throw new Error(text || `HTTP ${response.status}`);
+  }
+
+  return response;
+}
+
+export interface PdfContextEvent {
+  filename: string;
+  question: string;
+  context_summary: string;
+  page_count: number;
+}

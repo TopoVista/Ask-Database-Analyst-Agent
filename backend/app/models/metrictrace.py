@@ -130,11 +130,29 @@ class MetricObservation(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
     definition_id: Mapped[uuid.UUID] = mapped_column(Uuid(), ForeignKey("metric_definitions.id"), nullable=False)
     dataset_version_id: Mapped[uuid.UUID] = mapped_column(Uuid(), ForeignKey("dataset_versions.id"), nullable=False)
+    schedule_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(), ForeignKey("metric_observation_schedules.id", ondelete="SET NULL"))
+    durable_job_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(), ForeignKey("durable_jobs.id", ondelete="SET NULL"), unique=True)
     result_text: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     warnings: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class MetricObservationSchedule(Base):
+    """An explicitly enabled, tenant-scoped cadence for actual metric runs."""
+    __tablename__ = "metric_observation_schedules"
+    __table_args__ = (UniqueConstraint("workspace_id", "definition_id", "source_id", name="uq_metric_observation_schedule_target"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    definition_id: Mapped[uuid.UUID] = mapped_column(Uuid(), ForeignKey("metric_definitions.id", ondelete="CASCADE"), nullable=False)
+    source_id: Mapped[uuid.UUID] = mapped_column(Uuid(), ForeignKey("metric_sources.id", ondelete="CASCADE"), nullable=False)
+    interval_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_enqueued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 
 
 class MetricContract(Base):
@@ -316,5 +334,7 @@ Index("idx_shadow_executions_workspace_created", ShadowExecution.workspace_id, S
 Index("idx_metric_promotions_workspace_created", MetricPromotion.workspace_id, MetricPromotion.created_at)
 Index("idx_decision_receipts_workspace_created", DecisionReceipt.workspace_id, DecisionReceipt.created_at)
 Index("idx_metric_lineage_workspace_created", MetricLineageSnapshot.workspace_id, MetricLineageSnapshot.created_at)
+Index("idx_metric_observation_schedules_due", MetricObservationSchedule.is_active, MetricObservationSchedule.last_enqueued_at)
+Index("idx_metric_observations_schedule_created", MetricObservation.schedule_id, MetricObservation.created_at)
 Index("idx_replay_jobs_workspace_created", ReplayJob.workspace_id, ReplayJob.created_at)
 Index("idx_durable_jobs_claim", DurableJob.status, DurableJob.scheduled_at, DurableJob.priority)

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -26,6 +26,14 @@ function formatMoney(value: string | null | undefined) {
 function isTerminal(status: string | undefined) { return terminalReplayStates.has(status ?? ""); }
 
 export default function ReplayPage() {
+  return (
+    <Suspense fallback={<div className="mx-auto max-w-7xl px-4 py-6 text-sm text-muted-fg md:px-6 lg:px-8">Loading Replay Lab…</div>}>
+      <ReplayPageContent />
+    </Suspense>
+  );
+}
+
+function ReplayPageContent() {
   const { getToken, isLoaded, userId } = useAuth();
   const queryClient = useQueryClient();
   const router = useRouter();

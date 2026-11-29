@@ -39,7 +39,8 @@ licenses and notices remain unchanged.
 | Bitemporal capture metadata | PARTIAL | PostgreSQL captures now retain the database MVCC snapshot timestamp as source knowledge time, Platform dataset versions retain source-snapshot and system-recorded times, and a source may explicitly declare date/timestamp business-valid-from/to columns. The bounds for declared valid-time columns are calculated inside the same read-only repeatable-read snapshot and recorded in the immutable manifest and version metadata. An authenticated tenant-scoped source-version history API, typed SDK call, and machine-readable remote CLI return immutable bitemporal evidence without revealing manifest URIs, schemas, or connection configuration. It supports explicit system knowledge-time (`known_at`) and source snapshot-time (`source_observed_at`) version filters; sources without snapshot-time evidence are excluded rather than guessed. This is version-level capture evidence, not row-level temporal querying, CDC application, or logical decoding. |
 | CDC validation core | PARTIAL | The shared deterministic core now validates bounded PostgreSQL logical-decoding event metadata: `INSERT`/`UPDATE`/`DELETE` operations, PostgreSQL hexadecimal LSN format, nondecreasing commit ordering, transaction identifiers, duplicate event IDs, and durable-checkpoint acknowledgement values. It is exposed through the JSON-first Lite CLI and stdio MCP. Typed SDK and authenticated JSON-first CLI calls submit only bounded batches to the Platform's explicit per-source opt-in, tenant-scoped durable-checkpoint endpoint; remote failures retain a stable structured error and exit contract. A tenant-scoped read-only checkpoint status API/SDK/CLI path exposes only opt-in state, acknowledged LSN, accepted-event count, and update time—never raw events, credentials, replication configuration, or WAL details. It stores only validated event metadata/counts and does not create slots, consume WAL, or apply row changes. |
 | Incidents | PARTIAL | The Platform persists tenant-scoped incidents bound to an immutable evidence fingerprint, deduplicates repeated exact evidence, and supports `OPEN`, `ACKNOWLEDGED`, `INVESTIGATING`, `RESOLVED`, and `REOPENED` transitions with a fail-closed lifecycle. Each transition records durable prior/new status and timestamp evidence. Authenticated create, list, transition, and incident-detail APIs, typed remote-SDK reads, and a data-backed Incidents workspace are present. Incident detail resolves retained contract-evaluation or shadow-gate evidence only within the incident's authorized workspace and explicitly reports unavailable links; it never follows client-provided URLs. Failed historical contract evaluations and failed shadow regression gates automatically create or reopen their own deduplicated evidence-bound incidents. Automated observation scheduling and incident notifications remain unimplemented. |
-| Metric observation history | PARTIAL | Historical replay-cell execution records are durably retained per immutable metric definition and dataset version. A bounded, tenant-scoped Platform API, typed SDK, and JSON-first remote CLI expose actual recorded values, status, warnings, duration, and timestamp for one authorized definition; they never synthesize a time series. Automated observations for scheduled captures, contract/regression monitoring, alert delivery, and an observation frontend remain unimplemented. |
+| Metric observation history | PARTIAL | Historical replay-cell and scheduled observation records are durably retained per immutable metric definition and dataset version, with `schedule_id` distinguishing scheduled runs from replay observations. A bounded, tenant-scoped Platform API, typed SDK, and JSON-first remote CLI expose actual recorded values, status, warnings, duration, originating `schedule_id`, and timestamp for one authorized definition; they never synthesize a time series. Owner-configured observation schedules (`POST`/`GET`/`DELETE /api/v1/metrictrace/observation-schedules`, migration `018_add_metric_observation_schedules`) enqueue idempotent `METRIC_OBSERVATION_EXECUTION` jobs against the latest ready immutable `DatasetVersion`, enforce lease fencing and deactivation safety, and are covered by API/worker/SDK tests. Live scheduler/worker operation against PostgreSQL/MinIO, alert delivery, and an observation frontend remain unimplemented. |
+| Document PDF analysis baseline | PARTIAL | `POST /api/v1/documents/analyze` accepts PDF uploads using `pypdf` and streams SSE events through the existing `AgentPipeline` (`PdfUploadButton`, `usePdfQuery`). Currently requires a database connection, reduces the PDF to a single LLM-extracted question, and suffers from bottom-panel clipping in the chat bar; structured page-aware document intelligence, document-only mode, and unified multimodal layout are scheduled in Milestones 2–3. |
 | System health | PARTIAL | A tenant-scoped Platform API, typed SDK, and JSON-first remote CLI return durable-job status counts, pending/running/failed totals, and the oldest pending timestamp for one workspace. The response intentionally excludes job payloads, worker identities, credentials, and error details; it is aggregate metadata, not a worker-liveness or production-SLO claim. Prometheus/OpenTelemetry export, distributed worker measurements, and the System Health frontend remain unimplemented. |
 
 ## Validation baseline
@@ -402,6 +403,30 @@ Validation after materialization hash verification:
   3.28s`; replay, join-audit, contract, and shadow-gate tests: `4 passed in
   6.22s`.
 - Scoped Ruff and `git diff --check` passed.
+
+Validation after Milestone 1 stabilization and observation scheduling completion:
+
+- Observation scheduling and replay queue tests (`app/tests/test_async_replay.py`):
+  `4 passed in 7.29s` (covers schedule creation, idempotent single-window
+  enqueueing, latest ready snapshot selection, `schedule_id` distinction from
+  replay observations, tenant isolation, deactivation skipping already-queued
+  jobs, and invalid interval rejection).
+- Full backend test suite (`pytest -q`): `274 passed, 2 skipped in 133.34s`
+  (the two skips are the existing Windows symlink-permission test and the
+  environment-gated PostgreSQL MVCC test; fixed non-deterministic UUID sort
+  order assertion in `test_s3_snapshot_store.py`).
+- Scoped Ruff over changed scheduling, API, SDK, worker, and test modules:
+  passed (`All checks passed!`).
+- Fresh SQLite Alembic migration compatibility (`upgrade head`, `downgrade
+  017_add_incident_transition_history`, `upgrade head` through
+  `018_add_metric_observation_schedules`): passed (exit code `0`).
+- Frontend checks after adding `<Suspense>` boundaries for `useSearchParams()`
+  on `/decision-receipts` and `/replay`:
+  - `npx tsc --noEmit`: passed.
+  - `npm run lint`: passed (`No ESLint warnings or errors`).
+  - `npm run build`: passed cleanly (exit code `0`, all 24 routes built).
+  - `npx playwright test --reporter=list`: `9 passed (43.2s)` against the
+    running frontend server on port 3000.
 
 ## Delivery note
 

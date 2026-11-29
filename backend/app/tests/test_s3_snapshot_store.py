@@ -107,7 +107,7 @@ def test_s3_store_lists_and_cleans_only_generated_attempt_prefixes(monkeypatch):
     store.put(workspace, f"{first_prefix}/tables/0.parquet", b"one")
     store.put(workspace, f"{second_prefix}/manifest.json", b"{}")
 
-    assert [attempt.prefix for attempt in store.list_attempts(workspace)] == [first_prefix, second_prefix]
+    assert [attempt.prefix for attempt in store.list_attempts(workspace)] == sorted([first_prefix, second_prefix])
     assert store.delete_attempt(workspace, first_prefix) == 2
     assert [attempt.prefix for attempt in store.list_attempts(workspace)] == [second_prefix]
     with pytest.raises(ValueError):

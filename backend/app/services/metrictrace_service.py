@@ -36,6 +36,7 @@ from app.models.metrictrace import (
     MetricContract,
     MetricDefinition,
     MetricObservation,
+    MetricObservationSchedule,
     MetricLineageSnapshot,
     MetricIncident,
     MetricPromotion,
@@ -1440,6 +1441,145 @@ class MetricTraceService:
         await self.db.flush()
         return enqueued
 
+    @staticmethod
+    def _observation_schedule_read(schedule: MetricObservationSchedule) -> dict[str, Any]:
+        return {
+            "id": str(schedule.id),
+            "workspace_id": str(schedule.workspace_id),
+            "definition_id": str(schedule.definition_id),
+            "source_id": str(schedule.source_id),
+            "interval_seconds": schedule.interval_seconds,
+            "is_active": schedule.is_active,
+            "last_enqueued_at": schedule.last_enqueued_at.isoformat() if schedule.last_enqueued_at else None,
+            "created_at": schedule.created_at.isoformat(),
+            "updated_at": schedule.updated_at.isoformat(),
+        }
+
+    async def create_observation_schedule(
+        self, user: User, workspace_id: UUID, definition_id: UUID, source_id: UUID, interval_seconds: int
+    ) -> MetricObservationSchedule:
+        """Enable one bounded cadence for a definition against one owned source."""
+        if interval_seconds < 300 or interval_seconds > 2_592_000:
+            raise ValueError("Observation interval must be between 300 seconds and 30 days.")
+        workspace = await self._owned_workspace(user, workspace_id)
+        definition = (
+            await self.db.execute(
+                select(MetricDefinition)
+                .join(Metric)
+                .where(MetricDefinition.id == definition_id, Metric.workspace_id == workspace.id)
+            )
+        ).scalars().first()
+        source = await self.db.get(MetricSource, source_id)
+        if definition is None or source is None or source.workspace_id != workspace.id:
+            raise LookupError("Metric definition or data source is unavailable in this workspace")
+        schedule = (
+            await self.db.execute(
+                select(MetricObservationSchedule).where(
+                    MetricObservationSchedule.workspace_id == workspace.id,
+                    MetricObservationSchedule.definition_id == definition.id,
+                    MetricObservationSchedule.source_id == source.id,
+                )
+            )
+        ).scalars().first()
+        if schedule is None:
+            schedule = MetricObservationSchedule(
+                workspace_id=workspace.id,
+                definition_id=definition.id,
+                source_id=source.id,
+                interval_seconds=interval_seconds,
+            )
+            self.db.add(schedule)
+        else:
+            schedule.interval_seconds, schedule.is_active = interval_seconds, True
+        await self.db.flush()
+        return schedule
+
+    async def observation_schedules_for_user(self, user: User, workspace_id: UUID) -> list[dict[str, Any]]:
+        workspace = await self._owned_workspace(user, workspace_id)
+        schedules = list(
+            (
+                await self.db.execute(
+                    select(MetricObservationSchedule)
+                    .where(MetricObservationSchedule.workspace_id == workspace.id)
+                    .order_by(MetricObservationSchedule.created_at.desc())
+                    .limit(500)
+                )
+            ).scalars()
+        )
+        return [self._observation_schedule_read(schedule) for schedule in schedules]
+
+    async def deactivate_observation_schedule(
+        self, user: User, workspace_id: UUID, schedule_id: UUID
+    ) -> MetricObservationSchedule:
+        await self._owned_workspace(user, workspace_id)
+        schedule = await self.db.get(MetricObservationSchedule, schedule_id, with_for_update=True)
+        if schedule is None or schedule.workspace_id != workspace_id:
+            raise LookupError("Metric observation schedule is unavailable in this workspace")
+        schedule.is_active = False
+        await self.db.flush()
+        return schedule
+
+    async def enqueue_scheduled_metric_observations(self, now: datetime | None = None) -> int:
+        """Queue due observations against the latest ready immutable version.
+
+        Jobs bind a schedule window and exact dataset version.  Scheduler races
+        therefore cannot execute a later snapshot under an earlier window.
+        """
+        now = now or datetime.now(timezone.utc)
+        schedules = list(
+            (
+                await self.db.execute(
+                    select(MetricObservationSchedule).where(MetricObservationSchedule.is_active.is_(True))
+                )
+            ).scalars()
+        )
+        queue = DurableJobQueue(self.db, get_settings().metrictrace_job_lease_seconds)
+        enqueued = 0
+        for schedule in schedules:
+            last_enqueued = schedule.last_enqueued_at
+            if last_enqueued is not None:
+                if last_enqueued.tzinfo is None:
+                    last_enqueued = last_enqueued.replace(tzinfo=timezone.utc)
+                if now - last_enqueued < timedelta(seconds=schedule.interval_seconds):
+                    continue
+            version = (
+                await self.db.execute(
+                    select(DatasetVersion)
+                    .where(DatasetVersion.source_id == schedule.source_id, DatasetVersion.status == "ready")
+                    .order_by(DatasetVersion.captured_at.desc())
+                    .limit(1)
+                )
+            ).scalars().first()
+            if version is None:
+                continue
+            window = int(now.timestamp()) // schedule.interval_seconds
+            idempotency_key = f"scheduled-metric-observation:{schedule.id}:{window}"
+            existing = (
+                await self.db.execute(
+                    select(DurableJob.id).where(
+                        DurableJob.workspace_id == schedule.workspace_id,
+                        DurableJob.idempotency_key == idempotency_key,
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing is not None:
+                continue
+            await queue.enqueue(
+                schedule.workspace_id,
+                "METRIC_OBSERVATION_EXECUTION",
+                {
+                    "schedule_id": str(schedule.id),
+                    "definition_id": str(schedule.definition_id),
+                    "dataset_version_id": str(version.id),
+                },
+                idempotency_key,
+                max_attempts=3,
+            )
+            schedule.last_enqueued_at = now
+            enqueued += 1
+        await self.db.flush()
+        return enqueued
+
     async def enqueue_postgres_capture(self, user: User, workspace_id: UUID, source_id: UUID):
         """Queue a user-authorized capture; credentials never enter the job payload."""
         await self._owned_workspace(user, workspace_id)
@@ -1623,6 +1763,7 @@ class MetricTraceService:
                 "id": str(item.id),
                 "definition_id": str(item.definition_id),
                 "dataset_version_id": str(item.dataset_version_id),
+                "schedule_id": str(item.schedule_id) if item.schedule_id else None,
                 "result": item.result_text,
                 "status": item.status,
                 "warnings": item.warnings,
@@ -1711,6 +1852,92 @@ class MetricTraceService:
                 allowed_roots=(str(self.storage.root),),
             )
         return str(result), round((time.perf_counter() - started) * 1000)
+
+    async def execute_scheduled_observation(
+        self,
+        durable_job_id: UUID,
+        schedule_id: UUID,
+        definition_id: UUID,
+        dataset_version_id: UUID,
+        queue: DurableJobQueue,
+        worker_id: str,
+        fencing_token: int,
+    ) -> dict[str, Any]:
+        """Execute one schedule job with the same fencing as replay cells."""
+        schedule = await self.db.get(MetricObservationSchedule, schedule_id)
+        definition = await self.db.get(MetricDefinition, definition_id)
+        version = await self.db.get(DatasetVersion, dataset_version_id)
+        source = await self.db.get(MetricSource, version.source_id) if version else None
+        if (
+            schedule is None
+            or definition is None
+            or version is None
+            or source is None
+            or not schedule.is_active
+            or schedule.definition_id != definition.id
+            or schedule.source_id != source.id
+            or schedule.workspace_id != source.workspace_id
+        ):
+            # Deactivation intentionally completes an already-claimed job
+            # without producing an observation or retrying it.
+            if schedule is not None and not schedule.is_active:
+                return {"schedule_id": str(schedule.id), "status": "deactivated"}
+            raise LookupError("Scheduled observation inputs are unavailable")
+        await self.db.commit()
+        try:
+            result, duration = await self._execute_cell(
+                definition, version, schedule.workspace_id, source.source_type
+            )
+            await queue._owned(durable_job_id, worker_id, fencing_token)
+            observation = (
+                await self.db.execute(
+                    select(MetricObservation)
+                    .where(MetricObservation.durable_job_id == durable_job_id)
+                    .with_for_update()
+                )
+            ).scalars().first()
+            if observation is None:
+                observation = MetricObservation(
+                    definition_id=definition.id,
+                    dataset_version_id=version.id,
+                    schedule_id=schedule.id,
+                    durable_job_id=durable_job_id,
+                    result_text=result,
+                    status="completed",
+                    duration_ms=duration,
+                )
+                self.db.add(observation)
+            else:
+                observation.result_text = result
+                observation.status = "completed"
+                observation.warnings = []
+                observation.duration_ms = duration
+            await self.db.flush()
+            return {"observation_id": str(observation.id), "status": observation.status, "duration_ms": duration}
+        except Exception as exc:
+            await queue._owned(durable_job_id, worker_id, fencing_token)
+            observation = (
+                await self.db.execute(
+                    select(MetricObservation)
+                    .where(MetricObservation.durable_job_id == durable_job_id)
+                    .with_for_update()
+                )
+            ).scalars().first()
+            if observation is None:
+                observation = MetricObservation(
+                    definition_id=definition_id,
+                    dataset_version_id=dataset_version_id,
+                    schedule_id=schedule_id,
+                    durable_job_id=durable_job_id,
+                    status="failed",
+                    warnings=[{"code": "execution_failed", "message": str(exc)[:512]}],
+                )
+                self.db.add(observation)
+            else:
+                observation.status = "failed"
+                observation.warnings = [{"code": "execution_failed", "message": str(exc)[:512]}]
+            await self.db.flush()
+            raise
 
     async def replay(
         self,
