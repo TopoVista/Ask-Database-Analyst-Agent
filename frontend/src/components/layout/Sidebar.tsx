@@ -7,7 +7,7 @@ import {
   LayoutDashboard, History, Database, Sigma, FileSpreadsheet,
   FlaskConical, Brain, BarChart3, GitCompareArrows, HardDrive,
   ShieldCheck, GitMerge, ClipboardCheck, GitPullRequestArrow,
-  FileCheck2, Network, Siren, ChevronLeft, ChevronRight, ChevronDown, Zap,
+  FileCheck2, FileSearch, Network, Siren, ChevronLeft, ChevronRight, ChevronDown, Zap,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -47,6 +47,15 @@ export const NAV_GROUPS: NavGroup[] = [
         tagline: "Ask a question or attach files",
         what: "Launch a multimodal business investigation from documents, datasets, or a connected database.",
         example: "\"Why did revenue drop in October?\"",
+      },
+      {
+        href: "/investigations",
+        label: "Investigations",
+        icon: FileSearch,
+        color: "accent",
+        tagline: "Structured investigation DAGs",
+        what: "Create, run, and audit multi-stage business investigations with evidence-cited reports.",
+        example: "Run a Q3 revenue variance investigation",
       },
       {
         href: "/history",

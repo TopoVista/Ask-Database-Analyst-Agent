@@ -25,6 +25,7 @@ function UserAvatar() {
 
 const PAGE_META: Record<string, { label: string; description: string; color: string }> = {
   "/dashboard":         { label: "Investigation workspace", description: "Understand · Plan · Execute · Verify", color: "accent" },
+  "/investigations":    { label: "Investigations",          description: "Multi-stage capability DAGs",         color: "accent" },
   "/history":           { label: "Investigation history",   description: "Review previous investigations",      color: "blue" },
   "/connections":       { label: "Connection management",   description: "Manage database access",              color: "blue" },
   "/sources":           { label: "Data sources",            description: "Capture immutable history",           color: "blue" },

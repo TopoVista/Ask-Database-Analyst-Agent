@@ -13,6 +13,7 @@ import { QueryInput, type InvestigationMode } from "./QueryInput";
 import { MessageBubble } from "./MessageBubble";
 import { ThinkingSteps } from "./ThinkingSteps";
 import { ResultsPanel } from "@/components/results/ResultsPanel";
+import { DocumentEvidencePanel } from "@/components/results/DocumentEvidencePanel";
 import { PdfUploadButton } from "./PdfUploadButton";
 import { cn } from "@/lib/utils";
 
@@ -97,6 +98,8 @@ export function ChatInterface() {
     currentSteps: pdfSteps,
     currentResults: pdfResults,
     currentDashboard: pdfDashboard,
+    documentParsed,
+    businessContext,
   } = usePdfQuery();
 
   const isStreaming = isQueryStreaming || isPdfStreaming;
@@ -310,6 +313,13 @@ export function ChatInterface() {
         {/* Streaming state */}
         <div className="mx-auto mt-4 max-w-4xl space-y-4">
           {isStreaming && <ThinkingSteps steps={currentSteps} />}
+          {businessContext && (
+            <DocumentEvidencePanel
+              businessContext={businessContext}
+              filename={documentParsed?.filename}
+              warnings={documentParsed?.warnings}
+            />
+          )}
           {currentResults && (
             <ResultsPanel results={currentResults} dashboard={currentDashboard} />
           )}

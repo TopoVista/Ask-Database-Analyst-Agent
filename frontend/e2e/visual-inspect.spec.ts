@@ -129,3 +129,13 @@ for (const vp of [
     expect(hasOverflow).toBe(false);
   });
 }
+
+test("investigations — page renders cleanly without horizontal overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/investigations", { waitUntil: "networkidle", timeout: 20000 });
+  await expect(page.getByRole("heading", { name: /Plan, execute, and verify/i })).toBeVisible();
+  await expect(page.getByPlaceholder(/Describe the business problem/i)).toBeVisible();
+  await expect(page.getByRole("button", { name: /New investigation/i })).toBeVisible();
+  const hasOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  expect(hasOverflow).toBe(false);
+});

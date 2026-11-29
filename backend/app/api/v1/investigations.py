@@ -400,7 +400,7 @@ async def execute_investigation(
     )
 
     async def event_generator():
-        yield f"data: {json.dumps({'type': 'investigation.started', 'data': {'investigation_id': str(investigation_id), 'task_count': len(planned_tasks)}})}\\n\\n"
+        yield f"data: {json.dumps({'type': 'investigation.started', 'data': {'investigation_id': str(investigation_id), 'task_count': len(planned_tasks)}})}\n\n"
         try:
             from app.models.database import get_sessionmaker
             sessionmaker = get_sessionmaker()
@@ -412,10 +412,10 @@ async def execute_investigation(
                     context=context,
                     connection_string=connection_string,
                 )
-            yield f"data: {json.dumps({'type': 'investigation.done', 'data': report}, default=str)}\\n\\n"
+            yield f"data: {json.dumps({'type': 'investigation.done', 'data': report}, default=str)}\n\n"
         except Exception as exc:
             logger.error("investigation_execute_error", investigation_id=str(investigation_id), error=str(exc))
-            yield f"data: {json.dumps({'type': 'error', 'data': {'message': str(exc)}})}\\n\\n"
+            yield f"data: {json.dumps({'type': 'error', 'data': {'message': str(exc)}})}\n\n"
 
     return StreamingResponse(
         event_generator(),

@@ -1,26 +1,30 @@
 "use client";
 
 /**
- * usePdfQuery — mirrors useStreamingQuery but accepts a PDF File instead of a
- * typed question.  The backend parses the PDF, extracts the business question,
- * and streams back the same SSE events.  An extra "pdf_context" event carries
- * the extracted question so the UI can display it as a user message.
+ * usePdfQuery — mirrors useStreamingQuery but accepts a document File instead of a
+ * typed question.  The backend parses the document, extracts business context,
+ * and streams back SSE events including:
+ *   - document.parsed  → DocumentParsedEvent (metadata)
+ *   - context.ready    → BusinessContext (claims, metrics, capabilities)
+ *   - pdf_context      → PdfContextEvent (extracted question + summary)
+ *   - step/intent/query_result/analysis/specialist_result/insight_token/done/error
  */
 
 import { useCallback, useState } from "react";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
-import { API_URL } from "@/lib/constants";
-import { analyzePdf, type PdfContextEvent } from "@/lib/api";
+import { analyzePdf, type PdfContextEvent, type DocumentParsedEvent, type BusinessContext } from "@/lib/api";
 import { consumeEventStream } from "@/lib/streaming";
 import { useChatStore } from "@/stores/chatStore";
 import type { AgentStep, DashboardResult, QueryResult } from "@/types/agent";
 
 export function usePdfQuery() {
-  const [isStreaming, setIsStreaming]       = useState(false);
-  const [currentSteps, setCurrentSteps]     = useState<AgentStep[]>([]);
-  const [currentResults, setCurrentResults] = useState<QueryResult[] | null>(null);
-  const [currentDashboard, setCurrentDashboard] = useState<DashboardResult | null>(null);
-  const [pdfContext, setPdfContext]          = useState<PdfContextEvent | null>(null);
+  const [isStreaming, setIsStreaming]             = useState(false);
+  const [currentSteps, setCurrentSteps]           = useState<AgentStep[]>([]);
+  const [currentResults, setCurrentResults]       = useState<QueryResult[] | null>(null);
+  const [currentDashboard, setCurrentDashboard]   = useState<DashboardResult | null>(null);
+  const [pdfContext, setPdfContext]                = useState<PdfContextEvent | null>(null);
+  const [documentParsed, setDocumentParsed]       = useState<DocumentParsedEvent | null>(null);
+  const [businessContext, setBusinessContext]     = useState<BusinessContext | null>(null);
 
   const { addMessage, updateLastMessage, currentSessionId } = useChatStore();
   const { getToken } = useAuth();
@@ -32,6 +36,8 @@ export function usePdfQuery() {
       setCurrentResults(null);
       setCurrentDashboard(null);
       setPdfContext(null);
+      setDocumentParsed(null);
+      setBusinessContext(null);
 
       const token = await getToken();
       let insightBuffer = "";
@@ -39,7 +45,6 @@ export function usePdfQuery() {
       let intent: unknown        = null;
       let analysis: unknown      = null;
       let specialistResults: unknown[] = [];
-      let extractedQuestion      = question?.trim() || `Analysing ${file.name}…`;
 
       // Show user submission immediately
       addMessage({
@@ -56,18 +61,41 @@ export function usePdfQuery() {
 
         await consumeEventStream(response, (event) => {
           switch (event.type) {
+            case "document.parsed": {
+              const parsed = event.data as DocumentParsedEvent;
+              setDocumentParsed(parsed);
+              setCurrentSteps((prev) => [
+                ...prev,
+                {
+                  step: "document_parsed",
+                  message: `Parsed ${parsed.filename} — ${parsed.page_count} page${parsed.page_count !== 1 ? "s" : ""} · ${parsed.document_kind} · ${parsed.extraction_status}`,
+                  timestamp: Date.now(),
+                },
+              ]);
+              break;
+            }
+            case "context.ready": {
+              const ctx = event.data as BusinessContext;
+              setBusinessContext(ctx);
+              const claimCount = ctx.reported_claims?.length ?? 0;
+              setCurrentSteps((prev) => [
+                ...prev,
+                {
+                  step: "context_ready",
+                  message: `Business context ready — ${claimCount} claim${claimCount !== 1 ? "s" : ""} extracted, ${ctx.relevant_metrics?.length ?? 0} metrics identified`,
+                  timestamp: Date.now(),
+                },
+              ]);
+              break;
+            }
             case "pdf_context": {
               const ctx = event.data as PdfContextEvent;
               setPdfContext(ctx);
-              extractedQuestion = ctx.question;
-              // Update the user message bubble to show the extracted question
-              // We do this by injecting a synthetic step message first so the
-              // user immediately sees what question was derived from their PDF.
               setCurrentSteps((prev) => [
                 ...prev,
                 {
                   step: "pdf_parsing",
-                  message: `Extracted question: "${ctx.question}"`,
+                  message: `Investigation question: "${ctx.question}"`,
                   timestamp: Date.now(),
                 },
               ]);
@@ -135,7 +163,7 @@ export function usePdfQuery() {
         const message =
           error instanceof Error
             ? error.message
-            : "Something went wrong analysing the PDF. Please try again.";
+            : "Something went wrong analysing the document. Please try again.";
         updateLastMessage(message, { isStreaming: false, isError: true });
       } finally {
         setIsStreaming(false);
@@ -151,5 +179,7 @@ export function usePdfQuery() {
     currentResults,
     currentDashboard,
     pdfContext,
+    documentParsed,
+    businessContext,
   };
 }

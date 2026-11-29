@@ -639,4 +639,144 @@ export interface PdfContextEvent {
   question: string;
   context_summary: string;
   page_count: number;
+  operating_mode?: string;
+  interaction_mode?: string;
+  claim_count?: number;
+  document_id?: string;
+}
+
+export interface DocumentParsedEvent {
+  document_id: string;
+  filename: string;
+  page_count: number;
+  document_kind: string;
+  extraction_status: string;
+  readiness_status: string;
+  warnings: string[];
+}
+
+export interface ReportedClaim {
+  claim_id: string;
+  claim_text: string;
+  metric_name: string | null;
+  numerical_value: string | null;
+  unit: string | null;
+  direction: "increase" | "decrease" | "flat" | "unknown";
+  comparison_period: string | null;
+  validation_status: string;
+  evidence_type: string;
+  citation: {
+    document_id: string;
+    content_hash: string;
+    page_number: number;
+    section_id: string | null;
+    excerpt: string;
+    extraction_method: string;
+  };
+}
+
+export interface BusinessContext {
+  business_objective: string;
+  primary_questions: string[];
+  secondary_questions: string[];
+  relevant_metrics: string[];
+  time_periods: string[];
+  currency_and_units: string[];
+  reported_claims: ReportedClaim[];
+  extracted_numerical_evidence: Record<string, string | number | null>[];
+  potentially_relevant_capabilities: string[];
+  missing_inputs: string[];
+  ambiguities: string[];
+  source_citations: unknown[];
+}
+
+// ── Investigation API ─────────────────────────────────────────────────────────
+
+export interface InvestigationCreate {
+  question: string;
+  document_id?: string | null;
+  connection_id?: string | null;
+  operating_mode?: string;
+  interaction_mode?: string;
+  workspace_id?: string | null;
+}
+
+export interface TaskRead {
+  id: string;
+  task_key: string;
+  capability_id: string;
+  title: string;
+  depends_on: string[];
+  status: "pending" | "running" | "completed" | "failed" | "skipped";
+  inputs: Record<string, unknown>;
+  output: Record<string, unknown> | null;
+  evidence_refs: unknown[];
+  warnings: string[];
+  duration_ms: number;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface InvestigationSummary {
+  id: string;
+  workspace_id: string;
+  title: string;
+  question: string;
+  operating_mode: string;
+  interaction_mode: string;
+  status: "planned" | "running" | "completed" | "partial" | "failed";
+  document_ids: string[];
+  task_count: number;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+export interface InvestigationDetail extends InvestigationSummary {
+  context: Partial<BusinessContext>;
+  plan: { tasks: { task_key: string; capability_id: string; title: string; depends_on: string[] }[] };
+  hypotheses: unknown[];
+  claims: ReportedClaim[];
+  insights: { text: string }[];
+  report: Record<string, unknown> | null;
+  resource_usage: Record<string, unknown>;
+  error_message: string | null;
+  tasks: TaskRead[];
+}
+
+export async function createInvestigation(
+  body: InvestigationCreate,
+  token?: string | null,
+): Promise<InvestigationDetail> {
+  return apiFetch<InvestigationDetail>("/api/v1/investigations", token, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function listInvestigations(
+  token?: string | null,
+): Promise<InvestigationSummary[]> {
+  return apiFetch<InvestigationSummary[]>("/api/v1/investigations", token);
+}
+
+export async function getInvestigation(
+  id: string,
+  token?: string | null,
+): Promise<InvestigationDetail> {
+  return apiFetch<InvestigationDetail>(`/api/v1/investigations/${id}`, token);
+}
+
+export async function executeInvestigation(
+  id: string,
+  token?: string | null,
+): Promise<Response> {
+  const url = `${API_URL}/api/v1/investigations/${id}/execute`;
+  const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
+  const response = await fetch(url, { method: "POST", headers });
+  if (!response.ok) {
+    const text = await response.text().catch(() => `HTTP ${response.status}`);
+    throw new Error(text || `HTTP ${response.status}`);
+  }
+  return response;
 }
