@@ -43,6 +43,7 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
                 "evaluate_local_contracts",
                 "evaluate_contracts",
                 "check_local_sql_regression",
+                "execute_historical_metric",
                 "audit_local_sql_joins",
                 "inspect_dataset",
                 "inspect_attribution",
@@ -68,6 +69,11 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
                 "validate_metric_sql", {"sql": "SELECT * FROM read_csv_auto('secret.csv')"}
             )
             assert "invalid_sql" in _content(invalid_sql)
+            metric = await session.call_tool(
+                "execute_historical_metric",
+                {"datasets": {"source_data": str(data)}, "sql": "SELECT SUM(amount) FROM source_data"},
+            )
+            assert '"value":"10"' in _content(metric).replace(" ", "")
             lineage = await session.call_tool(
                 "inspect_sql_lineage",
                 {"sql": "SELECT SUM(amount) AS total FROM source_data", "allowed_tables": ["source_data"]},

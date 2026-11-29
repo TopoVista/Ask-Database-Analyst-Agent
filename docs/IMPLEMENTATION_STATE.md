@@ -1,6 +1,6 @@
 # MetricTrace implementation state
 
-Last updated: 2026-11-28
+Last updated: 2026-11-29
 
 This file records observed, reproducible status. It is not a release claim.
 
@@ -25,7 +25,7 @@ licenses and notices remain unchanged.
 | Area | Status | Evidence / limitation |
 | --- | --- | --- |
 | Lite local replay, CLI, SDK and MCP | COMPLETE | Existing 0.1.0 artifacts were locally validated before this roadmap continuation. |
-| Agent-native remote interfaces | PARTIAL | The same typed SDK backs authenticated CLI and stdio MCP access. Remote MCP now exposes tenant-scoped `list_data_sources`, `list_dataset_versions`, replay-status retrieval, and static-lineage inspection only when explicit API URL/token configuration is present. Snapshot capture and four-way replay submission also require an explicit MCP `confirm=true` before an authenticated request is made. Unavailable configuration and remote rejections retain structured errors. Remaining platform capabilities are exposed only after their underlying service and authorization boundary exist. |
+| Agent-native remote interfaces | PARTIAL | The same typed SDK backs authenticated CLI and stdio MCP access. Remote MCP exposes tenant-scoped data-source/version/metric discovery, replay status/attribution, static-lineage inspection, persisted receipt verification/investigation, dataset comparison, and contract evaluation only when explicit API URL/token configuration is present. Snapshot capture and four-way replay submission also require an explicit MCP `confirm=true` before an authenticated request is made. A local `execute_historical_metric` tool executes one actual scalar only inside the constrained MCP worker against explicit authorized files. Unavailable configuration and remote rejections retain structured errors. Remaining platform capabilities are exposed only after their underlying service and authorization boundary exist. |
 | Four-way replay queue foundation and Replay Lab | PARTIAL | Durable jobs, lease fencing, independent heartbeats and queued replay-cell execution exist. Replay Lab now discovers the authenticated workspace without fixture creation; it selects authorized source/version/metric/definition pairs, enforces same-source and same-metric compatibility in both client and service layers, submits asynchronously, stores replay IDs in the URL, polls authoritative cell-level state through refreshes, represents queued/running/retryable/failed/cancelled states, supports authorized cancellation, and withholds attribution until all four cells complete. This was committed and pushed as `b9e951d`. PostgreSQL multi-worker experiments and browser E2E validation have not run. |
 | PostgreSQL source snapshot capture | PARTIAL | Authenticated source registration queues `SNAPSHOT_CAPTURE` work. Its worker path uses one read-only `REPEATABLE READ` PostgreSQL transaction, bounded cursors, typed Parquet batches and immutable verified objects without retaining the metadata transaction through source I/O. The Data Sources workspace now lists tenant-scoped source/version history, performs bounded catalog discovery on an authorized PostgreSQL connection, classifies each table with the same compatibility rules as capture, registers selected tables, explicitly queues captures, and polls durable capture status. Owner-configured bounded intervals enqueue idempotent capture jobs through a separate scheduler process. The real MVCC test and a live scheduler/worker run remain environment-gated because no authorized PostgreSQL service or Docker engine is available. |
 | Immutable object storage | PARTIAL | Local and S3-compatible stores now receive verified, unique attempt-scoped Parquet objects and a manifest published only after verification. The S3-compatible adapter has protocol-level coverage for MinIO-style endpoint configuration, workspace isolation, immutable duplicate rejection, streamed file metadata, hash verification, paginated attempt listing, and exact generated-attempt cleanup. An explicit, retention-bounded maintenance primitive can remove unreferenced stale attempt prefixes; it has no public API or scheduler, so state changes remain separately authorized. A live MinIO container/service run remains environment-gated. |
@@ -232,6 +232,14 @@ Validation after platform receipt investigation:
 - Platform receipt investigation plus remote SDK tests: `18 passed in 1.76s`
   on Windows Python 3.11.
 - Scoped Ruff over changed reporting, Platform, SDK, and test modules passed.
+
+Validation after MCP single-metric execution:
+
+- MCP protocol and Lite replay coverage: `12 passed, 1 skipped in 17.85s`
+  on Windows Python 3.11. The skip is the existing Windows symlink-permission
+  case.
+- Scoped Ruff over the local replay, worker, MCP server, and protocol test
+  modules passed.
 
 Validation after S3-compatible storage and worker fencing coverage:
 

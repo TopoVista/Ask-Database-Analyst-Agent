@@ -121,6 +121,28 @@ def _run_regression_worker(datasets, baseline_sql, candidate_sql, absolute_limit
     return result["regression"]
 
 
+def _run_scalar_worker(datasets, sql, parameters, limits, roots) -> str:
+    payload = {
+        "operation": "scalar", "datasets": datasets, "sql": sql,
+        "parameters": parameters, "allowed_roots": roots, "limits": limits.__dict__,
+    }
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-m", "metrictrace_sdk.mcp_worker"], input=json.dumps(payload), text=True,
+            capture_output=True, cwd=Path(__file__).resolve().parents[1], env=_worker_environment(),
+            timeout=limits.timeout_seconds, check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise LocalReplayError("Metric execution exceeded its wall-clock limit and was terminated.") from exc
+    try:
+        result = json.loads(completed.stdout)
+    except json.JSONDecodeError as exc:
+        raise LocalReplayError("Metric worker ended without a structured result.") from exc
+    if completed.returncode or not result.get("ok"):
+        raise LocalReplayError(result.get("error", "Metric worker failed."))
+    return str(result["value"])
+
+
 def build_server():
     try:
         from mcp.server.fastmcp import FastMCP
@@ -152,6 +174,26 @@ def build_server():
             }
         except (LocalReplayError, PermissionError, ValueError) as exc:
             return {"ok": False, "error": {"code": "dataset_access_denied", "message": str(exc)}}
+
+    @server.tool()
+    def execute_historical_metric(
+        datasets: dict[str, str],
+        sql: str,
+        parameters: dict[str, object] | None = None,
+        timeout_seconds: float = 20,
+        memory_limit: str = "256MB",
+        threads: int = 1,
+    ) -> dict:
+        """Execute one read-only scalar metric over explicitly authorized historical files."""
+        try:
+            limits = _limits(timeout_seconds, memory_limit, threads)
+            value = _run_scalar_worker(datasets, sql, parameters, limits, _authorized_roots())
+            return {"ok": True, "value": value}
+        except (LocalReplayError, PermissionError, ValueError) as exc:
+            return {
+                "ok": False,
+                "error": {"code": "historical_metric_rejected", "message": str(exc)},
+            }
 
     @server.tool()
     def compare_local_datasets(
