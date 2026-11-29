@@ -259,10 +259,16 @@ def build_server():
             return {"ok": False, "error": {"code": "data_sources_rejected", "message": str(exc)[:512]}}
 
     @server.tool()
-    def list_dataset_versions(workspace_id: str) -> dict:
-        """List immutable authorized dataset versions through the configured tenant."""
+    def list_dataset_versions(workspace_id: str, source_id: str | None = None) -> dict:
+        """List immutable versions, optionally scoped to one authorized source."""
         try:
-            return {"ok": True, "dataset_versions": _remote_client().list_dataset_versions(workspace_id)}
+            client = _remote_client()
+            versions = (
+                client.list_source_versions(workspace_id, source_id)
+                if source_id
+                else client.list_dataset_versions(workspace_id)
+            )
+            return {"ok": True, "dataset_versions": versions}
         except PermissionError as exc:
             return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
         except Exception as exc:

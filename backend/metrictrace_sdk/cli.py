@@ -290,6 +290,13 @@ def build_parser() -> argparse.ArgumentParser:
     incidents.add_argument("--api-url", required=True)
     incidents.add_argument("--token", default="")
     incidents.add_argument("--workspace-id", required=True)
+    source_versions = sub.add_parser(
+        "source-versions", help="List immutable bitemporal history for one authenticated source"
+    )
+    source_versions.add_argument("--api-url", required=True)
+    source_versions.add_argument("--token", default="")
+    source_versions.add_argument("--workspace-id", required=True)
+    source_versions.add_argument("--source-id", required=True)
     transition = sub.add_parser("incident-transition", help="Transition an authenticated MetricTrace incident")
     transition.add_argument("--api-url", required=True)
     transition.add_argument("--token", default="")
@@ -437,6 +444,15 @@ def main(argv: list[str] | None = None) -> int:
                 return _emit({"ok": True, "cdc": result})
             if args.command == "incidents-list":
                 return _emit({"ok": True, "incidents": client.list_incidents(args.workspace_id)})
+            if args.command == "source-versions":
+                return _emit(
+                    {
+                        "ok": True,
+                        "dataset_versions": client.list_source_versions(
+                            args.workspace_id, args.source_id
+                        ),
+                    }
+                )
             if args.command == "incident-transition":
                 result = client.transition_incident(
                     args.incident_id, IncidentTransitionRequest(args.status)

@@ -345,6 +345,58 @@ class MetricTraceService:
             for source in sources
         ]
 
+    async def source_versions_for_user(
+        self, user: User, workspace_id: UUID, source_id: UUID
+    ) -> list[dict[str, Any]]:
+        """Return bitemporal evidence for immutable versions of one owned source.
+
+        The storage manifest URI and the source connection configuration are
+        intentionally omitted: callers receive only identifiers and immutable
+        evidence suitable for selecting or auditing a historical version.
+        """
+        await self._owned_workspace(user, workspace_id)
+        source = (
+            await self.db.execute(
+                select(MetricSource).where(
+                    MetricSource.id == source_id,
+                    MetricSource.workspace_id == workspace_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if source is None:
+            raise LookupError("Metric source not found")
+        versions = list(
+            (
+                await self.db.execute(
+                    select(DatasetVersion)
+                    .where(
+                        DatasetVersion.source_id == source_id,
+                        DatasetVersion.status == "ready",
+                    )
+                    .order_by(DatasetVersion.captured_at.desc())
+                )
+            ).scalars()
+        )
+        return [
+            {
+                "id": str(version.id),
+                "parent_version_id": str(version.parent_version_id)
+                if version.parent_version_id
+                else None,
+                "captured_at": version.captured_at.isoformat(),
+                "source_snapshot_at": version.source_snapshot_at.isoformat()
+                if version.source_snapshot_at
+                else None,
+                "knowledge_recorded_at": version.knowledge_recorded_at.isoformat(),
+                "temporal_summary": version.temporal_summary,
+                "content_hash": version.content_hash,
+                "row_count": version.row_count,
+                "byte_size": version.byte_size,
+                "consistency_level": version.consistency_level,
+            }
+            for version in versions
+        ]
+
     async def compare_dataset_versions(
         self,
         user: User,

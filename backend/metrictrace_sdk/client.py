@@ -76,6 +76,16 @@ class MetricTraceClient:
             "GET", f"/api/v1/metrictrace/replay-options?workspace_id={quote(workspace_id, safe='')}"
         )["dataset_versions"]
 
+    def list_source_versions(
+        self, workspace_id: str, source_id: str
+    ) -> list[dict[str, Any]]:
+        """Read one authorized source's immutable bitemporal version history."""
+        return self._request(
+            "GET",
+            "/api/v1/metrictrace/sources/"
+            f"{quote(source_id, safe='')}/versions?workspace_id={quote(workspace_id, safe='')}",
+        )["versions"]
+
     def list_metrics(self, workspace_id: str) -> list[dict[str, str]]:
         """List unique metric identities available to authorized replay definitions."""
         options = self._request(

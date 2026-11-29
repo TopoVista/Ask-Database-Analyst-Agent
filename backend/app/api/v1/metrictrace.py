@@ -231,6 +231,24 @@ async def list_metric_sources(
     return {"sources": sources}
 
 
+@router.get("/sources/{source_id}/versions")
+async def list_source_versions(
+    source_id: UUID,
+    workspace_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """List immutable source versions with capture-time bitemporal evidence."""
+    user = await ensure_user(db, current_user)
+    try:
+        versions = await MetricTraceService(db).source_versions_for_user(
+            user, workspace_id, source_id
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return {"source_id": str(source_id), "versions": versions}
+
+
 @router.post("/dataset-diff")
 async def compare_dataset_versions(
     request: DatasetDiffRequest,

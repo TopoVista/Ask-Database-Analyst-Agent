@@ -123,6 +123,30 @@ async def test_metric_sources_are_listed_only_for_the_authenticated_workspace(cl
     assert denied.status_code == 404
 
 
+async def test_source_versions_expose_bitemporal_evidence_without_storage_paths(client):
+    fixture = (await client.post("/api/v1/metrictrace/demo")).json()
+    sources = await client.get(f"/api/v1/metrictrace/sources?workspace_id={fixture['workspace_id']}")
+    source_id = sources.json()["sources"][0]["id"]
+
+    response = await client.get(
+        f"/api/v1/metrictrace/sources/{source_id}/versions?workspace_id={fixture['workspace_id']}"
+    )
+
+    assert response.status_code == 200, response.text
+    versions = response.json()["versions"]
+    assert len(versions) == 2
+    assert all(version["knowledge_recorded_at"] for version in versions)
+    assert all("content_hash" in version for version in versions)
+    assert all("manifest_uri" not in version for version in versions)
+    assert all("schema_json" not in version for version in versions)
+
+    denied = await client.get(
+        f"/api/v1/metrictrace/sources/{source_id}/versions?"
+        "workspace_id=00000000-0000-0000-0000-000000000000"
+    )
+    assert denied.status_code == 404
+
+
 async def test_dataset_diff_uses_owned_immutable_versions_without_accepting_paths(client):
     fixture = (await client.post("/api/v1/metrictrace/demo")).json()
     response = await client.post(

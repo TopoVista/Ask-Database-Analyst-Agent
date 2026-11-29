@@ -82,6 +82,26 @@ def test_remote_client_lists_unique_metrics_from_authorized_definitions(monkeypa
     ]
 
 
+def test_remote_client_lists_source_bitemporal_history(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = {}
+
+    def request(method, path, json=None):
+        captured.update(method=method, path=path, json=json)
+        return {"versions": [{"id": "version-1", "knowledge_recorded_at": "2026-01-01T00:00:00+00:00"}]}
+
+    monkeypatch.setattr(client, "_request", request)
+
+    assert client.list_source_versions("workspace with space", "source/1") == [
+        {"id": "version-1", "knowledge_recorded_at": "2026-01-01T00:00:00+00:00"}
+    ]
+    assert captured == {
+        "method": "GET",
+        "path": "/api/v1/metrictrace/sources/source%2F1/versions?workspace_id=workspace%20with%20space",
+        "json": None,
+    }
+
+
 def test_remote_client_queues_snapshot_for_authorized_scope(monkeypatch):
     client = MetricTraceClient("https://metrictrace.example", "token")
     captured = {}
@@ -199,6 +219,23 @@ def test_remote_cdc_cli_uses_typed_client(monkeypatch, capsys, tmp_path):
         "--workspace-id", "workspace-id", "--source-id", "source-id", "--events", str(events),
     ]) == 0
     assert '"checkpoint_lsn": "0/B"' in capsys.readouterr().out
+
+
+def test_source_versions_cli_uses_typed_client(monkeypatch, capsys):
+    class FakeClient:
+        def __init__(self, base_url, token):
+            assert (base_url, token) == ("https://metrictrace.example", "token")
+
+        def list_source_versions(self, workspace_id, source_id):
+            assert (workspace_id, source_id) == ("workspace-id", "source-id")
+            return [{"id": "version-id", "knowledge_recorded_at": "2026-01-01T00:00:00+00:00"}]
+
+    monkeypatch.setattr("metrictrace_sdk.client.MetricTraceClient", FakeClient)
+    assert main([
+        "source-versions", "--api-url", "https://metrictrace.example", "--token", "token",
+        "--workspace-id", "workspace-id", "--source-id", "source-id",
+    ]) == 0
+    assert '"dataset_versions": [{"id": "version-id"' in capsys.readouterr().out
 
 
 def test_remote_cli_returns_stable_remote_error(monkeypatch, capsys):
