@@ -51,6 +51,10 @@ class IncidentTransitionRequest(BaseModel):
     status: str = Field(pattern="^(ACKNOWLEDGED|INVESTIGATING|RESOLVED|REOPENED)$")
 
 
+class InvestigationPlanRequest(BaseModel):
+    question: str | None = Field(default=None, max_length=2_000)
+
+
 class PostgresDiscoveryRequest(BaseModel):
     workspace_id: str
     connection_id: str

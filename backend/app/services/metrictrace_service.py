@@ -58,6 +58,7 @@ from metrictrace_sdk.join_audit import JoinAuditError, audit_sql_joins
 from metrictrace_sdk.contracts import ContractError, ERROR, PASS, evaluate_contracts
 from metrictrace_sdk.reporting import (
     create_platform_decision_receipt,
+    build_platform_investigation_plan,
     generate_platform_investigation_report,
     verify_platform_decision_receipt,
 )
@@ -1050,6 +1051,18 @@ class MetricTraceService:
             "receipt_id": receipt["id"],
             "evidence_availability": receipt["evidence_availability"],
             "investigation": investigation,
+        }
+
+    async def decision_receipt_investigation_plan_for_user(
+        self, user: User, receipt_id: UUID, question: str | None = None
+    ) -> dict[str, Any]:
+        """Plan read-only evidence checks without executing them or calling an AI service."""
+        receipt = await self.decision_receipt_for_user(user, receipt_id)
+        plan = build_platform_investigation_plan(receipt["receipt"], question)
+        return {
+            "receipt_id": receipt["id"],
+            "evidence_availability": receipt["evidence_availability"],
+            "plan": plan,
         }
 
     async def _receipt_read(self, receipt: DecisionReceipt) -> dict[str, Any]:

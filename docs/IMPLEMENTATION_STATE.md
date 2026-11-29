@@ -25,7 +25,7 @@ licenses and notices remain unchanged.
 | Area | Status | Evidence / limitation |
 | --- | --- | --- |
 | Lite local replay, CLI, SDK and MCP | COMPLETE | Existing 0.1.0 artifacts were locally validated before this roadmap continuation. The current SDK publishes `py.typed` plus response `TypedDict` contracts for source/version, metric, CDC checkpoint, lineage snapshot, and receipt-investigation reads. |
-| Agent-native remote interfaces | PARTIAL | The same typed SDK backs authenticated CLI and stdio MCP access. Remote MCP exposes tenant-scoped data-source/version/metric discovery, replay status/attribution, static-lineage inspection, persisted receipt verification/investigation, dataset comparison, and contract evaluation only when explicit API URL/token configuration is present. Snapshot capture and four-way replay submission also require an explicit MCP `confirm=true` before an authenticated request is made. A local `execute_historical_metric` tool executes one actual scalar only inside the constrained MCP worker against explicit authorized files. The deterministic investigation planner turns a verified replay receipt into evidence-linked hypotheses and a read-only, unexecuted tool plan with fixed budgets; it hashes untrusted question text rather than treating it as instructions. Unavailable configuration and remote rejections retain structured errors. Remaining platform capabilities are exposed only after their underlying service and authorization boundary exist. |
+| Agent-native remote interfaces | PARTIAL | The same typed SDK backs authenticated CLI and stdio MCP access. Remote MCP exposes tenant-scoped data-source/version/metric discovery, replay status/attribution, static-lineage inspection, persisted receipt verification/investigation, dataset comparison, and contract evaluation only when explicit API URL/token configuration is present. Snapshot capture and four-way replay submission also require an explicit MCP `confirm=true` before an authenticated request is made. A local `execute_historical_metric` tool executes one actual scalar only inside the constrained MCP worker against explicit authorized files. The deterministic investigation planner is available through local CLI/MCP and a tenant-scoped platform receipt endpoint, typed remote SDK, remote CLI, and remote MCP adapter; it turns verified evidence into hypotheses and a read-only, unexecuted tool plan with fixed budgets, while hashing untrusted question text rather than treating it as instructions. Unavailable configuration and remote rejections retain structured errors. Remaining platform capabilities are exposed only after their underlying service and authorization boundary exist. |
 | Four-way replay queue foundation and Replay Lab | PARTIAL | Durable jobs, lease fencing, independent heartbeats and queued replay-cell execution exist. Replay Lab now discovers the authenticated workspace without fixture creation; it selects authorized source/version/metric/definition pairs, enforces same-source and same-metric compatibility in both client and service layers, submits asynchronously, stores replay IDs in the URL, polls authoritative cell-level state through refreshes, represents queued/running/retryable/failed/cancelled states, supports authorized cancellation, and withholds attribution until all four cells complete. This was committed and pushed as `b9e951d`. PostgreSQL multi-worker experiments and browser E2E validation have not run. |
 | PostgreSQL source snapshot capture | PARTIAL | Authenticated source registration queues `SNAPSHOT_CAPTURE` work. Its worker path uses one read-only `REPEATABLE READ` PostgreSQL transaction, bounded cursors, typed Parquet batches and immutable verified objects without retaining the metadata transaction through source I/O. The Data Sources workspace now lists tenant-scoped source/version history, performs bounded catalog discovery on an authorized PostgreSQL connection, classifies each table with the same compatibility rules as capture, registers selected tables, explicitly queues captures, and polls durable capture status. Owner-configured bounded intervals enqueue idempotent capture jobs through a separate scheduler process. The real MVCC test and a live scheduler/worker run remain environment-gated because no authorized PostgreSQL service or Docker engine is available. |
 | Immutable object storage | PARTIAL | Local and S3-compatible stores now receive verified, unique attempt-scoped Parquet objects and a manifest published only after verification. The S3-compatible adapter has protocol-level coverage for MinIO-style endpoint configuration, workspace isolation, immutable duplicate rejection, streamed file metadata, hash verification, paginated attempt listing, and exact generated-attempt cleanup. An explicit, retention-bounded maintenance primitive can remove unreferenced stale attempt prefixes; it has no public API or scheduler, so state changes remain separately authorized. A live MinIO container/service run remains environment-gated. |
@@ -355,13 +355,21 @@ Validation after deterministic investigation planning:
   The plan was verified not to copy a prompt-injection-shaped question into
   its output or elevate its state-changing execution budget.
 
+Validation after platform investigation-plan parity:
+
+- Focused authenticated receipt-plan API and typed remote-SDK tests: `2 passed
+  in 1.57s` on Windows Python 3.11.
+- Fresh stdio MCP protocol validation: `1 passed in 4.79s`.
+- Scoped Ruff over the Platform service/API/schema and SDK/CLI/MCP adapters
+  passed. The endpoint plans only; it does not execute suggested tools.
+
 ## Delivery note
 
-The current branch is `codex/metrictrace-foundations`. The remote branch is
-verified at `6b2138e`; subsequent local commits remain unpublished because
-every authenticated push stalls in Git Credential Manager.
-The stalled, explicitly identified push subprocess trees were stopped after
-their command lines were verified; read-only remote listing remains available.
+The current branch is `codex/metrictrace-foundations`; its latest verified
+GitHub push is `272e5f9` (`feat(investigation): add bounded evidence planner`).
+Earlier Git Credential Manager stalls were observed and stopped only after
+their command lines were verified. A later bounded authenticated push completed
+successfully, so no current Git transport blocker is recorded.
 No work has been deployed, published, submitted, or monetized.
 
 ## Exact next executable task

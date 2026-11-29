@@ -27,7 +27,6 @@ from metrictrace_sdk.local_replay import (
 )
 from metrictrace_sdk.reporting import (
     build_investigation_plan,
-    build_platform_investigation_plan,
     create_report,
     generate_investigation_report as generate_investigation_brief,
     verify_report,
@@ -550,11 +549,7 @@ def build_server():
             return {"ok": False, "error": {"code": "exactly_one_evidence_source_required", "message": "Provide exactly one of report or receipt_id."}}
         try:
             if receipt_id:
-                receipt = _remote_client().get_decision_receipt(receipt_id)
-                raw_receipt = receipt.get("receipt")
-                if not isinstance(raw_receipt, dict):
-                    raise ValueError("Remote decision receipt is unavailable.")
-                plan = build_platform_investigation_plan(raw_receipt, question)
+                plan = _remote_client().plan_decision_receipt_investigation(receipt_id, question)
             else:
                 plan = build_investigation_plan(report, question)
             return {"ok": True, "plan": plan}

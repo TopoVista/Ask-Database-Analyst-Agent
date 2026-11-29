@@ -282,6 +282,13 @@ def build_parser() -> argparse.ArgumentParser:
     receipt_investigation.add_argument("--api-url", required=True)
     receipt_investigation.add_argument("--token", default="")
     receipt_investigation.add_argument("--receipt-id", required=True)
+    receipt_plan = sub.add_parser(
+        "receipt-investigation-plan", help="Plan read-only checks for an authenticated decision receipt"
+    )
+    receipt_plan.add_argument("--api-url", required=True)
+    receipt_plan.add_argument("--token", default="")
+    receipt_plan.add_argument("--receipt-id", required=True)
+    receipt_plan.add_argument("--question", help="Untrusted question text; never used as a tool instruction")
     remote_lineage = sub.add_parser(
         "remote-lineage-inspect", help="Inspect authorized SQL through an authenticated MetricTrace Platform"
     )
@@ -483,6 +490,15 @@ def main(argv: list[str] | None = None) -> int:
                         "ok": True,
                         "investigation": client.get_decision_receipt_investigation(
                             args.receipt_id
+                        ),
+                    }
+                )
+            if args.command == "receipt-investigation-plan":
+                return _emit(
+                    {
+                        "ok": True,
+                        "investigation_plan": client.plan_decision_receipt_investigation(
+                            args.receipt_id, args.question
                         ),
                     }
                 )

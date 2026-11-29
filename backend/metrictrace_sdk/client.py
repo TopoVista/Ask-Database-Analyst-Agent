@@ -16,6 +16,7 @@ from metrictrace_sdk.models import (
     MetricSummary,
     ReplayResult,
     ReceiptInvestigationResponse,
+    ReceiptInvestigationPlanResponse,
     SourceVersionSummary,
     StaticLineageRequest,
     StaticLineageResult,
@@ -160,6 +161,16 @@ class MetricTraceClient:
         return cast(ReceiptInvestigationResponse, self._request(
             "GET",
             f"/api/v1/metrictrace/decision-receipts/{quote(receipt_id, safe='')}/investigation",
+        ))
+
+    def plan_decision_receipt_investigation(
+        self, receipt_id: str, question: str | None = None
+    ) -> ReceiptInvestigationPlanResponse:
+        """Build, but do not execute, a bounded plan from one authorized receipt."""
+        return cast(ReceiptInvestigationPlanResponse, self._request(
+            "POST",
+            f"/api/v1/metrictrace/decision-receipts/{quote(receipt_id, safe='')}/investigation-plan",
+            {"question": question},
         ))
 
     def run_canonical_demo(self) -> dict[str, Any]:

@@ -69,6 +69,12 @@ class ReceiptInvestigationResponse(TypedDict):
     warning: NotRequired[str]
 
 
+class ReceiptInvestigationPlanResponse(TypedDict):
+    receipt_id: str
+    evidence_availability: dict[str, Any]
+    plan: dict[str, Any]
+
+
 class IncidentSummary(TypedDict):
     id: str
     title: str
