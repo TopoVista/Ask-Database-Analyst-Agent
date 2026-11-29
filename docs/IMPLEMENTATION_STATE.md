@@ -302,10 +302,11 @@ Commercial Decision Evidence Verifier package update on 2026-11-29:
 
 ## Delivery note
 
-The current branch is `codex/metrictrace-foundations`. Commit `387442d` is
-pushed. The subsequent validated `cc6c606` checkpoint is locally committed,
-but Git Credential Manager stalled before it could authenticate a push; the
-promotion checkpoint is also local pending that external authentication path.
+The current branch is `codex/metrictrace-foundations`. The remote branch is
+verified at `6b2138e`; thirteen later local commits through `1119bb8` remain
+unpublished because every authenticated push stalls in Git Credential Manager.
+The stalled, explicitly identified push subprocess trees were stopped after
+their command lines were verified; read-only remote listing remains available.
 No work has been deployed, published, submitted, or monetized.
 
 ## Exact next executable task
