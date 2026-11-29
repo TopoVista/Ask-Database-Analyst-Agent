@@ -279,6 +279,20 @@ def build_server():
             return {"ok": False, "error": {"code": "replay_status_rejected", "message": str(exc)[:512]}}
 
     @server.tool()
+    def inspect_attribution(replay_id: str) -> dict:
+        """Read persisted attribution for an authorized completed replay without re-execution."""
+        try:
+            replay = _remote_client().get_replay(replay_id)
+            attribution = replay.get("attribution")
+            if attribution is None:
+                return {"ok": False, "error": {"code": "attribution_unavailable", "message": "Replay attribution is not available until completion."}}
+            return {"ok": True, "replay_id": replay_id, "attribution": attribution}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "attribution_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
     def capture_snapshot(workspace_id: str, source_id: str, confirm: bool = False) -> dict:
         """Queue a source snapshot only after explicit caller confirmation."""
         if not confirm:
