@@ -1,7 +1,8 @@
 # Release checklist
 
 - [x] Deterministic local replay, reports, CLI, and package metadata implemented.
-- [x] Official Agensi terms and seller page rechecked on 2026-11-28.
+- [x] Public Agensi terms, format reference, and creator guides rechecked on
+  2026-11-29; see `MARKETPLACE_RECHECK_2026-11-29.md`.
 - [x] Add the owner-authorized MIT license for Platform/shared engine and separate commercial notices for original premium materials.
 - [x] Build wheel/sdist and install from artifacts in a clean environment.
 - [x] Test MCP initialization, discovery, replay, report verification, and access rejection with an actual stdio client.
@@ -14,11 +15,11 @@
 - [ ] Complete creator account, eligible payout/KYC setup, manual upload, and
   independent review/approval.
 
-As rechecked on 2026-11-28, Agensi requires a ZIP containing a valid
-`SKILL.md` with frontmatter, applies an automated security scan and manual
-review, and requires an enabled payout method before a paid listing can go
-live. The seller page illustrates ZIPs containing scripts. The terms prohibit
-listing/package material that routes buyers to obtain or use related products
-outside Agensi; the frozen 0.1.0 archive must not be uploaded until the noted
-wording has been resolved in an approved new version. Recheck immediately
-before submission because marketplace rules can change.
+The 2026-11-29 public recheck confirms security scanning/review guidance and
+creator-controlled account/payout requirements, but the current Terms describe
+buyer delivery through a connected signed-in agent rather than a verified
+buyer-downloadable ZIP. Treat local archives as compatibility candidates, not
+approved Agensi deliverables. The frozen 0.1.0 archive must not be uploaded
+until its external-routing wording is resolved in an approved new version.
+Recheck the live creator flow immediately before submission because marketplace
+rules and host capabilities can change.

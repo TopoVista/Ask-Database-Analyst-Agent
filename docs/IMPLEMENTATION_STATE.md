@@ -198,13 +198,14 @@ Validation after Lineage workspace:
 
 - Frontend TypeScript and lint: passed with no warnings or errors.
 
-Commercial packaging recheck on 2026-11-28:
+Commercial packaging recheck on 2026-11-29:
 
-- Current official Agensi terms and packaging guidance were rechecked and
-  recorded in `release/agensi/MARKETPLACE_RECHECK_2026-11-28.md`.
-- No SQL Regression Guardian ZIP was generated because the current instructions
-  depend on externally installed `metrictrace-lite`, which is not compatible
-  with documented isolated-script delivery. No listing was submitted.
+- Current public Agensi Terms, format reference, and creator guidance were
+  rechecked and recorded in
+  `release/agensi/MARKETPLACE_RECHECK_2026-11-29.md`. The Terms now describe
+  delivery through a connected signed-in agent; local ZIPs remain unsubmitted
+  compatibility artifacts, not verified marketplace buyer deliverables.
+- No listing was submitted.
 
 Commercial SQL Regression Guardian package update on 2026-11-28:
 
