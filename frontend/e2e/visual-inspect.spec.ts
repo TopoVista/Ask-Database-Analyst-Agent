@@ -54,32 +54,78 @@ test("sign-in page renders", async ({ page }) => {
   await page.screenshot({ path: `${SCREENSHOTS}/06-sign-in.png`, fullPage: true });
 });
 
-test("dashboard — empty state with demo charts", async ({ page }) => {
+test("dashboard — empty state with investigation launcher", async ({ page }) => {
   await page.goto("/dashboard", { waitUntil: "networkidle", timeout: 20000 });
-  await page.waitForSelector("nav, aside", { timeout: 10000 }).catch(() => {});
-  await page.waitForTimeout(1200);
-  await page.screenshot({ path: `${SCREENSHOTS}/07-dashboard-empty.png`, fullPage: true });
+  await page.waitForSelector("aside", { timeout: 10000 }).catch(() => {});
+  await expect(page.getByRole("heading", { name: /Start a business investigation/i })).toBeVisible();
+  await expect(page.getByLabel("Investigation prompt")).toBeVisible();
+  await page.screenshot({ path: `${SCREENSHOTS}/07-dashboard-empty.png`, fullPage: false });
 });
 
 test("dashboard — sidebar tooltip", async ({ page }) => {
   await page.goto("/dashboard", { waitUntil: "networkidle", timeout: 20000 });
   await page.waitForSelector("aside", { timeout: 10000 }).catch(() => {});
-  await page.waitForTimeout(800);
   const connectionsLink = page.locator("aside a[href='/connections']");
-  await connectionsLink.waitFor({ timeout: 5000 }).catch(() => {});
+  await connectionsLink.waitFor({ timeout: 5000 });
   await connectionsLink.hover();
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(400);
   await page.screenshot({ path: `${SCREENSHOTS}/08-sidebar-tooltip.png`, fullPage: false });
 });
 
-test("dashboard — PDF upload panel", async ({ page }) => {
+test("dashboard — attachment dialog unclipped and supports file removal and validation", async ({ page }) => {
   await page.goto("/dashboard", { waitUntil: "networkidle", timeout: 20000 });
-  await page.waitForSelector("aside", { timeout: 10000 }).catch(() => {});
-  await page.waitForTimeout(1000);
-  // Click the paperclip button to open the PDF panel
-  const paperclip = page.locator("button[title='Analyse a PDF document']");
-  await paperclip.waitFor({ timeout: 5000 }).catch(() => {});
-  await paperclip.click();
-  await page.waitForTimeout(500);
+  const attachBtn = page.getByRole("button", { name: "Attach files or documents" });
+  await expect(attachBtn).toBeVisible();
+  await attachBtn.click();
+
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  const box = await dialog.boundingBox();
+  expect(box).not.toBeNull();
+  const viewport = page.viewportSize()!;
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
+
+  // Reject invalid file extension
+  const fileInput = dialog.locator("input[type='file']");
+  await fileInput.setInputFiles({
+    name: "bad.exe",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from("MZ" + "0".repeat(100)),
+  });
+  await expect(dialog.getByRole("alert")).toContainText("Unsupported file type");
+
+  // Attach valid PDF and confirm chip appears + removal works
+  await fileInput.setInputFiles({
+    name: "q3-report.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n" + " ".repeat(80)),
+  });
+  await expect(dialog.getByText("q3-report.pdf")).toBeVisible();
   await page.screenshot({ path: `${SCREENSHOTS}/09-pdf-upload-panel.png`, fullPage: false });
+
+  await dialog.getByRole("button", { name: /Use 1 file/i }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("q3-report.pdf")).toBeVisible();
+  await page.getByRole("button", { name: "Remove q3-report.pdf" }).click();
+  await expect(page.getByText("q3-report.pdf")).toBeHidden();
 });
+
+for (const vp of [
+  { width: 1440, height: 900 },
+  { width: 1280, height: 720 },
+  { width: 1024, height: 768 },
+  { width: 390, height: 844 },
+]) {
+  test(`dashboard — responsive layout without horizontal overflow (${vp.width}x${vp.height})`, async ({ page }) => {
+    await page.setViewportSize(vp);
+    await page.goto("/dashboard", { waitUntil: "networkidle", timeout: 20000 });
+    const prompt = page.getByLabel("Investigation prompt");
+    await expect(prompt).toBeVisible();
+    const promptBox = await prompt.boundingBox();
+    expect(promptBox).not.toBeNull();
+    expect(promptBox!.y + promptBox!.height).toBeLessThanOrEqual(vp.height);
+    const hasOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    expect(hasOverflow).toBe(false);
+  });
+}

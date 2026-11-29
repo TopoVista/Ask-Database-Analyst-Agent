@@ -1,25 +1,12 @@
-"""PDF document upload and business-insight analysis endpoint.
-
-Flow:
-  1. Client POSTs a PDF file + connection_id (+ optional session_id) as multipart/form-data.
-  2. Backend extracts text from every page using pypdf.
-  3. LLMService distils the raw text into a crisp, answerable business question.
-  4. That question is fed directly into AgentPipeline.run() — the same streaming
-     pipeline that powers the chat interface.
-  5. All SSE events (step, intent, query_result, insight_token, done, error) are
-     forwarded verbatim.  An extra "pdf_context" event is emitted first so the
-     frontend can display the extracted question before streaming begins.
-"""
+"""Structured document ingestion, preview, and investigation analysis endpoints."""
 from __future__ import annotations
 
 import asyncio
-import io
 import json
-import re
 from uuid import UUID, uuid4
 
 import structlog
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
 
 from app.agents.pipeline import AgentPipeline
@@ -29,21 +16,28 @@ from app.models.database import get_sessionmaker
 from app.models.query_history import QueryHistory
 from app.models.session import QuerySession
 from app.schemas.auth import AuthenticatedUser
+from app.schemas.documents import DocumentDetailRead, DocumentSummaryRead
 from app.services.connection_service import ConnectionService
-from app.services.llm_service import LLMService
+from app.services.document_intelligence import (
+    DocumentIntelligenceService,
+    DocumentValidationError,
+)
+from app.services.metrictrace_service import MetricTraceService
 from app.services.user_service import ensure_user
 
 logger = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
-# Maximum raw text to send to the LLM for question extraction.
-# Avoids blowing out the context window on very long PDFs.
-_MAX_EXTRACT_CHARS = 12_000
+_doc_semaphore: asyncio.Semaphore | None = None
 
-# ──────────────────────────────────────────────────────────────────────────────
-# Helpers
-# ──────────────────────────────────────────────────────────────────────────────
+
+def _get_doc_semaphore() -> asyncio.Semaphore:
+    global _doc_semaphore
+    if _doc_semaphore is None:
+        _doc_semaphore = asyncio.Semaphore(get_settings().max_concurrent_agent_runs)
+    return _doc_semaphore
+
 
 async def _read_upload_with_limit(file: UploadFile, max_bytes: int) -> bytes:
     """Read multipart body, rejecting payloads that exceed max_bytes."""
@@ -60,252 +54,236 @@ async def _read_upload_with_limit(file: UploadFile, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
-def _extract_pdf_text(raw_bytes: bytes) -> str:
-    """Extract plain text from a PDF byte payload using pypdf.
-
-    Returns the concatenated text of all pages, stripped of excessive whitespace.
-    Raises HTTPException(400) if the file is not a valid PDF or is encrypted.
-    """
-    try:
-        from pypdf import PdfReader  # type: ignore[import]
-        from pypdf.errors import PdfReadError  # type: ignore[import]
-    except ImportError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail="PDF parsing is not available. pypdf is not installed.",
-        ) from exc
-
-    try:
-        reader = PdfReader(io.BytesIO(raw_bytes))
-    except PdfReadError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Could not read PDF: {exc}",
-        ) from exc
-
-    if reader.is_encrypted:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Encrypted PDFs are not supported. Please remove the password and re-upload.",
-        )
-
-    pages: list[str] = []
-    for page in reader.pages:
-        try:
-            text = page.extract_text() or ""
-            pages.append(text)
-        except Exception:
-            # Skip pages that cannot be extracted (images-only, corrupted, etc.)
-            continue
-
-    combined = "\n\n".join(pages)
-    # Collapse runs of whitespace and blank lines
-    combined = re.sub(r"\n{3,}", "\n\n", combined)
-    combined = re.sub(r"[ \t]+", " ", combined)
-    return combined.strip()
+async def _resolve_workspace(db, user, workspace_id: UUID | None):
+    mt = MetricTraceService(db)
+    if workspace_id is None:
+        return await mt.workspace_for_user(user)
+    return await mt._owned_workspace(user, workspace_id)
 
 
-_EXTRACTION_SYSTEM = """\
-You are a business analyst assistant. Your job is to read a business document
-and produce ONE clear, specific, answerable business question that can be
-investigated by running SQL queries against a relational database.
-
-Rules:
-- Output ONLY the question — no preamble, no explanation, no bullet points.
-- The question must be answerable with SQL (involves numbers, trends, comparisons, anomalies).
-- Prefer questions that can be answered with the data described in the document.
-- If the document describes multiple problems, pick the most analytically interesting one.
-- The question should be 1–2 sentences maximum.
-- Do NOT output a question that requires external data not in a database.
-"""
-
-_EXTRACTION_USER_TEMPLATE = """\
-Business document (excerpt):
-\"\"\"
-{text}
-\"\"\"
-
-What is the single most important business question this document raises that can be answered with SQL?
-"""
-
-_SUMMARY_SYSTEM = """\
-You are a business analyst. Summarise the key business context from the document in 2-3 sentences.
-Focus on: what business problem exists, what data is involved, and what outcome is desired.
-Be concise and factual.
-"""
-
-
-async def _extract_question_and_context(
-    llm: LLMService, text: str
-) -> tuple[str, str]:
-    """
-    Returns (business_question, brief_context_summary).
-    Falls back gracefully when LLM is unavailable.
-    """
-    truncated = text[:_MAX_EXTRACT_CHARS]
-
-    try:
-        question = await llm.complete(
-            system_prompt=_EXTRACTION_SYSTEM,
-            user_prompt=_EXTRACTION_USER_TEMPLATE.format(text=truncated),
-            temperature=0.2,
-            max_tokens=200,
-            use_cache=False,
-        )
-        question = question.strip().strip('"').strip("'")
-        if not question or len(question) < 10:
-            question = "What are the key trends and anomalies in the data?"
-
-        context_summary = await llm.complete(
-            system_prompt=_SUMMARY_SYSTEM,
-            user_prompt=f"Document:\n{truncated[:4000]}",
-            temperature=0.1,
-            max_tokens=300,
-            use_cache=False,
-        )
-        context_summary = context_summary.strip()
-    except Exception as exc:
-        logger.warning("pdf_llm_extraction_failed", error=str(exc))
-        question = "What are the key business metrics and trends visible in this data?"
-        context_summary = "Business document uploaded. Running general analysis."
-
-    return question, context_summary
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Semaphore (shared with the queries router via module-level singleton)
-# ──────────────────────────────────────────────────────────────────────────────
-
-_doc_semaphore: asyncio.Semaphore | None = None
-
-
-def _get_doc_semaphore() -> asyncio.Semaphore:
-    global _doc_semaphore
-    if _doc_semaphore is None:
-        _doc_semaphore = asyncio.Semaphore(get_settings().max_concurrent_agent_runs)
-    return _doc_semaphore
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Endpoint
-# ──────────────────────────────────────────────────────────────────────────────
-
-@router.post("/analyze", summary="Analyze a PDF and generate business insights")
-async def analyze_pdf(
-    file: UploadFile = File(..., description="PDF file to analyze"),
-    connection_id: str = Form(..., description="ID of the database connection to query"),
-    session_id: str | None = Form(default=None, description="Existing session ID (optional)"),
+@router.post("/ingest", response_model=DocumentDetailRead, status_code=status.HTTP_201_CREATED)
+async def ingest_document(
+    file: UploadFile = File(...),
+    workspace_id: UUID | None = Form(default=None),
+    question: str | None = Form(default=None),
+    has_connection: bool = Form(default=False),
     current_user: AuthenticatedUser = Depends(get_current_user),
     db=Depends(get_db),
 ):
-    """
-    Upload a PDF business document. The backend will:
-    1. Extract all text from the PDF.
-    2. Use an LLM to identify the core business question.
-    3. Run the full analytical pipeline against your connected database.
-    4. Stream back SSE events (step, query_result, insight_token, done) —
-       the same format as /queries/run, with an additional "pdf_context" event
-       emitted first containing the extracted question and document summary.
-    """
+    """Ingest and index a PDF, CSV, Parquet, JSON, or text document with page-aware evidence."""
     settings = get_settings()
-
-    # Validate file type
-    filename = file.filename or "upload.pdf"
-    if not filename.lower().endswith(".pdf"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only PDF files are supported.",
-        )
-
-    # Read bytes
     raw_bytes = await _read_upload_with_limit(file, settings.max_upload_bytes)
-    if len(raw_bytes) < 100:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="The uploaded file appears to be empty or too small.",
-        )
-
-    # Resolve user and database connection
     user = await ensure_user(db, current_user)
-    conn_service = ConnectionService(db)
-    connection_string = await conn_service.get_decrypted_connection_string(
-        connection_id, user.id
-    )
-    if not connection_string:
-        raise HTTPException(status_code=404, detail="Connection not found.")
-
-    # Parse PDF (synchronous, offloaded to thread pool)
     try:
-        pdf_text = await asyncio.to_thread(_extract_pdf_text, raw_bytes)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.error("pdf_parse_error", filename=filename, error=str(exc))
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Failed to parse PDF content.",
-        ) from exc
+        workspace = await _resolve_workspace(db, user, workspace_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
-    if not pdf_text or len(pdf_text) < 20:
+    service = DocumentIntelligenceService(db)
+    try:
+        _, detail = await service.ingest(
+            user=user,
+            workspace_id=workspace.id,
+            filename=file.filename or "upload.pdf",
+            mime_type=file.content_type or "application/octet-stream",
+            raw_bytes=raw_bytes,
+            user_question=question,
+            has_connection=has_connection,
+        )
+    except DocumentValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    await db.commit()
+    return detail
+
+
+@router.get("", response_model=list[DocumentSummaryRead])
+async def list_documents(
+    workspace_id: UUID | None = Query(default=None),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """List structured documents owned by the authenticated user's workspace."""
+    user = await ensure_user(db, current_user)
+    try:
+        workspace = await _resolve_workspace(db, user, workspace_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return await DocumentIntelligenceService(db).list_for_workspace(workspace.id)
+
+
+@router.get("/{document_id}", response_model=DocumentDetailRead)
+async def get_document_detail(
+    document_id: UUID,
+    workspace_id: UUID | None = Query(default=None),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Return page-by-page extracted text, tables, BusinessContext, and evidence for one owned document."""
+    user = await ensure_user(db, current_user)
+    try:
+        workspace = await _resolve_workspace(db, user, workspace_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    detail = await DocumentIntelligenceService(db).get_detail(workspace.id, document_id)
+    if detail is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    return detail
+
+
+@router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_document(
+    document_id: UUID,
+    workspace_id: UUID | None = Query(default=None),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    user = await ensure_user(db, current_user)
+    try:
+        workspace = await _resolve_workspace(db, user, workspace_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    deleted = await DocumentIntelligenceService(db).delete_document(workspace.id, document_id)
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    await db.commit()
+
+
+def _format_document_only_report(detail: DocumentDetailRead, active_question: str) -> str:
+    ctx = detail.business_context
+    claims_lines = [
+        f"- **[{c.claim_id}]** (p.{c.citation.page_number}, `{c.validation_status}`): {c.claim_text}"
+        for c in ctx.reported_claims[:12]
+    ]
+    claims_block = "\n".join(claims_lines) if claims_lines else "- No quantitative claims detected."
+    missing_block = "\n".join(f"- {m}" for m in ctx.missing_inputs) or "- None"
+    warnings_block = "\n".join(f"- {w}" for w in detail.warnings)
+    caps_block = ", ".join(detail.recommended_capabilities) or "document_intelligence"
+
+    parts = [
+        f"### Document-Only Investigation: {detail.filename}",
+        f"**Document Type:** `{detail.document_kind}` · **Pages:** {detail.page_count} · **Extraction:** `{detail.extraction_status}`",
+        f"**Business Objective / Question:** {active_question}",
+        f"**Reported Claims (Unverified Document Evidence):**\n{claims_block}",
+        f"**Recommended Capabilities:** {caps_block}",
+        f"**Missing Inputs for External Verification:**\n{missing_block}",
+    ]
+    if warnings_block:
+        parts.append(f"**Parsing & Security Warnings:**\n{warnings_block}")
+    return "\n\n".join(parts)
+
+
+@router.post("/analyze", summary="Ingest a document and stream structured investigation insights")
+async def analyze_pdf(
+    file: UploadFile = File(..., description="Document file to analyze"),
+    connection_id: str | None = Form(default=None, description="Optional database connection UUID"),
+    question: str | None = Form(default=None, description="Optional explicit business question"),
+    mode: str = Form(default="auto", description="Interaction mode (auto, guided, expert)"),
+    session_id: str | None = Form(default=None, description="Existing session ID (optional)"),
+    workspace_id: UUID | None = Form(default=None),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Ingest document into page-aware evidence and stream investigation SSE events."""
+    settings = get_settings()
+    raw_bytes = await _read_upload_with_limit(file, settings.max_upload_bytes)
+    user = await ensure_user(db, current_user)
+    try:
+        workspace = await _resolve_workspace(db, user, workspace_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+    normalized_conn_id = connection_id.strip() if connection_id and connection_id.strip() else None
+    connection_string: str | None = None
+    connection_uuid: UUID | None = None
+    if normalized_conn_id:
+        try:
+            connection_uuid = UUID(str(normalized_conn_id))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="connection_id must be a UUID") from exc
+        connection_string = await ConnectionService(db).get_decrypted_connection_string(
+            normalized_conn_id, user.id
+        )
+        if not connection_string:
+            raise HTTPException(status_code=404, detail="Connection not found.")
+
+    try:
+        _, detail = await DocumentIntelligenceService(db).ingest(
+            user=user,
+            workspace_id=workspace.id,
+            filename=file.filename or "upload.pdf",
+            mime_type=file.content_type or "application/octet-stream",
+            raw_bytes=raw_bytes,
+            user_question=question,
+            has_connection=bool(connection_string),
+        )
+    except DocumentValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
+    if detail.readiness_status in {"ocr_required", "rejected"}:
+        await db.commit()
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="No readable text found in the PDF. The document may consist entirely of images.",
+            detail=detail.warnings[0] if detail.warnings else "Document requires OCR or could not be parsed.",
         )
 
-    # Prepare session
     resolved_session_id = session_id or str(uuid4())
     try:
-        connection_uuid = UUID(str(connection_id))
         session_uuid = UUID(str(resolved_session_id))
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail="connection_id and session_id must be UUIDs") from exc
+        raise HTTPException(status_code=422, detail="session_id must be a UUID") from exc
 
-    existing_session = await db.get(QuerySession, session_uuid)
-    if existing_session is None:
-        db.add(QuerySession(
-            id=session_uuid,
-            user_id=user.id,
-            connection_id=connection_uuid,
-            title=f"PDF: {filename[:80]}",
-        ))
-        await db.flush()
+    if connection_uuid is not None:
+        existing_session = await db.get(QuerySession, session_uuid)
+        if existing_session is None:
+            db.add(
+                QuerySession(
+                    id=session_uuid,
+                    user_id=user.id,
+                    connection_id=connection_uuid,
+                    title=f"Doc: {detail.filename[:80]}",
+                )
+            )
+    await db.commit()
 
-    llm = LLMService()
+    active_question = (
+        question.strip()
+        if question and question.strip()
+        else (
+            detail.business_context.primary_questions[0]
+            if detail.business_context.primary_questions
+            else f"Analyze {detail.filename}"
+        )
+    )
     pipeline = AgentPipeline()
     sessionmaker = get_sessionmaker()
 
     async def event_generator():
-        # ── Step 1: extract question from PDF ──────────────────────────────
-        yield f"data: {json.dumps({'type': 'step', 'data': {'step': 'pdf_parsing', 'message': f'Extracting text from {filename}…'}})}\n\n"
+        yield f"data: {json.dumps({'type': 'document.parsed', 'data': {'document_id': detail.id, 'filename': detail.filename, 'page_count': detail.page_count, 'document_kind': detail.document_kind, 'extraction_status': detail.extraction_status, 'readiness_status': detail.readiness_status, 'warnings': detail.warnings}})}\n\n"
+        yield f"data: {json.dumps({'type': 'context.ready', 'data': detail.business_context.model_dump()})}\n\n"
+        yield f"data: {json.dumps({'type': 'pdf_context', 'data': {'document_id': detail.id, 'filename': detail.filename, 'question': active_question, 'context_summary': detail.business_context.business_objective, 'page_count': detail.page_count, 'operating_mode': 'connected_database' if connection_string else 'document_only', 'interaction_mode': mode, 'claim_count': len(detail.business_context.reported_claims)}})}\n\n"
 
-        try:
-            question, context_summary = await _extract_question_and_context(llm, pdf_text)
-        except Exception as exc:
-            yield f"data: {json.dumps({'type': 'error', 'data': {'message': f'Failed to extract business question: {exc}'}})}\n\n"
+        if not connection_string:
+            yield f"data: {json.dumps({'type': 'step', 'data': {'step': 'document_analysis', 'message': 'Composing evidence-cited document-only investigation report…'}})}\n\n"
+            doc_report = _format_document_only_report(detail, active_question)
+            yield f"data: {json.dumps({'type': 'insight_token', 'data': {'token': doc_report}})}\n\n"
+            yield f"data: {json.dumps({'type': 'done', 'data': {'execution_time_ms': 0, 'final_insight': doc_report, 'operating_mode': 'document_only', 'document_id': detail.id}})}\n\n"
             return
 
-        yield f"data: {json.dumps({'type': 'step', 'data': {'step': 'pdf_parsing', 'message': 'Business question identified — starting analysis…'}})}\n\n"
-
-        # ── Step 2: emit pdf_context event (frontend shows extracted question) ─
-        yield f"data: {json.dumps({'type': 'pdf_context', 'data': {'filename': filename, 'question': question, 'context_summary': context_summary, 'page_count': len(pdf_text) // 2000 + 1}})}\n\n"
-
-        # ── Step 3: run the full analytical pipeline ───────────────────────
         final_data = None
         error_message = None
         try:
             async with _get_doc_semaphore():
                 async with asyncio.timeout(settings.agent_timeout_seconds):
                     async for event in pipeline.run(
-                        user_question=question,
+                        user_question=active_question,
                         connection_string=connection_string,
                         session_id=resolved_session_id,
                         user_id=str(user.id),
-                        connection_id=connection_id,
+                        connection_id=normalized_conn_id,
                     ):
                         if event["type"] == "done":
                             final_data = event["data"]
                         yield f"data: {json.dumps(event, default=str)}\n\n"
-
         except TimeoutError:
             error_message = "Analysis timed out. The document may have generated a very complex query plan."
             yield f"data: {json.dumps({'type': 'error', 'data': {'message': error_message}})}\n\n"
@@ -313,12 +291,11 @@ async def analyze_pdf(
             error_message = ConnectionService.describe_connection_error(str(exc))
             yield f"data: {json.dumps({'type': 'error', 'data': {'message': error_message}})}\n\n"
 
-        # ── Step 4: persist to query history ──────────────────────────────
         async with sessionmaker() as history_db:
             history = QueryHistory(
                 session_id=session_uuid,
                 user_id=user.id,
-                user_question=f"[PDF: {filename}] {question}",
+                user_question=f"[Doc: {detail.filename}] {active_question}",
                 intent_type=(
                     final_data.get("intent", {}).get("intent")
                     if isinstance(final_data, dict) and isinstance(final_data.get("intent"), dict)

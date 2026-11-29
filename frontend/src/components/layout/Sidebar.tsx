@@ -7,43 +7,71 @@ import {
   LayoutDashboard, History, Database, Sigma, FileSpreadsheet,
   FlaskConical, Brain, BarChart3, GitCompareArrows, HardDrive,
   ShieldCheck, GitMerge, ClipboardCheck, GitPullRequestArrow,
-  FileCheck2, Network, Siren, ChevronLeft, ChevronRight, Zap,
+  FileCheck2, Network, Siren, ChevronLeft, ChevronRight, ChevronDown, Zap,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 
 /* ─── Nav data ────────────────────────────────────────────────────── */
 
-const NAV_GROUPS = [
+export interface NavItem {
+  href: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  color: "accent" | "blue" | "purple" | "green";
+  tagline: string;
+  what: string;
+  example: string;
+}
+
+export interface NavGroup {
+  id: string;
+  label: string;
+  tagline: string;
+  defaultOpen?: boolean;
+  items: NavItem[];
+}
+
+export const NAV_GROUPS: NavGroup[] = [
   {
-    label: "Core",
-    tagline: "Your everyday tools",
+    id: "investigate",
+    label: "Investigate",
+    tagline: "Business investigations & history",
+    defaultOpen: true,
     items: [
       {
         href: "/dashboard",
-        label: "Chat",
+        label: "New investigation",
         icon: LayoutDashboard,
         color: "accent",
-        tagline: "Ask a question, get a chart",
-        what: "Type any business question in plain English. MetricTrace writes the SQL, runs it, and returns charts and a written explanation.",
+        tagline: "Ask a question or attach files",
+        what: "Launch a multimodal business investigation from documents, datasets, or a connected database.",
         example: "\"Why did revenue drop in October?\"",
       },
       {
         href: "/history",
-        label: "History",
+        label: "Investigation history",
         icon: History,
         color: "blue",
-        tagline: "Browse past analyses",
-        what: "Every question you've asked is saved here. Reopen any session to see the original SQL, charts, and narrative.",
+        tagline: "Browse past investigations",
+        what: "Every question and investigation is saved here. Reopen any session to inspect SQL, charts, and evidence.",
         example: "Re-check last week's churn analysis",
       },
+    ],
+  },
+  {
+    id: "data",
+    label: "Data",
+    tagline: "Sources, snapshots & schemas",
+    defaultOpen: true,
+    items: [
       {
         href: "/connections",
         label: "Connections",
         icon: Database,
         color: "blue",
         tagline: "Connect your database",
-        what: "Add a Postgres, MySQL, Snowflake, or BigQuery connection. Without a connection, no questions can be answered.",
+        what: "Add an authorized Postgres, MySQL, Snowflake, or BigQuery connection.",
         example: "Connect to your production read replica",
       },
       {
@@ -51,41 +79,43 @@ const NAV_GROUPS = [
         label: "Data Sources",
         icon: HardDrive,
         color: "blue",
-        tagline: "Freeze data for time-travel",
-        what: "Capture point-in-time snapshots of your tables. Lets you re-run any old analysis against the exact data that existed at the time.",
+        tagline: "Capture immutable versions",
+        what: "Capture point-in-time snapshots of your tables for reproducible historical analysis.",
         example: "Snapshot orders table on the 1st of each month",
-      },
-      {
-        href: "/schema",
-        label: "Schema",
-        icon: Sigma,
-        color: "blue",
-        tagline: "Browse your table structure",
-        what: "Explore every table, column, and data type in your connected database. Helps you understand what data is available before asking questions.",
-        example: "Check which columns exist in the orders table",
       },
       {
         href: "/datasets",
         label: "Datasets",
         icon: FileSpreadsheet,
         color: "blue",
-        tagline: "Upload CSV / Excel files",
-        what: "Upload spreadsheets and query them alongside your database. Great for enriching SQL results with external data.",
+        tagline: "Upload CSV / Parquet files",
+        what: "Upload tabular files and profile or query them without a hosted database.",
         example: "Upload a CSV of regional sales targets",
+      },
+      {
+        href: "/schema",
+        label: "Schema",
+        icon: Sigma,
+        color: "blue",
+        tagline: "Browse table structures",
+        what: "Explore every table, column, and data type in your connected database.",
+        example: "Check which columns exist in the orders table",
       },
     ],
   },
   {
-    label: "Verification",
-    tagline: "Prove your numbers are correct",
+    id: "reliability",
+    label: "Reliability",
+    tagline: "Verify numbers & SQL changes",
+    defaultOpen: false,
     items: [
       {
         href: "/replay",
         label: "Replay Lab",
         icon: GitCompareArrows,
         color: "purple",
-        tagline: "Reproduce any past metric",
-        what: "Re-run a historical analysis using the exact frozen data from that time. Proves a reported number is still reproducible today.",
+        tagline: "Four-way historical replay",
+        what: "Re-run historical versions and definitions to attribute whether data or SQL caused a shift.",
         example: "Verify last quarter's MRR figure matches what was reported",
       },
       {
@@ -93,17 +123,17 @@ const NAV_GROUPS = [
         label: "Dataset Diff",
         icon: GitCompareArrows,
         color: "purple",
-        tagline: "See what changed between two snapshots",
-        what: "Compare two versions of a dataset row-by-row to find added, removed, or changed records.",
-        example: "Find which customer records changed after the CRM migration",
+        tagline: "Compare two snapshots",
+        what: "Compare two immutable versions of a dataset to find added, removed, or changed records.",
+        example: "Find which customer records changed after migration",
       },
       {
         href: "/sql-regression",
         label: "SQL Regression",
         icon: ShieldCheck,
         color: "purple",
-        tagline: "Test SQL changes before they go live",
-        what: "Run a new version of a SQL query alongside the old one and flag rows where the numbers differ.",
+        tagline: "Gate SQL changes",
+        what: "Compare baseline and candidate SQL queries against immutable data with explicit thresholds.",
         example: "Verify a revenue query rewrite returns the same totals",
       },
       {
@@ -111,8 +141,8 @@ const NAV_GROUPS = [
         label: "Join Auditor",
         icon: GitMerge,
         color: "purple",
-        tagline: "Catch bad joins that inflate numbers",
-        what: "Detects joins that cause row multiplication (fan-out) or data loss — a common cause of incorrect totals in SQL.",
+        tagline: "Catch fan-out & unmatched joins",
+        what: "Detects joins that cause row multiplication or data loss.",
         example: "Check if joining orders to products is 1-to-1",
       },
       {
@@ -120,51 +150,61 @@ const NAV_GROUPS = [
         label: "Contracts",
         icon: ClipboardCheck,
         color: "purple",
-        tagline: "Set rules your data must follow",
-        what: "Define data quality rules (e.g. \"revenue must never be negative\"). Get alerted when a query breaks a rule.",
-        example: "Assert that daily active users is always > 0",
+        tagline: "Enforce data invariants",
+        what: "Define declarative data-quality rules and record verifiable PASS/FAIL evaluations.",
+        example: "Assert that daily revenue is non-negative",
       },
       {
         href: "/shadow-runs",
         label: "Shadow Runs",
         icon: GitPullRequestArrow,
         color: "purple",
-        tagline: "Test metric changes safely",
-        what: "Run a candidate metric query in parallel with the live one to compare results before promoting it.",
-        example: "Shadow-test a new LTV calculation against the current one",
+        tagline: "Gate & promote definitions",
+        what: "Shadow-test candidate metric definitions with required contracts before atomic promotion.",
+        example: "Shadow-test a new LTV calculation against the active one",
+      },
+      {
+        href: "/lineage",
+        label: "Lineage",
+        icon: Network,
+        color: "purple",
+        tagline: "Inspect metric dependencies",
+        what: "Traverse version-bound lineage graphs across source tables and metric definitions.",
+        example: "Trace which tables feed into the Revenue metric",
       },
     ],
   },
   {
-    label: "Intelligence",
-    tagline: "Deeper analysis & automation",
+    id: "monitoring",
+    label: "Monitoring",
+    tagline: "Incidents & ongoing checks",
+    defaultOpen: false,
     items: [
-      {
-        href: "/decision-receipts",
-        label: "Decision Receipts",
-        icon: FileCheck2,
-        color: "green",
-        tagline: "Prove what data backed a decision",
-        what: "Creates an auditable record of which data, SQL, and narrative supported a business decision at a point in time.",
-        example: "Document the evidence behind a pricing change",
-      },
       {
         href: "/incidents",
         label: "Incidents",
         icon: Siren,
         color: "green",
         tagline: "Track metric anomalies",
-        what: "Log and investigate unexpected spikes or drops in your metrics. Link each incident to the SQL evidence that explains it.",
+        what: "Manage evidence-bound metric incidents, transitions, and linked contract failures.",
         example: "Investigate a sudden drop in conversion rate",
       },
+    ],
+  },
+  {
+    id: "advanced",
+    label: "Advanced tools",
+    tagline: "Specialists, receipts & evals",
+    defaultOpen: false,
+    items: [
       {
-        href: "/lineage",
-        label: "Lineage",
-        icon: Network,
+        href: "/decision-receipts",
+        label: "Decision Receipts",
+        icon: FileCheck2,
         color: "green",
-        tagline: "See how metrics depend on each other",
-        what: "Visualises the upstream tables and transformations that feed into each metric. Shows what breaks if a source table changes.",
-        example: "Trace which tables feed into the Revenue metric",
+        tagline: "Verify decision evidence",
+        what: "Create and verify immutable integrity receipts for completed four-way replays.",
+        example: "Verify the evidence behind a pricing change",
       },
       {
         href: "/simulation",
@@ -172,7 +212,7 @@ const NAV_GROUPS = [
         icon: FlaskConical,
         color: "green",
         tagline: "Run \"what if\" scenarios",
-        what: "Change an assumption (e.g. price, conversion rate, volume) and instantly see the projected impact on downstream metrics.",
+        what: "Project downstream impact of controlled parameter adjustments.",
         example: "\"What if we raised prices by 10%?\"",
       },
       {
@@ -180,18 +220,18 @@ const NAV_GROUPS = [
         label: "Specialists",
         icon: Brain,
         color: "green",
-        tagline: "Pre-built domain agents",
-        what: "Purpose-built AI agents for specific domains: finance, marketing, operations. Each one knows the right questions to ask for its area.",
-        example: "Run the Finance specialist to summarise P&L",
+        tagline: "Inspect domain capabilities",
+        what: "Invoke deterministic statistical, time-series, NLP, or ML specialists directly.",
+        example: "Run anomaly scan on recent order series",
       },
       {
         href: "/evaluation",
         label: "Evaluation",
         icon: BarChart3,
         color: "green",
-        tagline: "Measure how accurate the AI is",
-        what: "Runs benchmark questions against your database and scores the accuracy of the generated SQL. Useful for validating the agent before trusting its answers.",
-        example: "Benchmark 20 known questions and check correctness",
+        tagline: "Benchmark accuracy",
+        what: "Score analytical accuracy across benchmark suites.",
+        example: "Verify deterministic investigation benchmarks",
       },
     ],
   },
@@ -199,36 +239,38 @@ const NAV_GROUPS = [
 
 const COLOR_MAP: Record<string, { icon: string; ring: string; glow: string; tooltip: string }> = {
   accent: {
-    icon:    "border-accent/30 bg-accent/15 text-accent",
-    ring:    "shadow-[0_0_16px_rgba(252,185,60,0.3)]",
-    glow:    "shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_0_20px_rgba(252,185,60,0.08)]",
+    icon: "border-accent/30 bg-accent/15 text-accent",
+    ring: "shadow-[0_0_16px_rgba(252,185,60,0.3)]",
+    glow: "shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_0_20px_rgba(252,185,60,0.08)]",
     tooltip: "border-accent/20 bg-accent/5",
   },
   blue: {
-    icon:    "border-blue/30 bg-blue/12 text-blue",
-    ring:    "shadow-[0_0_16px_rgba(96,165,250,0.25)]",
-    glow:    "shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_0_16px_rgba(96,165,250,0.06)]",
+    icon: "border-blue/30 bg-blue/12 text-blue",
+    ring: "shadow-[0_0_16px_rgba(96,165,250,0.25)]",
+    glow: "shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_0_16px_rgba(96,165,250,0.06)]",
     tooltip: "border-blue/20 bg-blue/5",
   },
   purple: {
-    icon:    "border-purple/30 bg-purple/12 text-purple",
-    ring:    "shadow-[0_0_16px_rgba(167,139,250,0.25)]",
-    glow:    "shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_0_16px_rgba(167,139,250,0.06)]",
+    icon: "border-purple/30 bg-purple/12 text-purple",
+    ring: "shadow-[0_0_16px_rgba(167,139,250,0.25)]",
+    glow: "shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_0_16px_rgba(167,139,250,0.06)]",
     tooltip: "border-purple/20 bg-purple/5",
   },
   green: {
-    icon:    "border-success/30 bg-success/12 text-success",
-    ring:    "shadow-[0_0_16px_rgba(74,222,128,0.25)]",
-    glow:    "shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_0_16px_rgba(74,222,128,0.06)]",
+    icon: "border-success/30 bg-success/12 text-success",
+    ring: "shadow-[0_0_16px_rgba(74,222,128,0.25)]",
+    glow: "shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_0_16px_rgba(74,222,128,0.06)]",
     tooltip: "border-success/20 bg-success/5",
   },
 };
 
-/* ─── Tooltip (portal, fixed position) ───────────────────────────── */
+const STORAGE_KEY = "metrictrace.sidebar.groups.v1";
+
+/* ─── Tooltip (portal, viewport-clamped) ─────────────────────────── */
 function NavTooltip({
   item, colorKey, anchorRect,
 }: {
-  item: (typeof NAV_GROUPS)[0]["items"][0];
+  item: NavItem;
   colorKey: string;
   anchorRect: DOMRect | null;
 }) {
@@ -240,14 +282,15 @@ function NavTooltip({
   const c = COLOR_MAP[colorKey];
   const textColor = { accent: "text-accent", blue: "text-blue", purple: "text-purple", green: "text-success" }[colorKey] ?? "text-fg";
 
-  const top  = anchorRect.top;
+  const maxTop = typeof window !== "undefined" ? Math.max(12, window.innerHeight - 210) : anchorRect.top;
+  const top = Math.min(anchorRect.top, maxTop);
   const left = anchorRect.right + 12;
 
   return createPortal(
     <div
       style={{ position: "fixed", top, left, zIndex: 9999, width: 264 }}
       className={cn(
-        "overflow-hidden rounded-2xl border backdrop-blur-xl shadow-card",
+        "pointer-events-none overflow-hidden rounded-2xl border backdrop-blur-xl shadow-card",
         c.tooltip,
         "bg-[rgba(14,19,36,0.97)]",
       )}
@@ -273,30 +316,67 @@ export function Sidebar() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [hovered, setHovered] = useState<{ href: string; rect: DOMRect } | null>(null);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {};
+    for (const g of NAV_GROUPS) {
+      initial[g.id] = Boolean(g.defaultOpen) || g.items.some((i) => i.href === pathname);
+    }
+    return initial;
+  });
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Record<string, boolean>;
+        setOpenGroups((prev) => {
+          const next = { ...prev, ...parsed };
+          for (const g of NAV_GROUPS) {
+            if (g.items.some((i) => i.href === pathname)) next[g.id] = true;
+          }
+          return next;
+        });
+      }
+    } catch {
+      // Ignore storage failures
+    }
+  }, [pathname]);
+
+  const toggleGroup = (id: string) => {
+    setOpenGroups((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage failures
+      }
+      return next;
+    });
+  };
 
   return (
     <aside
       className={cn(
-        "relative hidden shrink-0 flex-col border-r border-white/8 lg:flex",
+        "no-print relative hidden h-full min-h-0 shrink-0 flex-col border-r border-white/8 lg:flex",
         "bg-[rgba(8,12,24,0.88)] backdrop-blur-2xl transition-[width] duration-300 ease-in-out",
-        collapsed ? "w-[72px]" : "w-72",
+        collapsed ? "w-[72px]" : "w-68 xl:w-72",
       )}
     >
       {/* Top brand strip */}
       <div className={cn(
-        "flex items-center border-b border-white/8 px-4 py-5",
+        "flex shrink-0 items-center border-b border-white/8 px-4 py-4",
         collapsed ? "justify-center" : "justify-between",
       )}>
         {!collapsed && (
-          <div className="flex items-center gap-2.5">
+          <Link href="/dashboard" className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-accent/30 bg-accent/15 shadow-glow-accent">
               <Zap className="h-4 w-4 text-accent" />
             </div>
             <div>
               <p className="text-sm font-semibold text-fg">MetricTrace</p>
-              <p className="text-[9px] uppercase tracking-[0.22em] text-muted-fg">Ask. Prove. Trust.</p>
+              <p className="text-[9px] uppercase tracking-[0.22em] text-muted-fg">Investigation OS</p>
             </div>
-          </div>
+          </Link>
         )}
         {collapsed && (
           <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-accent/30 bg-accent/15 shadow-glow-accent">
@@ -304,112 +384,132 @@ export function Sidebar() {
           </div>
         )}
         <button
+          type="button"
           onClick={() => setCollapsed(!collapsed)}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           className={cn(
             "flex h-6 w-6 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-muted-fg transition hover:border-white/18 hover:bg-white/10 hover:text-fg",
-            collapsed && "absolute -right-3 top-6 z-10 h-6 w-6 shadow-card",
+            collapsed && "absolute -right-3 top-5 z-10 h-6 w-6 shadow-card",
           )}
         >
-          {collapsed
-            ? <ChevronRight className="h-3 w-3" />
-            : <ChevronLeft className="h-3 w-3" />}
+          {collapsed ? <ChevronRight className="h-3 w-3" /> : <ChevronLeft className="h-3 w-3" />}
         </button>
       </div>
 
-      {/* Nav groups */}
-      <nav className="flex-1 overflow-y-auto overflow-x-hidden py-4 [scrollbar-width:none]">
-        {NAV_GROUPS.map((group) => (
-          <div key={group.label} className="mb-3">
-            {!collapsed && (
-              <div className="mb-1 px-5">
-                <p className="text-[9px] font-semibold uppercase tracking-[0.28em] text-muted-fg/60">
-                  {group.label}
-                </p>
-                <p className="text-[10px] text-muted-fg/40">{group.tagline}</p>
-              </div>
-            )}
-            <div className="space-y-0.5 px-2">
-              {group.items.map((item) => {
-                const active      = pathname === item.href;
-                const isHovered   = hovered?.href === item.href;
-                const Icon        = item.icon;
-                const c           = COLOR_MAP[item.color];
-                return (
-                  <div
-                    key={item.href}
-                    className="relative"
-                    onMouseEnter={(e) => {
-                      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                      setHovered({ href: item.href, rect });
-                    }}
-                    onMouseLeave={() => setHovered(null)}
-                  >
-                    <Link
-                      href={item.href}
-                      className={cn(
-                        "group flex items-center gap-3 rounded-xl border px-2 py-2 transition-all duration-150",
-                        active
-                          ? cn("border-white/12 bg-[rgba(255,255,255,0.07)]", c.glow)
-                          : "border-transparent hover:border-white/8 hover:bg-white/[0.04]",
-                      )}
-                    >
-                      {/* Icon */}
-                      <div className={cn(
-                        "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-all",
-                        active
-                          ? cn(c.icon, c.ring)
-                          : "border-white/8 bg-white/[0.04] text-muted-fg group-hover:border-white/14 group-hover:bg-white/[0.07] group-hover:text-fg",
-                      )}>
-                        <Icon className="h-3.5 w-3.5" />
-                      </div>
+      {/* Nav groups — independently scrollable */}
+      <nav aria-label="Primary navigation" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-3 [scrollbar-width:thin]">
+        {NAV_GROUPS.map((group) => {
+          const isOpen = collapsed || Boolean(openGroups[group.id]);
+          const hasActive = group.items.some((item) => item.href === pathname);
 
-                      {/* Label + tagline */}
-                      {!collapsed && (
-                        <div className="min-w-0 flex-1">
-                          <span className={cn(
-                            "block text-[13px] font-medium leading-none",
-                            active ? "text-fg" : "text-fg/72 group-hover:text-fg",
-                          )}>
-                            {item.label}
-                          </span>
-                          <span className="mt-1 block truncate text-[11px] leading-none text-muted-fg/70">
-                            {item.tagline}
-                          </span>
-                        </div>
-                      )}
-
-                      {/* Active pip */}
-                      {active && !collapsed && (
-                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent shadow-[0_0_6px_rgba(252,185,60,0.8)]" />
-                      )}
-                    </Link>
-
-                    {/* Portal tooltip — only on hover, not on the active item */}
-                    {isHovered && !active && (
-                      <NavTooltip
-                        item={item}
-                        colorKey={item.color}
-                        anchorRect={hovered.rect}
-                      />
-                    )}
+          return (
+            <div key={group.id} className="mb-2">
+              {!collapsed && (
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.id)}
+                  aria-expanded={isOpen}
+                  className="flex w-full items-center justify-between px-4 py-1.5 text-left transition hover:bg-white/[0.03]"
+                >
+                  <div>
+                    <p className={cn(
+                      "text-[10px] font-semibold uppercase tracking-[0.24em]",
+                      hasActive ? "text-accent/90" : "text-muted-fg/75",
+                    )}>
+                      {group.label}
+                    </p>
+                    <p className="text-[10px] text-muted-fg/45">{group.tagline}</p>
                   </div>
-                );
-              })}
+                  <ChevronDown
+                    className={cn(
+                      "h-3.5 w-3.5 text-muted-fg/60 transition-transform duration-150",
+                      isOpen ? "rotate-0" : "-rotate-90",
+                    )}
+                  />
+                </button>
+              )}
+
+              {isOpen && (
+                <div className="mt-1 space-y-0.5 px-2">
+                  {group.items.map((item) => {
+                    const active = pathname === item.href;
+                    const isHovered = hovered?.href === item.href;
+                    const Icon = item.icon;
+                    const c = COLOR_MAP[item.color];
+                    return (
+                      <div
+                        key={item.href}
+                        className="relative"
+                        onMouseEnter={(e) => {
+                          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                          setHovered({ href: item.href, rect });
+                        }}
+                        onMouseLeave={() => setHovered(null)}
+                      >
+                        <Link
+                          href={item.href}
+                          className={cn(
+                            "group flex items-center gap-3 rounded-xl border px-2 py-1.5 transition-all duration-150",
+                            active
+                              ? cn("border-white/12 bg-[rgba(255,255,255,0.07)]", c.glow)
+                              : "border-transparent hover:border-white/8 hover:bg-white/[0.04]",
+                          )}
+                        >
+                          <div className={cn(
+                            "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-all",
+                            active
+                              ? cn(c.icon, c.ring)
+                              : "border-white/8 bg-white/[0.04] text-muted-fg group-hover:border-white/14 group-hover:bg-white/[0.07] group-hover:text-fg",
+                          )}>
+                            <Icon className="h-3.5 w-3.5" />
+                          </div>
+
+                          {!collapsed && (
+                            <div className="min-w-0 flex-1">
+                              <span className={cn(
+                                "block text-[12.5px] font-medium leading-tight",
+                                active ? "text-fg" : "text-fg/75 group-hover:text-fg",
+                              )}>
+                                {item.label}
+                              </span>
+                              <span className="block truncate text-[10.5px] leading-tight text-muted-fg/65">
+                                {item.tagline}
+                              </span>
+                            </div>
+                          )}
+
+                          {active && !collapsed && (
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent shadow-[0_0_6px_rgba(252,185,60,0.8)]" />
+                          )}
+                        </Link>
+
+                        {isHovered && !active && (
+                          <NavTooltip
+                            item={item}
+                            colorKey={item.color}
+                            anchorRect={hovered.rect}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </nav>
 
-      {/* Bottom card */}
+      {/* Bottom evidence card */}
       {!collapsed && (
-        <div className="border-t border-white/8 p-4">
-          <div className="rounded-xl border border-white/8 bg-[rgba(255,255,255,0.03)] p-3">
+        <div className="shrink-0 border-t border-white/8 p-3">
+          <div className="rounded-xl border border-white/8 bg-[rgba(255,255,255,0.03)] p-2.5">
             <div className="flex items-center gap-2">
               <span className="h-1.5 w-1.5 animate-pulse-glow rounded-full bg-success shadow-glow-green" />
               <span className="text-[10px] uppercase tracking-[0.22em] text-muted-fg">Evidence first</span>
             </div>
-            <p className="mt-2 text-[11px] leading-4 text-muted-fg/70">
-              Every answer shows the SQL and data that produced it — nothing is fabricated.
+            <p className="mt-1.5 text-[11px] leading-4 text-muted-fg/70">
+              Every conclusion traces back to verified documents, SQL, or immutable snapshots.
             </p>
           </div>
         </div>

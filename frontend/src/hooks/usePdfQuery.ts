@@ -26,7 +26,7 @@ export function usePdfQuery() {
   const { getToken } = useAuth();
 
   const runPdfQuery = useCallback(
-    async (file: File, connectionId: string) => {
+    async (file: File, connectionId?: string | null, question?: string | null, mode: string = "auto") => {
       setIsStreaming(true);
       setCurrentSteps([]);
       setCurrentResults(null);
@@ -39,15 +39,20 @@ export function usePdfQuery() {
       let intent: unknown        = null;
       let analysis: unknown      = null;
       let specialistResults: unknown[] = [];
-      let extractedQuestion      = `Analysing ${file.name}…`;
+      let extractedQuestion      = question?.trim() || `Analysing ${file.name}…`;
 
-      // Show a placeholder user message immediately
-      addMessage({ role: "user", content: `📄 Uploaded: **${file.name}**` });
+      // Show user submission immediately
+      addMessage({
+        role: "user",
+        content: question?.trim()
+          ? `📄 **${file.name}**\n\n${question.trim()}`
+          : `📄 Uploaded: **${file.name}**`,
+      });
       // Placeholder assistant message while streaming
       addMessage({ role: "assistant", content: "", isStreaming: true });
 
       try {
-        const response = await analyzePdf(file, connectionId, currentSessionId, token);
+        const response = await analyzePdf(file, connectionId, currentSessionId, token, question, mode);
 
         await consumeEventStream(response, (event) => {
           switch (event.type) {

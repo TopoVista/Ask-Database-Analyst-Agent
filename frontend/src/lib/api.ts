@@ -604,14 +604,18 @@ export async function snapshotMetricLineage(definitionId: string, input: { works
  */
 export async function analyzePdf(
   file: File,
-  connectionId: string,
-  sessionId: string | null | undefined,
+  connectionId?: string | null,
+  sessionId?: string | null,
   token?: string | null,
+  question?: string | null,
+  mode: string = "auto",
 ): Promise<Response> {
   const formData = new FormData();
   formData.append("file", file);
-  formData.append("connection_id", connectionId);
+  if (connectionId) formData.append("connection_id", connectionId);
   if (sessionId) formData.append("session_id", sessionId);
+  if (question && question.trim()) formData.append("question", question.trim());
+  formData.append("mode", mode);
 
   const url = `${API_URL}/api/v1/documents/analyze`;
   const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};

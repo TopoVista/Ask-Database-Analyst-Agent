@@ -243,3 +243,30 @@ select {
   background: linear-gradient(to bottom, rgba(255,255,255,0.12), transparent);
   transform: translateX(-50%);
 }
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  html, body {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+    min-height: auto !important;
+    height: auto !important;
+  }
+
+  aside,
+  header,
+  .no-print {
+    display: none !important;
+  }
+
+  .print-report {
+    color: #0f172a !important;
+    background: #ffffff !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+  }
+}
