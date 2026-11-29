@@ -6,10 +6,9 @@ description: Inspect static SQL dependencies, CTEs, output expressions, and sche
 # MetricTrace — Schema & Lineage Inspector
 
 Use this skill to obtain static dependency evidence from read-only MetricTrace
-SQL. It invokes the shared deterministic `metrictrace` CLI rather than
-inventing data flow in prompt text. Local use requires Python 3.11+ and
-`metrictrace-lite`; it has no AI-key, hosted-account, Docker, or network
-requirement.
+SQL. It invokes the included deterministic runner rather than inventing data
+flow in prompt text. Local use requires Python 3.11+ and the declared
+dependency; it has no AI-key, hosted-account, Docker, or network requirement.
 
 ## Activation and boundaries
 
@@ -46,11 +45,11 @@ relations, or ambiguous aliases.
 ## Invocation
 
 ```bash
-metrictrace lineage-inspect \
+python scripts/run_lineage.py inspect \
   --sql-file metric.sql \
   --tables orders,customers
 
-metrictrace lineage-compare \
+python scripts/run_lineage.py compare \
   --baseline-sql-file metric_before.sql \
   --candidate-sql-file metric_after.sql \
   --tables orders,customers
@@ -63,11 +62,9 @@ not a complete lineage proof.
 
 ## Supported execution modes
 
-- Local CLI: validated on Windows with Python 3.11.
-- Local MCP: `inspect_sql_lineage`; it requires no local file access because
-  static SQL inspection uses only SQL text and an explicit allow-list.
-- Remote MetricTrace lineage inspection, database-catalog ingestion, and
-  persisted cross-version lineage are not implemented.
+- Standalone local Python script: validated on Windows with Python 3.11.
+- Agent hosts that can run local Python and read `SKILL.md` may invoke the
+  script. Do not claim MCP, remote, CI-hosted, Linux, or macOS compatibility.
 
 ## Security and error handling
 
