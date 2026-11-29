@@ -26,8 +26,8 @@ licenses and notices remain unchanged.
 | --- | --- | --- |
 | Lite local replay, CLI, SDK and MCP | COMPLETE | Existing 0.1.0 artifacts were locally validated before this roadmap continuation. The current SDK publishes `py.typed` plus response `TypedDict` contracts for source/version, metric, CDC checkpoint, lineage snapshot, and receipt-investigation reads. |
 | Agent-native remote interfaces | PARTIAL | The same typed SDK backs authenticated CLI and stdio MCP access. Remote MCP exposes tenant-scoped data-source/version/metric discovery, replay status/attribution, static-lineage inspection, persisted receipt verification/investigation, dataset comparison, and contract evaluation only when explicit API URL/token configuration is present. Snapshot capture and four-way replay submission also require an explicit MCP `confirm=true` before an authenticated request is made. A local `execute_historical_metric` tool executes one actual scalar only inside the constrained MCP worker against explicit authorized files. The deterministic investigation planner is available through local CLI/MCP and a tenant-scoped platform receipt endpoint, typed remote SDK, remote CLI, and remote MCP adapter; it turns verified evidence into hypotheses and a read-only, unexecuted tool plan with fixed budgets, while hashing untrusted question text rather than treating it as instructions. Unavailable configuration and remote rejections retain structured errors. Remaining platform capabilities are exposed only after their underlying service and authorization boundary exist. |
-| Four-way replay queue foundation and Replay Lab | PARTIAL | Durable jobs, lease fencing, independent heartbeats and queued replay-cell execution exist. Replay Lab now discovers the authenticated workspace without fixture creation; it selects authorized source/version/metric/definition pairs, enforces same-source and same-metric compatibility in both client and service layers, submits asynchronously, stores replay IDs in the URL, polls authoritative cell-level state through refreshes, represents queued/running/retryable/failed/cancelled states, supports authorized cancellation, and withholds attribution until all four cells complete. This was committed and pushed as `b9e951d`. PostgreSQL multi-worker experiments and browser E2E validation have not run. |
-| PostgreSQL source snapshot capture | PARTIAL | Authenticated source registration queues `SNAPSHOT_CAPTURE` work. Its worker path uses one read-only `REPEATABLE READ` PostgreSQL transaction, bounded cursors, typed Parquet batches and immutable verified objects without retaining the metadata transaction through source I/O. The Data Sources workspace now lists tenant-scoped source/version history, performs bounded catalog discovery on an authorized PostgreSQL connection, classifies each table with the same compatibility rules as capture, registers selected tables, explicitly queues captures, and polls durable capture status. Owner-configured bounded intervals enqueue idempotent capture jobs through a separate scheduler process. The real MVCC test and a live scheduler/worker run remain environment-gated because no authorized PostgreSQL service or Docker engine is available. |
+| Four-way replay queue foundation and Replay Lab | PARTIAL | Durable jobs, lease fencing, independent heartbeats and queued replay-cell execution exist. Replay Lab now discovers the authenticated workspace without fixture creation; it selects authorized source/version/metric/definition pairs, enforces same-source and same-metric compatibility in both client and service layers, submits asynchronously, stores replay IDs in the URL, polls authoritative cell-level state through refreshes, represents queued/running/retryable/failed/cancelled states, supports authorized cancellation, and withholds attribution until all four cells complete. PostgreSQL cells now materialize only manifest-declared immutable snapshot objects into a private bounded directory before delegating to the same local replay engine used by Lite, SDK, CLI, and MCP; legacy imported fixtures retain their explicit single-table compatibility reader. PostgreSQL multi-worker experiments and browser E2E validation have not run. |
+| PostgreSQL source snapshot capture | PARTIAL | Authenticated source registration queues `SNAPSHOT_CAPTURE` work. Its worker path uses one read-only `REPEATABLE READ` PostgreSQL transaction, bounded cursors, typed Parquet batches and immutable verified objects without retaining the metadata transaction through source I/O. Replays consume those tenant-scoped snapshot manifests instead of assuming a local filesystem path, so the same captured version contract supports configured local or S3-compatible object storage. The Data Sources workspace now lists tenant-scoped source/version history, performs bounded catalog discovery on an authorized PostgreSQL connection, classifies each table with the same compatibility rules as capture, registers selected tables, explicitly queues captures, and polls durable capture status. Owner-configured bounded intervals enqueue idempotent capture jobs through a separate scheduler process. The real MVCC test and a live scheduler/worker run remain environment-gated because no authorized PostgreSQL service or Docker engine is available. |
 | Immutable object storage | PARTIAL | Local and S3-compatible stores now receive verified, unique attempt-scoped Parquet objects and a manifest published only after verification. The S3-compatible adapter has protocol-level coverage for MinIO-style endpoint configuration, workspace isolation, immutable duplicate rejection, streamed file metadata, hash verification, paginated attempt listing, and exact generated-attempt cleanup. An explicit, retention-bounded maintenance primitive can remove unreferenced stale attempt prefixes; it has no public API or scheduler, so state changes remain separately authorized. A live MinIO container/service run remains environment-gated. |
 | Docker infrastructure validation | BLOCKED | Docker CLI 28.1.1 is installed with `desktop-linux`, but its Linux engine pipe is absent: `open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.` `docker compose config --quiet` succeeded; no containers were started or validated. A local PostgreSQL 15 Windows service is listening on port 5432, but its default `postgres` account rejected the available passwordless connection; no credentials were requested or guessed. |
 | Dataset diff | PARTIAL | Shared Lite engine compares CSV/Parquet using DuckDB, with stable-key validation, schema changes, bounded evidence, keyless multiset mode, CLI JSON/Markdown and an MCP tool. The platform now adapts tenant-owned immutable version IDs—not user paths or storage keys—to that same engine, materializes one authorized Parquet object per version into bounded private temporary files, requires explicit table choice for multi-table captures, and exposes the Dataset Diff workspace. A locally validated Dataset Diff Inspector single-skill ZIP embeds the same engine and executes from extraction without a MetricTrace installation; it remains unsubmitted. Historical multi-table capture comparison remains untested against live PostgreSQL/MinIO infrastructure. |
@@ -384,21 +384,29 @@ Validation after aggregate queue-health interface:
   passed in 1.98s` on Windows Python 3.11.
 - Scoped Ruff over the service, API, SDK, CLI, and tests passed.
 
+Validation after replay snapshot-store integration:
+
+- Immutable PostgreSQL-capture manifest replay test: `1 passed in 0.42s`.
+- Canonical synchronous replay regression test: `1 passed in 1.60s`.
+- Durable queued replay and cancellation tests: `2 passed in 3.29s`.
+- `git diff --check` passed. The wider capture/replay combined command reached
+  its local command-output window after progress output, so it is not claimed
+  as a completed aggregate-suite result.
+
 ## Delivery note
 
 The current branch is `codex/metrictrace-foundations`; its latest verified
-GitHub push is `d11a314` (`feat(health): expose tenant queue aggregates`).
-Intermittent Git Credential Manager stalls were observed and stopped only after
-their command lines were verified; the later bounded push completed and the
-three preceding local backend commits are now remote. No work has been
-discarded.
+GitHub push before this uncommitted replay-storage milestone is `f70b128`
+(`docs(skills): remove superseded Agensi recheck`). Intermittent Git Credential
+Manager stalls were observed and stopped only after their command lines were
+verified; the later bounded push completed and no work has been discarded.
 No work has been deployed, published, submitted, or monetized.
 
 ## Exact next executable task
 
 Run the environment-gated PostgreSQL MVCC and multi-worker contention tests
 against a disposable instance (`METRICTRACE_TEST_POSTGRES_URL`) if authorized
-credentials or Docker become available. In parallel, retain deterministic
+credentials or Docker become available. In parallel, continue deterministic
 platform work that does not require unavailable infrastructure; do not claim
 logical replication, live MinIO, or distributed-worker validation until those
 services are actually exercised.

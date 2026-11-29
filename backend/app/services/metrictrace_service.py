@@ -50,7 +50,6 @@ from app.models.metrictrace import (
 from app.models.connection import DBConnection
 from app.services.job_queue import DurableJobQueue
 from app.models.user import User
-from app.tools.sql_validator import validate_sql
 from metrictrace_sdk.lineage import inspect_sql_lineage
 from metrictrace_sdk.dataset_diff import DatasetDiffError, compare_datasets
 from metrictrace_sdk.regression import check_sql_regression, validate_regression_thresholds
@@ -63,6 +62,7 @@ from metrictrace_sdk.reporting import (
     verify_platform_decision_receipt,
 )
 from metrictrace_sdk.cdc import validate_cdc_batch
+from metrictrace_sdk.local_replay import LocalReplayLimits, execute_local_scalar_in_process
 
 
 class MetricTraceService:
@@ -1633,29 +1633,46 @@ class MetricTraceService:
     def _sql_hash(sql: str) -> str:
         return hashlib.sha256(" ".join(sql.split()).encode("utf-8")).hexdigest()
 
-    async def _execute_cell(self, definition: MetricDefinition, version: DatasetVersion) -> tuple[str, int]:
-        validation = validate_sql(definition.sql)
-        if not validation.is_valid:
-            raise ValueError(validation.reason)
-        started = time.perf_counter()
-        try:
-            import duckdb
-        except ImportError as exc:  # pragma: no cover - surfaced in configuration tests
-            raise RuntimeError("Historical execution requires duckdb. Install backend requirements.") from exc
+    async def _execute_cell(
+        self,
+        definition: MetricDefinition,
+        version: DatasetVersion,
+        workspace_id: UUID,
+        source_type: str,
+    ) -> tuple[str, int]:
+        """Execute one replay cell only against its immutable captured inputs.
 
-        parquet_path = self.storage.parquet_path(version.manifest_uri).as_posix().replace("'", "''")
-        connection = duckdb.connect(":memory:")
-        try:
-            connection.execute(f"CREATE VIEW source_data AS SELECT * FROM read_parquet('{parquet_path}')")
-            row = connection.execute(validation.normalized_sql).fetchone()
-            if row is None or len(row) != 1 or row[0] is None:
-                raise ValueError("Metric SQL must return exactly one non-null scalar value.")
-            value = row[0]
-            # str preserves Decimal-scale values and keeps API values JSON safe.
-            result = str(value)
-        finally:
-            connection.close()
-        return result, round((time.perf_counter() - started) * 1000)
+        PostgreSQL captures live in the tenant-scoped snapshot store (including
+        S3/MinIO); imported fixtures retain their pre-existing local-Parquet
+        compatibility path.  Keeping the distinction explicit prevents a
+        missing remote snapshot from silently reading an unrelated local file.
+        """
+        started = time.perf_counter()
+        if source_type == "postgresql":
+            store = snapshot_store_from_settings(get_settings())
+            with tempfile.TemporaryDirectory(prefix="metrictrace-replay-") as raw_temp:
+                temp_dir = Path(raw_temp)
+                try:
+                    datasets, _ = self._materialize_join_objects(store, workspace_id, version, temp_dir)
+                except JoinAuditError as exc:
+                    raise ValueError("Replay snapshot is unavailable or invalid.") from exc
+                result = execute_local_scalar_in_process(
+                    datasets,
+                    definition.sql,
+                    LocalReplayLimits(),
+                    allowed_roots=(str(temp_dir),),
+                )
+        else:
+            # Legacy imports and the demo fixture predate SnapshotStore.  They
+            # remain single-table `source_data` inputs until migrated.
+            parquet_path = self.storage.parquet_path(version.manifest_uri)
+            result = execute_local_scalar_in_process(
+                str(parquet_path),
+                definition.sql,
+                LocalReplayLimits(),
+                allowed_roots=(str(self.storage.root),),
+            )
+        return str(result), round((time.perf_counter() - started) * 1000)
 
     async def replay(
         self,
@@ -1672,7 +1689,7 @@ class MetricTraceService:
             .join(MetricSource, DatasetVersion.source_id == MetricSource.id)
             .where(DatasetVersion.id.in_([old_version_id, new_version_id]), MetricSource.workspace_id == workspace.id)
         )
-        owned_versions = {version.id: version for version, _ in versions.all()}
+        owned_versions = {version.id: (version, source) for version, source in versions.all()}
         if set(owned_versions) != {old_version_id, new_version_id}:
             raise LookupError("One or more dataset versions are unavailable in this workspace")
         definitions = await self.db.execute(
@@ -1695,7 +1712,8 @@ class MetricTraceService:
         )
         results: dict[str, Decimal] = {}
         for label, definition_id, version_id in inputs:
-            definition, version = owned_definitions[definition_id], owned_versions[version_id]
+            definition = owned_definitions[definition_id]
+            version, source = owned_versions[version_id]
             cell = ReplayCell(
                 replay_job_id=job.id,
                 label=label,
@@ -1706,7 +1724,7 @@ class MetricTraceService:
             self.db.add(cell)
             await self.db.flush()
             try:
-                result, duration = await self._execute_cell(definition, version)
+                result, duration = await self._execute_cell(definition, version, workspace.id, source.source_type)
                 cell.result_text, cell.duration_ms, cell.status = result, duration, "completed"
                 results[label] = Decimal(result)
                 self.db.add(
@@ -1800,9 +1818,13 @@ class MetricTraceService:
         cell.status = "running"
         definition = await self.db.get(MetricDefinition, cell.definition_id)
         version = await self.db.get(DatasetVersion, cell.dataset_version_id)
+        replay = await self.db.get(ReplayJob, cell.replay_job_id)
+        source = await self.db.get(MetricSource, version.source_id) if version else None
+        if definition is None or version is None or replay is None or source is None or source.workspace_id != replay.workspace_id:
+            raise LookupError("Replay cell inputs are unavailable")
         await self.db.commit()
         try:
-            result, duration = await self._execute_cell(definition, version)
+            result, duration = await self._execute_cell(definition, version, replay.workspace_id, source.source_type)
             await queue._owned(cell.durable_job_id, worker_id, fencing_token)
             cell = await self.db.get(ReplayCell, cell_id, with_for_update=True)
             if cell is None or cell.status == "completed":

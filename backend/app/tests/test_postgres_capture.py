@@ -14,6 +14,8 @@ from app.infrastructure.capture.postgres import (
     SnapshotCaptureError,
 )
 from app.infrastructure.storage.snapshot_store import LocalSnapshotStore
+from app.models.metrictrace import DatasetVersion, MetricDefinition
+from app.services.metrictrace_service import MetricTraceService
 
 
 class _Transaction:
@@ -99,6 +101,62 @@ async def test_capture_uses_one_readonly_repeatable_read_snapshot_and_verified_i
     assert manifest["source_snapshot_at"] == "2026-01-01T00:00:00+00:00"
     assert manifest["tables"][0]["primary_key"] == ["id"]
     assert store.verify(workspace_id, manifest["tables"][0]["object"]["key"], manifest["tables"][0]["object"]["sha256"])
+
+
+@pytest.mark.asyncio
+async def test_replay_executes_postgres_capture_from_tenant_snapshot_store(tmp_path, monkeypatch):
+    """Replay must read the same immutable manifest/object contract as capture."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    workspace_id, source_id = uuid4(), uuid4()
+    store = LocalSnapshotStore(str(tmp_path / "snapshots"))
+    source_file = tmp_path / "orders.parquet"
+    pq.write_table(pa.Table.from_pylist([{"id": 1, "amount": 12}, {"id": 2, "amount": 30}]), source_file)
+    attempt = uuid4()
+    prefix = f"workspaces/{workspace_id}/a/{attempt}"
+    object_key = f"{prefix}/tables/sales/orders.parquet"
+    object_metadata = store.put_file(workspace_id, object_key, source_file)
+    manifest_key = f"{prefix}/manifest.json"
+    manifest_metadata = store.publish_manifest(
+        workspace_id,
+        manifest_key,
+        {
+            "format_version": 1,
+            "tables": [{
+                "schema": "sales",
+                "table": "orders",
+                "object": {"key": object_key, "sha256": object_metadata.sha256, "bytes": object_metadata.size_bytes},
+            }],
+        },
+    )
+    monkeypatch.setattr(
+        "app.services.metrictrace_service.snapshot_store_from_settings",
+        lambda _settings: store,
+    )
+    definition = MetricDefinition(
+        metric_id=uuid4(),
+        version=1,
+        sql="SELECT SUM(amount) FROM orders",
+        normalized_sql_hash="a" * 64,
+    )
+    version = DatasetVersion(
+        source_id=source_id,
+        manifest_uri=manifest_key,
+        content_hash=manifest_metadata.sha256,
+        row_count=2,
+        byte_size=object_metadata.size_bytes,
+        schema_json={"tables": []},
+        consistency_level="postgresql_repeatable_read",
+        status="ready",
+    )
+
+    result, duration_ms = await MetricTraceService(None)._execute_cell(
+        definition, version, workspace_id, "postgresql"
+    )
+
+    assert result == "42"
+    assert duration_ms >= 0
 
 
 @pytest.mark.asyncio
