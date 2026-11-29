@@ -460,15 +460,15 @@ export function Sidebar() {
                           className={cn(
                             "group flex items-center gap-3 rounded-xl border px-2 py-1.5 transition-all duration-150",
                             active
-                              ? cn("border-white/12 bg-[rgba(255,255,255,0.07)]", c.glow)
+                              ? cn("border-emerald-400/25 bg-gradient-to-r from-emerald-500/[0.12] to-cyan-500/[0.04]", c.glow)
                               : "border-transparent hover:border-white/8 hover:bg-white/[0.04]",
                           )}
                         >
                           <div className={cn(
-                            "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-all",
+                            "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-all",
                             active
                               ? cn(c.icon, c.ring)
-                              : "border-white/8 bg-white/[0.04] text-muted-fg group-hover:border-white/14 group-hover:bg-white/[0.07] group-hover:text-fg",
+                              : "border-white/10 bg-white/[0.04] text-muted-fg group-hover:border-white/16 group-hover:bg-white/[0.08] group-hover:text-fg",
                           )}>
                             <Icon className="h-3.5 w-3.5" />
                           </div>
@@ -509,15 +509,16 @@ export function Sidebar() {
         })}
       </nav>
 
-      {/* Bottom evidence card */}
+      {/* Bottom evidence card with subtle emerald/cyan ambient glow */}
       {!collapsed && (
-        <div className="shrink-0 border-t border-white/8 p-3">
-          <div className="rounded-xl border border-white/8 bg-[rgba(255,255,255,0.03)] p-2.5">
+        <div className="relative shrink-0 overflow-hidden border-t border-white/8 p-3">
+          <div className="pointer-events-none absolute -bottom-8 -left-6 h-24 w-44 rounded-full bg-gradient-to-tr from-emerald-500/20 via-cyan-500/15 to-purple-500/10 blur-2xl" />
+          <div className="relative rounded-xl border border-emerald-400/15 bg-[rgba(12,18,34,0.85)] p-2.5">
             <div className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 animate-pulse-glow rounded-full bg-success shadow-glow-green" />
-              <span className="text-[10px] uppercase tracking-[0.22em] text-muted-fg">Evidence first</span>
+              <span className="h-1.5 w-1.5 animate-pulse-glow rounded-full bg-emerald-400 shadow-glow-green" />
+              <span className="text-[10px] font-medium uppercase tracking-[0.22em] text-emerald-300/90">Evidence first</span>
             </div>
-            <p className="mt-1.5 text-[11px] leading-4 text-muted-fg/70">
+            <p className="mt-1.5 text-[11px] leading-4 text-muted-fg/75">
               Every conclusion traces back to verified documents, SQL, or immutable snapshots.
             </p>
           </div>

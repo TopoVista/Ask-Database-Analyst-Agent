@@ -54,6 +54,15 @@ const DOT_COLOR: Record<string, string> = {
 
 const QUICK_NAV = NAV_GROUPS.flatMap((g) => g.items).slice(0, 6);
 
+const TOP_TABS = [
+  { href: "/dashboard", label: "Workspace" },
+  { href: "/investigations", label: "Investigations" },
+  { href: "/replay", label: "Replay Lab" },
+  { href: "/sources", label: "Data" },
+  { href: "/contracts", label: "Contracts" },
+  { href: "/incidents", label: "Alerts" },
+];
+
 export function Header() {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -65,7 +74,7 @@ export function Header() {
 
   return (
     <>
-      <header className="no-print shrink-0 z-20 border-b border-white/8 bg-[rgba(8,12,24,0.86)] px-4 py-2.5 backdrop-blur-2xl md:px-6">
+      <header className="no-print shrink-0 z-20 border-b border-white/8 bg-[rgba(6,10,20,0.92)] px-4 py-2.5 backdrop-blur-2xl md:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Left: mobile menu toggle + breadcrumb + page title */}
           <div className="flex items-center gap-3">
@@ -73,20 +82,41 @@ export function Header() {
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-fg/80 transition hover:border-white/20 hover:text-fg lg:hidden"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-fg/80 transition hover:border-teal-400/30 hover:text-fg lg:hidden"
             >
               <Menu className="h-4 w-4" />
             </button>
             <div className="flex flex-col gap-0.5">
               <div className="flex items-center gap-2">
                 <span className={cn("h-1.5 w-1.5 rounded-full", DOT_COLOR[meta.color])} />
-                <span className="text-[10px] uppercase tracking-[0.24em] text-muted-fg">
+                <span className="text-[10px] uppercase tracking-[0.22em] text-muted-fg">
                   {meta.description}
                 </span>
               </div>
               <h2 className="text-base font-semibold leading-tight text-fg sm:text-lg">{meta.label}</h2>
             </div>
           </div>
+
+          {/* Desktop executive domain tabs (xl+) */}
+          <nav className="hidden items-center gap-1 rounded-xl border border-white/8 bg-white/[0.03] p-1 xl:flex" aria-label="Primary sections">
+            {TOP_TABS.map((tab) => {
+              const active = pathname === tab.href || (tab.href !== "/dashboard" && pathname.startsWith(tab.href));
+              return (
+                <Link
+                  key={tab.href}
+                  href={tab.href}
+                  className={cn(
+                    "rounded-lg px-3 py-1.5 text-xs font-medium transition-all",
+                    active
+                      ? "bg-gradient-to-r from-emerald-500/20 to-cyan-500/15 text-emerald-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] ring-1 ring-emerald-400/30"
+                      : "text-fg/65 hover:bg-white/[0.05] hover:text-fg",
+                  )}
+                >
+                  {tab.label}
+                </Link>
+              );
+            })}
+          </nav>
 
           {/* Tablet quick nav pills (md–lg) */}
           <nav className="hidden items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] md:flex lg:hidden">
@@ -97,7 +127,7 @@ export function Header() {
                 className={cn(
                   "inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition-all",
                   pathname === href
-                    ? "border-white/16 bg-white/10 text-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                    ? "border-emerald-400/30 bg-emerald-500/15 text-emerald-200"
                     : "border-white/8 bg-transparent text-fg/60 hover:border-white/12 hover:bg-white/6 hover:text-fg",
                 )}
               >
@@ -109,9 +139,9 @@ export function Header() {
 
           {/* Right: controls */}
           <div className="flex items-center gap-2.5">
-            <div className="hidden items-center gap-2 rounded-xl border border-white/8 bg-[rgba(255,255,255,0.03)] px-3 py-1.5 sm:flex">
-              <span className="h-1.5 w-1.5 animate-pulse-glow rounded-full bg-success shadow-[0_0_6px_rgba(74,222,128,0.8)]" />
-              <span className="text-[10px] uppercase tracking-[0.22em] text-muted-fg">Live</span>
+            <div className="hidden items-center gap-2 rounded-xl border border-emerald-400/20 bg-emerald-500/[0.06] px-3 py-1.5 sm:flex">
+              <span className="h-1.5 w-1.5 animate-pulse-glow rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+              <span className="text-[10px] font-medium uppercase tracking-[0.2em] text-emerald-300">Live OS</span>
             </div>
 
             <ConnectionSelector />
