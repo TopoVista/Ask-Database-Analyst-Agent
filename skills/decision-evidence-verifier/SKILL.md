@@ -52,10 +52,11 @@ python scripts/run_verifier.py reproduce --report replay.json \
   --old-sql-file old.sql --new-sql-file new.sql --allow-root .
 ```
 
-For multiple tables, use explicitly reviewed `--old-manifest` and
-`--new-manifest` files. The commands emit structured JSON. `verify-report`
+The standalone runner supports one explicitly named old dataset and one
+explicitly named new dataset; use the full MetricTrace SDK when a reviewed
+multi-table manifest is required. The commands emit structured JSON. `verify`
 uses exit code `0` only for a valid digest/reconciliation result;
-`reproduce-report` uses exit code `0` only for `REPRODUCED`.
+`reproduce` uses exit code `0` only for `REPRODUCED`.
 
 ## Supported execution modes
 
@@ -63,8 +64,9 @@ uses exit code `0` only for a valid digest/reconciliation result;
 - Local MCP: `verify_replay_report` validates a supplied report object.
   Reproduction through MCP is not implemented because it requires an explicit
   local file/SQL authorization workflow.
-- Remote platform decision receipts, signed receipts, and persisted approval
-  lineage are not implemented.
+- Remote platform receipt retrieval is available through MetricTrace Platform,
+  but this portable runner does not contact remote services. Signed receipts
+  and authenticated approval lineage are not implemented.
 
 ## Security and error handling
 
