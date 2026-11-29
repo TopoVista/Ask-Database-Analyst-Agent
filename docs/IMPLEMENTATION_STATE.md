@@ -386,10 +386,11 @@ Validation after aggregate queue-health interface:
 ## Delivery note
 
 The current branch is `codex/metrictrace-foundations`; its latest verified
-GitHub push is `6b5ce7e` (`feat(investigation): expose authenticated evidence
-plans`). Subsequent verified local commits remain unpublished after Git
-Credential Manager stalls; each explicitly identified push subprocess tree was
-stopped and the remote ref was verified unchanged. No work has been discarded.
+GitHub push is `d11a314` (`feat(health): expose tenant queue aggregates`).
+Intermittent Git Credential Manager stalls were observed and stopped only after
+their command lines were verified; the later bounded push completed and the
+three preceding local backend commits are now remote. No work has been
+discarded.
 No work has been deployed, published, submitted, or monetized.
 
 ## Exact next executable task
