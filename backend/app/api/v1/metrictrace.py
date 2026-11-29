@@ -38,7 +38,17 @@ async def create_incident(request: IncidentCreateRequest, current_user: Authenti
 async def list_incidents(workspace_id: UUID, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
     user = await ensure_user(db, current_user)
     incidents = await MetricTraceService(db).incidents_for_user(user, workspace_id)
-    return {"incidents": [{"id": str(item.id), "title": item.title, "status": item.status, "evidence_fingerprint": item.evidence_fingerprint, "transition_history": item.transition_history, "created_at": item.created_at.isoformat(), "updated_at": item.updated_at.isoformat()} for item in incidents]}
+    return {"incidents": [MetricTraceService._incident_read(item) for item in incidents]}
+
+
+@router.get("/incidents/{incident_id}")
+async def get_incident(incident_id: UUID, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
+    """Return an incident's retained evidence, never a client-provided resource URL."""
+    user = await ensure_user(db, current_user)
+    try:
+        return await MetricTraceService(db).incident_for_user(user, incident_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
 @router.post("/incidents/{incident_id}/transition")

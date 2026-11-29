@@ -38,7 +38,7 @@ licenses and notices remain unchanged.
 | Decision evidence | PARTIAL | Local reports retain canonical integrity digests and four-cell reconciliation. Each local report now includes a versioned decision receipt with exact file and SQL evidence, engine/compiler versions, explicit unavailable platform identifiers and limitations. The shared verifier also supports authorized deterministic re-execution after it checks exact data-file identities, SQL hashes, and parameters, returning explicit `REPRODUCED`, input-mismatch, result-mismatch, missing-evidence, or execution-failure outcomes. CLI and the `decision-evidence-verifier` skill are wired. The same verified receipt now produces a deterministic investigation brief with field-level evidence paths, numerical findings, and explicit non-causality/custody limitations; it is exposed through the local CLI and stdio MCP without an AI key or external call. The platform persists one receipt per completed replay with all four cell execution fingerprints, immutable dataset/definition identifiers and hashes, attribution, canonical SHA-256 integrity digest, and tenant-scoped retrieval/verification. It attaches the latest prior persisted contract evaluation for each replayed dataset, retaining contract hashes and explicit outcomes; the Decision Receipts workspace presents this evidence alongside integrity state and limitations. A tenant-scoped platform API/SDK/CLI also derives an evidence-cited investigation brief from a verified persisted receipt without an external model call. Receipt retrieval now reports per-cell dataset/definition availability, including missing or hash-mismatched retained metadata, without claiming source-system retention or custody. Verification explicitly does not claim authenticated authorship. Remote re-execution remains unimplemented. |
 | Bitemporal capture metadata | PARTIAL | PostgreSQL captures now retain the database MVCC snapshot timestamp as source knowledge time, Platform dataset versions retain source-snapshot and system-recorded times, and a source may explicitly declare date/timestamp business-valid-from/to columns. The bounds for declared valid-time columns are calculated inside the same read-only repeatable-read snapshot and recorded in the immutable manifest and version metadata. An authenticated tenant-scoped source-version history API, typed SDK call, and machine-readable remote CLI return immutable bitemporal evidence without revealing manifest URIs, schemas, or connection configuration. It supports explicit system knowledge-time (`known_at`) and source snapshot-time (`source_observed_at`) version filters; sources without snapshot-time evidence are excluded rather than guessed. This is version-level capture evidence, not row-level temporal querying, CDC application, or logical decoding. |
 | CDC validation core | PARTIAL | The shared deterministic core now validates bounded PostgreSQL logical-decoding event metadata: `INSERT`/`UPDATE`/`DELETE` operations, PostgreSQL hexadecimal LSN format, nondecreasing commit ordering, transaction identifiers, duplicate event IDs, and durable-checkpoint acknowledgement values. It is exposed through the JSON-first Lite CLI and stdio MCP. Typed SDK and authenticated JSON-first CLI calls submit only bounded batches to the Platform's explicit per-source opt-in, tenant-scoped durable-checkpoint endpoint; remote failures retain a stable structured error and exit contract. A tenant-scoped read-only checkpoint status API/SDK/CLI path exposes only opt-in state, acknowledged LSN, accepted-event count, and update time—never raw events, credentials, replication configuration, or WAL details. It stores only validated event metadata/counts and does not create slots, consume WAL, or apply row changes. |
-| Incidents | PARTIAL | The Platform persists tenant-scoped incidents bound to an immutable evidence fingerprint, deduplicates repeated exact evidence, and supports `OPEN`, `ACKNOWLEDGED`, `INVESTIGATING`, `RESOLVED`, and `REOPENED` transitions with a fail-closed lifecycle. Each transition records durable prior/new status and timestamp evidence. Authenticated create, list, and transition APIs, typed remote-SDK list/transition calls, and a data-backed Incidents workspace are present. Failed historical contract evaluations and failed shadow regression gates automatically create or reopen their own deduplicated evidence-bound incidents. Automated observation scheduling, richer investigation links, and incident notifications remain unimplemented. |
+| Incidents | PARTIAL | The Platform persists tenant-scoped incidents bound to an immutable evidence fingerprint, deduplicates repeated exact evidence, and supports `OPEN`, `ACKNOWLEDGED`, `INVESTIGATING`, `RESOLVED`, and `REOPENED` transitions with a fail-closed lifecycle. Each transition records durable prior/new status and timestamp evidence. Authenticated create, list, transition, and incident-detail APIs, typed remote-SDK reads, and a data-backed Incidents workspace are present. Incident detail resolves retained contract-evaluation or shadow-gate evidence only within the incident's authorized workspace and explicitly reports unavailable links; it never follows client-provided URLs. Failed historical contract evaluations and failed shadow regression gates automatically create or reopen their own deduplicated evidence-bound incidents. Automated observation scheduling and incident notifications remain unimplemented. |
 
 ## Validation baseline
 
@@ -338,6 +338,14 @@ Commercial Decision Evidence Verifier package update on 2026-11-29:
   recorded in `release/SHA256SUMS-decision-evidence-verifier-0.2.0.txt`.
 - The package remains unsubmitted, unpublished, and unapproved by Agensi.
 
+Validation after incident evidence drill-down:
+
+- Incident API/service and typed remote-client tests: `22 passed in 8.58s`
+  on Windows Python 3.11.
+- Scoped Ruff over the changed service, API, SDK, CLI, and test modules
+  passed. This covers retained contract-evaluation evidence resolution and
+  missing-incident handling; no frontend files were modified by this milestone.
+
 ## Delivery note
 
 The current branch is `codex/metrictrace-foundations`. The remote branch is
@@ -349,9 +357,9 @@ No work has been deployed, published, submitted, or monetized.
 
 ## Exact next executable task
 
-Run the environment-gated PostgreSQL MVCC test against a disposable instance
-(`METRICTRACE_TEST_POSTGRES_URL`) if authorized credentials or Docker become
-available. Meanwhile, add a platform CDC checkpoint persistence adapter with
-explicit operator-controlled ingestion (but no replication-slot creation), and
-add a real multi-session PostgreSQL worker-contention test when an authorized
-test database is available.
+Run the environment-gated PostgreSQL MVCC and multi-worker contention tests
+against a disposable instance (`METRICTRACE_TEST_POSTGRES_URL`) if authorized
+credentials or Docker become available. In parallel, retain deterministic
+platform work that does not require unavailable infrastructure; do not claim
+logical replication, live MinIO, or distributed-worker validation until those
+services are actually exercised.

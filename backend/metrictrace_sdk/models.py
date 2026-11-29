@@ -69,6 +69,22 @@ class ReceiptInvestigationResponse(TypedDict):
     warning: NotRequired[str]
 
 
+class IncidentSummary(TypedDict):
+    id: str
+    title: str
+    status: str
+    evidence_fingerprint: str
+    transition_history: list[dict[str, Any]]
+    created_at: str
+    updated_at: str
+
+
+class IncidentDetail(TypedDict):
+    incident: IncidentSummary
+    evidence: dict[str, Any]
+    linked_evidence: dict[str, Any]
+
+
 @dataclass(frozen=True)
 class FourWayReplayRequest:
     workspace_id: str

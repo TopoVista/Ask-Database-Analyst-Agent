@@ -9,7 +9,9 @@ from metrictrace_sdk.models import (
     DataSourceSummary,
     DatasetVersionSummary,
     FourWayReplayRequest,
+    IncidentDetail,
     IncidentTransitionRequest,
+    IncidentSummary,
     LineageSnapshotSummary,
     MetricSummary,
     ReplayResult,
@@ -185,8 +187,16 @@ class MetricTraceClient:
             self._request("GET", f"/api/v1/metrictrace/lineage/snapshots?{query}")["snapshots"],
         )
 
-    def list_incidents(self, workspace_id: str) -> list[dict[str, Any]]:
-        return self._request("GET", f"/api/v1/metrictrace/incidents?workspace_id={quote(workspace_id, safe='')}")["incidents"]
+    def list_incidents(self, workspace_id: str) -> list[IncidentSummary]:
+        return cast(list[IncidentSummary], self._request(
+            "GET", f"/api/v1/metrictrace/incidents?workspace_id={quote(workspace_id, safe='')}"
+        )["incidents"])
+
+    def get_incident(self, incident_id: str) -> IncidentDetail:
+        """Read retained incident evidence through the same tenant-scoped API."""
+        return cast(IncidentDetail, self._request(
+            "GET", f"/api/v1/metrictrace/incidents/{quote(incident_id, safe='')}"
+        ))
 
     def transition_incident(self, incident_id: str, request: IncidentTransitionRequest) -> dict[str, Any]:
         return self._request(

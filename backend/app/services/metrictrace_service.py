@@ -113,6 +113,83 @@ class MetricTraceService:
         await self._owned_workspace(user, workspace_id)
         return list((await self.db.execute(select(MetricIncident).where(MetricIncident.workspace_id == workspace_id).order_by(MetricIncident.updated_at.desc()))).scalars())
 
+    async def incident_for_user(self, user: User, incident_id: UUID) -> dict[str, Any]:
+        """Read one incident and its retained, tenant-scoped triggering evidence.
+
+        Incidents deliberately retain an immutable fingerprint instead of a
+        client-provided URL.  The lookup below resolves only records that still
+        belong to the same workspace, so an incident cannot be used to probe
+        another tenant's contract or shadow-run evidence.
+        """
+        incident = await self.db.get(MetricIncident, incident_id)
+        if incident is None:
+            raise LookupError("Incident not found")
+        await self._owned_workspace(user, incident.workspace_id)
+        evidence = incident.evidence if isinstance(incident.evidence, dict) else {}
+        kind = evidence.get("kind")
+        linked: dict[str, Any] = {"kind": kind, "state": "NOT_LINKED"}
+        if kind == "contract_evaluation" and isinstance(evidence.get("evaluation_fingerprint"), str):
+            evaluation = (
+                await self.db.execute(
+                    select(ContractEvaluation)
+                    .where(
+                        ContractEvaluation.workspace_id == incident.workspace_id,
+                        ContractEvaluation.input_fingerprint == evidence["evaluation_fingerprint"],
+                    )
+                    .order_by(ContractEvaluation.created_at.desc())
+                )
+            ).scalars().first()
+            linked = (
+                {"kind": kind, "state": "AVAILABLE", "contract_evaluation": self._evaluation_read(evaluation)}
+                if evaluation
+                else {"kind": kind, "state": "MISSING"}
+            )
+        elif kind == "shadow_execution" and isinstance(evidence.get("shadow_fingerprint"), str):
+            shadow = (
+                await self.db.execute(
+                    select(ShadowExecution)
+                    .where(
+                        ShadowExecution.workspace_id == incident.workspace_id,
+                        ShadowExecution.input_fingerprint == evidence["shadow_fingerprint"],
+                    )
+                    .order_by(ShadowExecution.created_at.desc())
+                )
+            ).scalars().first()
+            linked = (
+                {
+                    "kind": kind,
+                    "state": "AVAILABLE",
+                    "shadow_execution": {
+                        "id": str(shadow.id),
+                        "status": shadow.status,
+                        "policy_id": str(shadow.policy_id),
+                        "dataset_version_id": str(shadow.dataset_version_id),
+                        "input_fingerprint": shadow.input_fingerprint,
+                        "report": shadow.report,
+                        "created_at": shadow.created_at.isoformat(),
+                    },
+                }
+                if shadow
+                else {"kind": kind, "state": "MISSING"}
+            )
+        return {
+            "incident": self._incident_read(incident),
+            "evidence": evidence,
+            "linked_evidence": linked,
+        }
+
+    @staticmethod
+    def _incident_read(incident: MetricIncident) -> dict[str, Any]:
+        return {
+            "id": str(incident.id),
+            "title": incident.title,
+            "status": incident.status,
+            "evidence_fingerprint": incident.evidence_fingerprint,
+            "transition_history": incident.transition_history,
+            "created_at": incident.created_at.isoformat(),
+            "updated_at": incident.updated_at.isoformat(),
+        }
+
     async def _owned_workspace(self, user: User, workspace_id: UUID) -> Workspace:
         result = await self.db.execute(
             select(Workspace)

@@ -311,6 +311,12 @@ def build_parser() -> argparse.ArgumentParser:
     incidents.add_argument("--api-url", required=True)
     incidents.add_argument("--token", default="")
     incidents.add_argument("--workspace-id", required=True)
+    incident_inspect = sub.add_parser(
+        "incident-inspect", help="Read authenticated retained incident evidence"
+    )
+    incident_inspect.add_argument("--api-url", required=True)
+    incident_inspect.add_argument("--token", default="")
+    incident_inspect.add_argument("--incident-id", required=True)
     source_versions = sub.add_parser(
         "source-versions", help="List immutable bitemporal history for one authenticated source"
     )
@@ -482,6 +488,8 @@ def main(argv: list[str] | None = None) -> int:
                 )
             if args.command == "incidents-list":
                 return _emit({"ok": True, "incidents": client.list_incidents(args.workspace_id)})
+            if args.command == "incident-inspect":
+                return _emit({"ok": True, "incident": client.get_incident(args.incident_id)})
             if args.command == "source-versions":
                 return _emit(
                     {

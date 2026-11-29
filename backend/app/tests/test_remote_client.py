@@ -172,6 +172,8 @@ def test_remote_client_handles_incident_lifecycle_requests(monkeypatch):
     def request(method, path, json=None):
         captured.append({"method": method, "path": path, "json": json})
         if method == "GET":
+            if path.endswith("/incidents/incident%2F1"):
+                return {"incident": {"id": "incident-1", "status": "OPEN"}, "evidence": {}, "linked_evidence": {"state": "NOT_LINKED"}}
             return {"incidents": [{"id": "incident-1", "status": "OPEN"}]}
         return {"id": "incident-1", "status": "ACKNOWLEDGED"}
 
@@ -181,6 +183,7 @@ def test_remote_client_handles_incident_lifecycle_requests(monkeypatch):
     assert client.transition_incident(
         "incident/1", IncidentTransitionRequest("ACKNOWLEDGED")
     ) == {"id": "incident-1", "status": "ACKNOWLEDGED"}
+    assert client.get_incident("incident/1")["linked_evidence"]["state"] == "NOT_LINKED"
     assert captured == [
         {
             "method": "GET",
@@ -191,6 +194,11 @@ def test_remote_client_handles_incident_lifecycle_requests(monkeypatch):
             "method": "POST",
             "path": "/api/v1/metrictrace/incidents/incident%2F1/transition",
             "json": {"status": "ACKNOWLEDGED"},
+        },
+        {
+            "method": "GET",
+            "path": "/api/v1/metrictrace/incidents/incident%2F1",
+            "json": None,
         },
     ]
 
