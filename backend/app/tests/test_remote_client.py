@@ -123,6 +123,23 @@ def test_remote_client_lists_bounded_metric_observations(monkeypatch):
     }
 
 
+def test_remote_client_reads_workspace_queue_health(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = {}
+
+    def request(method, path, json=None):
+        captured.update(method=method, path=path, json=json)
+        return {"queue": {"pending_count": 1}, "limitations": []}
+
+    monkeypatch.setattr(client, "_request", request)
+    assert client.get_queue_health("workspace with space")["queue"]["pending_count"] == 1
+    assert captured == {
+        "method": "GET",
+        "path": "/api/v1/metrictrace/system-health?workspace_id=workspace%20with%20space",
+        "json": None,
+    }
+
+
 def test_remote_client_lists_unique_metrics_from_authorized_definitions(monkeypatch):
     client = MetricTraceClient("https://metrictrace.example", "token")
     monkeypatch.setattr(client, "_request", lambda method, path, json=None: {

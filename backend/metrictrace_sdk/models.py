@@ -83,6 +83,11 @@ class MetricObservationSummary(TypedDict):
     created_at: str
 
 
+class QueueHealthResponse(TypedDict):
+    queue: dict[str, Any]
+    limitations: list[str]
+
+
 class ReceiptInvestigationResponse(TypedDict):
     receipt_id: str
     evidence_availability: dict[str, Any]

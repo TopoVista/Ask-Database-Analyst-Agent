@@ -123,6 +123,29 @@ async def test_observations_list_only_owned_actual_definition_executions(client)
     assert denied.status_code == 404
 
 
+async def test_system_health_exposes_workspace_queue_aggregates_without_payloads(client):
+    fixture = (await client.post("/api/v1/metrictrace/demo")).json()
+    submitted = await client.post(
+        "/api/v1/metrictrace/replays",
+        json={
+            "workspace_id": fixture["workspace_id"],
+            "old_version_id": fixture["inputs"]["old_dataset_version"],
+            "new_version_id": fixture["inputs"]["new_dataset_version"],
+            "old_definition_id": fixture["inputs"]["old_definition"],
+            "new_definition_id": fixture["inputs"]["new_definition"],
+        },
+    )
+    assert submitted.status_code == 202, submitted.text
+    response = await client.get(f"/api/v1/metrictrace/system-health?workspace_id={fixture['workspace_id']}")
+    assert response.status_code == 200, response.text
+    queue = response.json()["queue"]
+    assert queue["pending_count"] == 4
+    assert queue["status_counts"]["QUEUED"] == 4
+    assert set(queue) == {
+        "status_counts", "pending_count", "running_count", "failed_count", "oldest_pending_at"
+    }
+
+
 async def test_replay_options_are_scoped_to_the_workspace(client):
     fixture = (await client.post("/api/v1/metrictrace/demo")).json()
     response = await client.get(f"/api/v1/metrictrace/replay-options?workspace_id={fixture['workspace_id']}")

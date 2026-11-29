@@ -341,6 +341,10 @@ def build_parser() -> argparse.ArgumentParser:
     observations.add_argument("--workspace-id", required=True)
     observations.add_argument("--definition-id", required=True)
     observations.add_argument("--limit", type=int, default=100)
+    system_health = sub.add_parser("system-health", help="Read authenticated aggregate queue health")
+    system_health.add_argument("--api-url", required=True)
+    system_health.add_argument("--token", default="")
+    system_health.add_argument("--workspace-id", required=True)
     incident_inspect = sub.add_parser(
         "incident-inspect", help="Read authenticated retained incident evidence"
     )
@@ -541,6 +545,8 @@ def main(argv: list[str] | None = None) -> int:
                         ),
                     }
                 )
+            if args.command == "system-health":
+                return _emit({"ok": True, "system_health": client.get_queue_health(args.workspace_id)})
             if args.command == "incident-inspect":
                 return _emit({"ok": True, "incident": client.get_incident(args.incident_id)})
             if args.command == "source-versions":

@@ -138,6 +138,20 @@ async def list_metric_observations(
     return {"observations": observations}
 
 
+@router.get("/system-health")
+async def get_system_health(
+    workspace_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Expose authorized queue aggregates for operational UI and SDK consumers."""
+    user = await ensure_user(db, current_user)
+    try:
+        return await MetricTraceService(db).queue_health_for_user(user, workspace_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
 @router.post("/replays/{replay_id}/decision-receipt", status_code=status.HTTP_201_CREATED)
 async def create_decision_receipt(replay_id: UUID, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
     """Create or retrieve an integrity-checkable receipt for a completed replay."""

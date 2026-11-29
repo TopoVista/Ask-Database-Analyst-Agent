@@ -40,6 +40,7 @@ licenses and notices remain unchanged.
 | CDC validation core | PARTIAL | The shared deterministic core now validates bounded PostgreSQL logical-decoding event metadata: `INSERT`/`UPDATE`/`DELETE` operations, PostgreSQL hexadecimal LSN format, nondecreasing commit ordering, transaction identifiers, duplicate event IDs, and durable-checkpoint acknowledgement values. It is exposed through the JSON-first Lite CLI and stdio MCP. Typed SDK and authenticated JSON-first CLI calls submit only bounded batches to the Platform's explicit per-source opt-in, tenant-scoped durable-checkpoint endpoint; remote failures retain a stable structured error and exit contract. A tenant-scoped read-only checkpoint status API/SDK/CLI path exposes only opt-in state, acknowledged LSN, accepted-event count, and update time—never raw events, credentials, replication configuration, or WAL details. It stores only validated event metadata/counts and does not create slots, consume WAL, or apply row changes. |
 | Incidents | PARTIAL | The Platform persists tenant-scoped incidents bound to an immutable evidence fingerprint, deduplicates repeated exact evidence, and supports `OPEN`, `ACKNOWLEDGED`, `INVESTIGATING`, `RESOLVED`, and `REOPENED` transitions with a fail-closed lifecycle. Each transition records durable prior/new status and timestamp evidence. Authenticated create, list, transition, and incident-detail APIs, typed remote-SDK reads, and a data-backed Incidents workspace are present. Incident detail resolves retained contract-evaluation or shadow-gate evidence only within the incident's authorized workspace and explicitly reports unavailable links; it never follows client-provided URLs. Failed historical contract evaluations and failed shadow regression gates automatically create or reopen their own deduplicated evidence-bound incidents. Automated observation scheduling and incident notifications remain unimplemented. |
 | Metric observation history | PARTIAL | Historical replay-cell execution records are durably retained per immutable metric definition and dataset version. A bounded, tenant-scoped Platform API, typed SDK, and JSON-first remote CLI expose actual recorded values, status, warnings, duration, and timestamp for one authorized definition; they never synthesize a time series. Automated observations for scheduled captures, contract/regression monitoring, alert delivery, and an observation frontend remain unimplemented. |
+| System health | PARTIAL | A tenant-scoped Platform API, typed SDK, and JSON-first remote CLI return durable-job status counts, pending/running/failed totals, and the oldest pending timestamp for one workspace. The response intentionally excludes job payloads, worker identities, credentials, and error details; it is aggregate metadata, not a worker-liveness or production-SLO claim. Prometheus/OpenTelemetry export, distributed worker measurements, and the System Health frontend remain unimplemented. |
 
 ## Validation baseline
 
@@ -376,13 +377,19 @@ Validation after metric observation-history interface:
   `4 passed in 3.59s` on Windows Python 3.11.
 - Scoped Ruff over the service, API, SDK, CLI, and tests passed.
 
+Validation after aggregate queue-health interface:
+
+- Focused authenticated queue-health API and typed remote-SDK tests: `2
+  passed in 1.98s` on Windows Python 3.11.
+- Scoped Ruff over the service, API, SDK, CLI, and tests passed.
+
 ## Delivery note
 
 The current branch is `codex/metrictrace-foundations`; its latest verified
 GitHub push is `6b5ce7e` (`feat(investigation): expose authenticated evidence
-plans`). A subsequent lineage commit remains local after a Git Credential
-Manager stall; its explicitly identified subprocess tree was stopped and the
-remote ref was verified unchanged. No work has been discarded.
+plans`). Subsequent verified local commits remain unpublished after Git
+Credential Manager stalls; each explicitly identified push subprocess tree was
+stopped and the remote ref was verified unchanged. No work has been discarded.
 No work has been deployed, published, submitted, or monetized.
 
 ## Exact next executable task

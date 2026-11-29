@@ -16,6 +16,7 @@ from metrictrace_sdk.models import (
     LineageGraphResponse,
     MetricSummary,
     MetricObservationSummary,
+    QueueHealthResponse,
     ReplayResult,
     ReceiptInvestigationResponse,
     ReceiptInvestigationPlanResponse,
@@ -130,6 +131,13 @@ class MetricTraceClient:
             f"workspace_id={quote(workspace_id, safe='')}&"
             f"definition_id={quote(definition_id, safe='')}&limit={limit}",
         )["observations"])
+
+    def get_queue_health(self, workspace_id: str) -> QueueHealthResponse:
+        """Read tenant-scoped aggregate queue health without worker internals."""
+        return cast(QueueHealthResponse, self._request(
+            "GET",
+            f"/api/v1/metrictrace/system-health?workspace_id={quote(workspace_id, safe='')}",
+        ))
 
     def capture_snapshot(self, workspace_id: str, source_id: str) -> dict[str, Any]:
         """Queue an authorized PostgreSQL capture; this changes remote state."""

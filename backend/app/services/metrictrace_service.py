@@ -1594,6 +1594,41 @@ class MetricTraceService:
             for item in observations
         ]
 
+    async def queue_health_for_user(self, user: User, workspace_id: UUID) -> dict[str, Any]:
+        """Return bounded aggregate queue health without worker or payload disclosure."""
+        await self._owned_workspace(user, workspace_id)
+        rows = list(
+            (
+                await self.db.execute(
+                    select(DurableJob.status, func.count(DurableJob.id))
+                    .where(DurableJob.workspace_id == workspace_id)
+                    .group_by(DurableJob.status)
+                )
+            ).all()
+        )
+        counts = {str(status): int(count) for status, count in rows}
+        oldest_queued = (
+            await self.db.execute(
+                select(func.min(DurableJob.created_at)).where(
+                    DurableJob.workspace_id == workspace_id,
+                    DurableJob.status.in_(("QUEUED", "RETRY_WAIT")),
+                )
+            )
+        ).scalar_one_or_none()
+        return {
+            "queue": {
+                "status_counts": dict(sorted(counts.items())),
+                "pending_count": counts.get("QUEUED", 0) + counts.get("RETRY_WAIT", 0),
+                "running_count": counts.get("RUNNING", 0),
+                "failed_count": counts.get("FAILED", 0),
+                "oldest_pending_at": oldest_queued.isoformat() if oldest_queued else None,
+            },
+            "limitations": [
+                "Queue health is workspace-scoped aggregate metadata, not a worker liveness guarantee.",
+                "Job payloads, worker identities, credentials, and error details are intentionally excluded.",
+            ],
+        }
+
     @staticmethod
     def _sql_hash(sql: str) -> str:
         return hashlib.sha256(" ".join(sql.split()).encode("utf-8")).hexdigest()
