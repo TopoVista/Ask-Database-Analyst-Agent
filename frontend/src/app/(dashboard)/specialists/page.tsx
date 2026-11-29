@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Brain, Loader2, Play, Wrench } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useAuth } from "@clerk/nextjs";
+import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { invokeSpecialist, listSpecialists, type SpecialistInfo, type SpecialistInput } from "@/lib/api";
 import type { DashboardResult } from "@/types/agent";
 import { DashboardView } from "@/components/results/DashboardView";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useAuth } from "@clerk/nextjs";
+import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, ClipboardCheck, Loader2, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";

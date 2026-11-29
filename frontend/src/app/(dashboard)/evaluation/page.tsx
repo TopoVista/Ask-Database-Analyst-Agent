@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { BarChart3, Loader2, Play, ShieldCheck } from "lucide-react";
-import { useAuth } from "@clerk/nextjs";
+import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { runEDABenchmark, runNLQBenchmark, runNLPBenchmark, type BenchmarkResult } from "@/lib/api";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";

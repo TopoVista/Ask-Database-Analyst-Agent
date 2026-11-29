@@ -26,6 +26,8 @@ from metrictrace_sdk.local_replay import (
     inspect_datasets,
 )
 from metrictrace_sdk.reporting import (
+    build_investigation_plan,
+    build_platform_investigation_plan,
     create_report,
     generate_investigation_report as generate_investigation_brief,
     verify_report,
@@ -538,6 +540,30 @@ def build_server():
                 "ok": False,
                 "error": {"code": "investigation_rejected", "message": str(exc)[:512]},
             }
+
+    @server.tool()
+    def plan_investigation(
+        report: dict | None = None, receipt_id: str | None = None, question: str | None = None
+    ) -> dict:
+        """Create a bounded, read-only evidence plan; no planned tool is executed."""
+        if (report is None) == (receipt_id is None):
+            return {"ok": False, "error": {"code": "exactly_one_evidence_source_required", "message": "Provide exactly one of report or receipt_id."}}
+        try:
+            if receipt_id:
+                receipt = _remote_client().get_decision_receipt(receipt_id)
+                raw_receipt = receipt.get("receipt")
+                if not isinstance(raw_receipt, dict):
+                    raise ValueError("Remote decision receipt is unavailable.")
+                plan = build_platform_investigation_plan(raw_receipt, question)
+            else:
+                plan = build_investigation_plan(report, question)
+            return {"ok": True, "plan": plan}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except ValueError as exc:
+            return {"ok": False, "error": {"code": "unverified_evidence", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "investigation_plan_rejected", "message": str(exc)[:512]}}
 
     @server.tool()
     def validate_cdc_events(events: list[dict], checkpoint_lsn: str | None = None) -> dict:

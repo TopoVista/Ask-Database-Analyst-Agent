@@ -5,7 +5,7 @@ export interface AgentStep {
 }
 
 export interface ChartSpec {
-  chart_type: "metric" | "line" | "bar" | "scatter" | "pie" | "table";
+  chart_type: "metric" | "line" | "area" | "bar" | "scatter" | "pie" | "table";
   x: string | null;
   y: string | null;
   title: string;

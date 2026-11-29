@@ -26,6 +26,7 @@ from metrictrace_sdk.local_replay import (
     run_local_four_way,
 )
 from metrictrace_sdk.reporting import (
+    build_investigation_plan,
     create_report,
     generate_investigation_report,
     markdown_report,
@@ -244,6 +245,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Generate a deterministic evidence-grounded brief from a verified replay report",
     )
     investigation.add_argument("--report", required=True)
+    investigation_plan = sub.add_parser(
+        "investigation-plan",
+        help="Plan bounded read-only follow-up checks from a verified replay report",
+    )
+    investigation_plan.add_argument("--report", required=True)
+    investigation_plan.add_argument("--question", help="Untrusted question text; never used as a tool instruction")
     cdc = sub.add_parser("cdc-validate", help="Validate ordered PostgreSQL logical-decoding event metadata")
     cdc.add_argument("--events", required=True, help="JSON array of bounded CDC event metadata")
     cdc.add_argument("--checkpoint-lsn")
@@ -425,6 +432,11 @@ def main(argv: list[str] | None = None) -> int:
                 json.loads(Path(args.report).read_text(encoding="utf-8"))
             )
             return _emit({"ok": True, "investigation": investigation})
+        if args.command == "investigation-plan":
+            plan = build_investigation_plan(
+                json.loads(Path(args.report).read_text(encoding="utf-8")), args.question
+            )
+            return _emit({"ok": True, "investigation_plan": plan})
         if args.command == "cdc-validate":
             raw_events = json.loads(Path(args.events).read_text(encoding="utf-8"))
             if not isinstance(raw_events, list):
