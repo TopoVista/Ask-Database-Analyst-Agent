@@ -254,6 +254,25 @@ Validation after incident persistence:
 - A fresh SQLite Alembic upgrade completed through
   `016_add_metric_incidents`.
 
+Validation after bitemporal source-history interfaces:
+
+- The tenant-isolation source-history API, typed remote client, remote CLI,
+  and source-filtered MCP path were tested with `2 passed in 1.70s` for the
+  new API/client assertions; the MCP protocol check passed in `4.45s`.
+- Scoped Ruff over the service, API, SDK, CLI, MCP, and test modules passed.
+
+Commercial SQL Safety Auditor package update on 2026-11-29:
+
+- `release/sql-safety-auditor-0.2.0.zip` is a deterministic standalone runner
+  generated from the shared MIT-licensed SQL validation core. It accepts only
+  a query and explicit logical-table allow-list and requires no API key,
+  MetricTrace installation, network access, or credentials.
+- The package passed static archive inspection, standalone extraction checks
+  for acceptance and external-file-reader rejection (`1 passed in 1.11s`),
+  and `SKILL.md` validation. Its SHA-256 is recorded in
+  `release/SHA256SUMS-sql-safety-auditor-0.2.0.txt`.
+- The package remains unsubmitted, unpublished, and unapproved by Agensi.
+
 ## Delivery note
 
 The current branch is `codex/metrictrace-foundations`. Commit `387442d` is
