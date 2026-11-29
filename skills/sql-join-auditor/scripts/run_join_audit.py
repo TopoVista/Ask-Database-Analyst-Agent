@@ -218,10 +218,10 @@ def run_local_four_way_in_process(
     allowed_roots: tuple[str, ...] = (),
 ) -> dict:
     """Shared calculation for a clean worker subprocess; not a public in-process sandbox."""
-    a = Decimal(_execute_scalar(old_datasets, old_sql, parameters, limits, allowed_roots))
-    b = Decimal(_execute_scalar(old_datasets, new_sql, parameters, limits, allowed_roots))
-    c = Decimal(_execute_scalar(new_datasets, old_sql, parameters, limits, allowed_roots))
-    d = Decimal(_execute_scalar(new_datasets, new_sql, parameters, limits, allowed_roots))
+    a = execute_local_scalar_in_process(old_datasets, old_sql, limits, parameters, allowed_roots)
+    b = execute_local_scalar_in_process(old_datasets, new_sql, limits, parameters, allowed_roots)
+    c = execute_local_scalar_in_process(new_datasets, old_sql, limits, parameters, allowed_roots)
+    d = execute_local_scalar_in_process(new_datasets, new_sql, limits, parameters, allowed_roots)
     return {
         "cells": {
             "old_data_old_definition": str(a), "old_data_new_definition": str(b),
@@ -229,6 +229,20 @@ def run_local_four_way_in_process(
         },
         "attribution": four_way_attribution(a, b, c, d),
     }
+
+
+def execute_local_scalar_in_process(
+    datasets: str | Mapping[str, str],
+    sql: str,
+    limits: LocalReplayLimits = LocalReplayLimits(),
+    parameters: dict[str, object] | None = None,
+    allowed_roots: tuple[str, ...] = (),
+) -> Decimal:
+    """Execute one authorized scalar in a dedicated worker-owned process."""
+    try:
+        return Decimal(_execute_scalar(datasets, sql, parameters, limits, allowed_roots))
+    except InvalidOperation as exc:
+        raise LocalReplayError("Metric SQL did not return a decimal-compatible scalar.") from exc
 
 
 def inspect_datasets(

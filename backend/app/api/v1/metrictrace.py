@@ -5,14 +5,14 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 
 from app.dependencies import get_current_user, get_db
 from app.schemas.auth import AuthenticatedUser
 from app.infrastructure.capture import CaptureTable, SnapshotCaptureError
 from app.models.metrictrace import DurableJob, ReplayCell, ReplayJob
-from app.schemas.metrictrace import CdcIngestRequest, ContractCreateRequest, ContractEvaluateRequest, DatasetDiffRequest, IncidentCreateRequest, IncidentTransitionRequest, JoinAuditRequest, MetricLineageSnapshotRequest, MetricPromotionRequest, PostgresDiscoveryRequest, PostgresSourceCreate, RegressionPolicyCreateRequest, ReplayRequest, ShadowExecutionRequest, SqlRegressionRequest, StaticLineageRequest
+from app.schemas.metrictrace import CdcIngestRequest, ContractCreateRequest, ContractEvaluateRequest, DatasetDiffRequest, IncidentCreateRequest, IncidentTransitionRequest, InvestigationPlanRequest, JoinAuditRequest, MetricLineageSnapshotRequest, MetricObservationScheduleCreateRequest, MetricPromotionRequest, PostgresDiscoveryRequest, PostgresSourceCreate, RegressionPolicyCreateRequest, ReplayRequest, ShadowExecutionRequest, SqlRegressionRequest, StaticLineageRequest
 from metrictrace_sdk.lineage import LineageError
 from metrictrace_sdk.dataset_diff import DatasetDiffError
 from metrictrace_sdk.regression import RegressionError
@@ -96,6 +96,114 @@ async def list_lineage_snapshots(
     return {"snapshots": snapshots}
 
 
+@router.get("/lineage/graph")
+async def get_lineage_graph(
+    workspace_id: UUID,
+    definition_id: UUID | None = None,
+    dataset_version_id: UUID | None = None,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Traverse retained version-bound static lineage without catalog access."""
+    user = await ensure_user(db, current_user)
+    try:
+        return await MetricTraceService(db).lineage_graph_for_user(
+            user,
+            workspace_id,
+            definition_id=definition_id,
+            dataset_version_id=dataset_version_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.get("/observations")
+async def list_metric_observations(
+    workspace_id: UUID,
+    definition_id: UUID,
+    limit: int = Query(default=100, ge=1, le=500),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """List recorded executions; no synthetic metric history is generated."""
+    user = await ensure_user(db, current_user)
+    try:
+        observations = await MetricTraceService(db).observations_for_user(
+            user, workspace_id, definition_id, limit
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return {"observations": observations}
+
+
+@router.post("/observation-schedules", status_code=status.HTTP_201_CREATED)
+async def create_metric_observation_schedule(
+    request: MetricObservationScheduleCreateRequest,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Explicitly enable durable periodic evaluation for one owned source."""
+    user = await ensure_user(db, current_user)
+    try:
+        schedule = await MetricTraceService(db).create_observation_schedule(
+            user,
+            UUID(request.workspace_id),
+            UUID(request.definition_id),
+            UUID(request.source_id),
+            request.interval_seconds,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return MetricTraceService._observation_schedule_read(schedule)
+
+
+@router.get("/observation-schedules")
+async def list_metric_observation_schedules(
+    workspace_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    user = await ensure_user(db, current_user)
+    try:
+        schedules = await MetricTraceService(db).observation_schedules_for_user(user, workspace_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return {"schedules": schedules}
+
+
+@router.delete("/observation-schedules/{schedule_id}")
+async def deactivate_metric_observation_schedule(
+    schedule_id: UUID,
+    workspace_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    user = await ensure_user(db, current_user)
+    try:
+        schedule = await MetricTraceService(db).deactivate_observation_schedule(user, workspace_id, schedule_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return MetricTraceService._observation_schedule_read(schedule)
+
+
+@router.get("/system-health")
+async def get_system_health(
+    workspace_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Expose authorized queue aggregates for operational UI and SDK consumers."""
+    user = await ensure_user(db, current_user)
+    try:
+        return await MetricTraceService(db).queue_health_for_user(user, workspace_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
 @router.post("/replays/{replay_id}/decision-receipt", status_code=status.HTTP_201_CREATED)
 async def create_decision_receipt(replay_id: UUID, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
     """Create or retrieve an integrity-checkable receipt for a completed replay."""
@@ -133,6 +241,25 @@ async def get_decision_receipt_investigation(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+@router.post("/decision-receipts/{receipt_id}/investigation-plan")
+async def plan_decision_receipt_investigation(
+    receipt_id: UUID,
+    request: InvestigationPlanRequest,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Build a non-executing, evidence-bound plan for an authorized receipt."""
+    user = await ensure_user(db, current_user)
+    try:
+        return await MetricTraceService(db).decision_receipt_investigation_plan_for_user(
+            user, receipt_id, request.question
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
 @router.post("/regression-policies", status_code=status.HTTP_201_CREATED)

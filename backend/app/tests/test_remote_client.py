@@ -59,6 +59,23 @@ def test_remote_client_lists_persisted_lineage_snapshots(monkeypatch):
     }
 
 
+def test_remote_client_reads_one_persisted_lineage_graph(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = {}
+
+    def request(method, path, json=None):
+        captured.update(method=method, path=path, json=json)
+        return {"scope": "persisted_version_bound_static_lineage", "nodes": [], "edges": []}
+
+    monkeypatch.setattr(client, "_request", request)
+    assert client.get_lineage_graph("workspace with space", definition_id="definition/1")["nodes"] == []
+    assert captured == {
+        "method": "GET",
+        "path": "/api/v1/metrictrace/lineage/graph?workspace_id=workspace%20with%20space&definition_id=definition%2F1",
+        "json": None,
+    }
+
+
 def test_remote_client_lists_workspace_scoped_sources_and_versions(monkeypatch):
     client = MetricTraceClient("https://metrictrace.example", "token")
     captured = []
@@ -85,6 +102,80 @@ def test_remote_client_lists_workspace_scoped_sources_and_versions(monkeypatch):
             "json": None,
         },
     ]
+
+
+def test_remote_client_lists_bounded_metric_observations(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = {}
+
+    def request(method, path, json=None):
+        captured.update(method=method, path=path, json=json)
+        return {"observations": [{"id": "observation-1", "status": "completed"}]}
+
+    monkeypatch.setattr(client, "_request", request)
+    assert client.list_metric_observations("workspace with space", "definition/1", 2) == [
+        {"id": "observation-1", "status": "completed"}
+    ]
+    assert captured == {
+        "method": "GET",
+        "path": "/api/v1/metrictrace/observations?workspace_id=workspace%20with%20space&definition_id=definition%2F1&limit=2",
+        "json": None,
+    }
+
+
+def test_remote_client_manages_explicit_observation_schedules(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = []
+
+    def request(method, path, json=None):
+        captured.append({"method": method, "path": path, "json": json})
+        if method == "GET":
+            return {"schedules": [{"id": "schedule-1", "is_active": True}]}
+        return {"id": "schedule-1", "is_active": method == "POST"}
+
+    monkeypatch.setattr(client, "_request", request)
+    assert client.create_metric_observation_schedule("workspace 1", "definition/1", "source 1", 300)["is_active"]
+    assert client.list_metric_observation_schedules("workspace 1") == [{"id": "schedule-1", "is_active": True}]
+    assert client.deactivate_metric_observation_schedule("workspace 1", "schedule/1")["is_active"] is False
+    assert captured == [
+        {
+            "method": "POST",
+            "path": "/api/v1/metrictrace/observation-schedules",
+            "json": {
+                "workspace_id": "workspace 1",
+                "definition_id": "definition/1",
+                "source_id": "source 1",
+                "interval_seconds": 300,
+            },
+        },
+        {
+            "method": "GET",
+            "path": "/api/v1/metrictrace/observation-schedules?workspace_id=workspace%201",
+            "json": None,
+        },
+        {
+            "method": "DELETE",
+            "path": "/api/v1/metrictrace/observation-schedules/schedule%2F1?workspace_id=workspace%201",
+            "json": None,
+        },
+    ]
+
+
+def test_remote_client_reads_workspace_queue_health(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = {}
+
+    def request(method, path, json=None):
+        captured.update(method=method, path=path, json=json)
+        return {"queue": {"pending_count": 1}, "limitations": []}
+
+    monkeypatch.setattr(client, "_request", request)
+    assert client.get_queue_health("workspace with space")["queue"]["pending_count"] == 1
+    assert captured == {
+        "method": "GET",
+        "path": "/api/v1/metrictrace/system-health?workspace_id=workspace%20with%20space",
+        "json": None,
+    }
 
 
 def test_remote_client_lists_unique_metrics_from_authorized_definitions(monkeypatch):
@@ -162,6 +253,25 @@ def test_remote_client_reads_receipt_investigation(monkeypatch):
         "method": "GET",
         "path": "/api/v1/metrictrace/decision-receipts/receipt%2F1/investigation",
         "json": None,
+    }
+
+
+def test_remote_client_builds_receipt_investigation_plan(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = {}
+
+    def request(method, path, json=None):
+        captured.update(method=method, path=path, json=json)
+        return {"receipt_id": "receipt-1", "plan": {"status": "VERIFIED"}}
+
+    monkeypatch.setattr(client, "_request", request)
+    assert client.plan_decision_receipt_investigation("receipt/1", "What changed?") == {
+        "receipt_id": "receipt-1", "plan": {"status": "VERIFIED"}
+    }
+    assert captured == {
+        "method": "POST",
+        "path": "/api/v1/metrictrace/decision-receipts/receipt%2F1/investigation-plan",
+        "json": {"question": "What changed?"},
     }
 
 

@@ -44,6 +44,16 @@ class MetricTraceWorker(Worker):
             try:
                 if job_type == "REPLAY_CELL_EXECUTION":
                     result = await MetricTraceService(db).execute_queued_cell(UUID(payload["cell_id"]), queue, self.worker_id, fencing_token)
+                elif job_type == "METRIC_OBSERVATION_EXECUTION":
+                    result = await MetricTraceService(db).execute_scheduled_observation(
+                        job_id,
+                        UUID(payload["schedule_id"]),
+                        UUID(payload["definition_id"]),
+                        UUID(payload["dataset_version_id"]),
+                        queue,
+                        self.worker_id,
+                        fencing_token,
+                    )
                 elif job_type == "SNAPSHOT_CAPTURE":
                     version = await MetricTraceService(db).execute_postgres_capture(workspace_id, UUID(payload["source_id"]))
                     result = {"dataset_version_id": str(version.id), "manifest_uri": version.manifest_uri, "row_count": version.row_count}

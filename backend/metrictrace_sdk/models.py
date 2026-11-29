@@ -62,11 +62,56 @@ class LineageSnapshotSummary(TypedDict):
     lineage: dict[str, Any]
 
 
+class LineageGraphResponse(TypedDict):
+    scope: str
+    status: str
+    nodes: list[dict[str, Any]]
+    edges: list[dict[str, str]]
+    cycles: list[list[str]]
+    snapshot_count: int
+    limitations: list[str]
+
+
+class MetricObservationSummary(TypedDict):
+    id: str
+    definition_id: str
+    dataset_version_id: str
+    schedule_id: str | None
+    result: str | None
+    status: str
+    warnings: list[Any]
+    duration_ms: int
+    created_at: str
+
+
+class MetricObservationScheduleSummary(TypedDict):
+    id: str
+    workspace_id: str
+    definition_id: str
+    source_id: str
+    interval_seconds: int
+    is_active: bool
+    last_enqueued_at: str | None
+    created_at: str
+    updated_at: str
+
+
+class QueueHealthResponse(TypedDict):
+    queue: dict[str, Any]
+    limitations: list[str]
+
+
 class ReceiptInvestigationResponse(TypedDict):
     receipt_id: str
     evidence_availability: dict[str, Any]
     investigation: dict[str, Any]
     warning: NotRequired[str]
+
+
+class ReceiptInvestigationPlanResponse(TypedDict):
+    receipt_id: str
+    evidence_availability: dict[str, Any]
+    plan: dict[str, Any]
 
 
 class IncidentSummary(TypedDict):

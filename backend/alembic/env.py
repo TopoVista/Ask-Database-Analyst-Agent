@@ -20,6 +20,13 @@ from app.config import get_settings
 from app.models.database import Base
 from app.models.connection import DBConnection
 from app.models.dataset import Dataset
+from app.models.investigation import (
+    Document,
+    DocumentEvidence,
+    DocumentPage,
+    Investigation,
+    InvestigationTask,
+)
 from app.models.query_embedding import QueryEmbedding
 from app.models.query_history import QueryHistory
 from app.models.schema_cache import SchemaCache

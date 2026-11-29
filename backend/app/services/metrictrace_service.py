@@ -36,6 +36,7 @@ from app.models.metrictrace import (
     MetricContract,
     MetricDefinition,
     MetricObservation,
+    MetricObservationSchedule,
     MetricLineageSnapshot,
     MetricIncident,
     MetricPromotion,
@@ -50,7 +51,6 @@ from app.models.metrictrace import (
 from app.models.connection import DBConnection
 from app.services.job_queue import DurableJobQueue
 from app.models.user import User
-from app.tools.sql_validator import validate_sql
 from metrictrace_sdk.lineage import inspect_sql_lineage
 from metrictrace_sdk.dataset_diff import DatasetDiffError, compare_datasets
 from metrictrace_sdk.regression import check_sql_regression, validate_regression_thresholds
@@ -58,10 +58,12 @@ from metrictrace_sdk.join_audit import JoinAuditError, audit_sql_joins
 from metrictrace_sdk.contracts import ContractError, ERROR, PASS, evaluate_contracts
 from metrictrace_sdk.reporting import (
     create_platform_decision_receipt,
+    build_platform_investigation_plan,
     generate_platform_investigation_report,
     verify_platform_decision_receipt,
 )
 from metrictrace_sdk.cdc import validate_cdc_batch
+from metrictrace_sdk.local_replay import LocalReplayLimits, execute_local_scalar_in_process
 
 
 class MetricTraceService:
@@ -280,6 +282,154 @@ class MetricTraceService:
             ).scalars()
         )
         return [self._lineage_snapshot_read(snapshot) for snapshot in snapshots]
+
+    async def lineage_graph_for_user(
+        self,
+        user: User,
+        workspace_id: UUID,
+        *,
+        definition_id: UUID | None = None,
+        dataset_version_id: UUID | None = None,
+    ) -> dict[str, Any]:
+        """Traverse persisted, version-bound static lineage for one tenant.
+
+        This intentionally derives only relationships backed by retained
+        snapshots and manifests. It does not imply runtime-plan, catalog, or
+        row-level lineage when such evidence has not been recorded.
+        """
+        workspace = await self._owned_workspace(user, workspace_id)
+        if (definition_id is None) == (dataset_version_id is None):
+            raise ValueError("Provide exactly one of definition_id or dataset_version_id.")
+        if definition_id is not None:
+            definition = (
+                await self.db.execute(
+                    select(MetricDefinition)
+                    .join(Metric)
+                    .where(MetricDefinition.id == definition_id, Metric.workspace_id == workspace.id)
+                )
+            ).scalars().first()
+            if definition is None:
+                raise LookupError("Metric definition is unavailable in this workspace")
+        if dataset_version_id is not None:
+            dataset = (
+                await self.db.execute(
+                    select(DatasetVersion)
+                    .join(MetricSource)
+                    .where(DatasetVersion.id == dataset_version_id, MetricSource.workspace_id == workspace.id)
+                )
+            ).scalars().first()
+            if dataset is None:
+                raise LookupError("Dataset version is unavailable in this workspace")
+
+        query = select(MetricLineageSnapshot).where(MetricLineageSnapshot.workspace_id == workspace.id)
+        if definition_id is not None:
+            query = query.where(MetricLineageSnapshot.definition_id == definition_id)
+        if dataset_version_id is not None:
+            query = query.where(MetricLineageSnapshot.dataset_version_id == dataset_version_id)
+        snapshots = list((await self.db.execute(query.order_by(MetricLineageSnapshot.created_at.desc()).limit(200))).scalars())
+        definition_ids = {snapshot.definition_id for snapshot in snapshots}
+        dataset_ids = {snapshot.dataset_version_id for snapshot in snapshots}
+        if definition_id is not None:
+            definition_ids.add(definition_id)
+        if dataset_version_id is not None:
+            dataset_ids.add(dataset_version_id)
+        definitions = {
+            item.id: item
+            for item in (
+                await self.db.execute(
+                    select(MetricDefinition)
+                    .join(Metric)
+                    .where(MetricDefinition.id.in_(definition_ids), Metric.workspace_id == workspace.id)
+                )
+            ).scalars()
+        } if definition_ids else {}
+        dataset_rows = list(
+            (
+                await self.db.execute(
+                    select(DatasetVersion, MetricSource)
+                    .join(MetricSource, DatasetVersion.source_id == MetricSource.id)
+                    .where(DatasetVersion.id.in_(dataset_ids), MetricSource.workspace_id == workspace.id)
+                )
+            ).all()
+        ) if dataset_ids else []
+        datasets = {version.id: (version, source) for version, source in dataset_rows}
+        nodes: dict[str, dict[str, Any]] = {}
+        edge_index: dict[tuple[str, str, str], dict[str, str]] = {}
+
+        def add_node(node_id: str, kind: str, **details: Any) -> None:
+            nodes.setdefault(node_id, {"id": node_id, "kind": kind, **details})
+
+        def add_edge(source: str, target: str, kind: str, state: str) -> None:
+            edge_index.setdefault(
+                (source, target, kind),
+                {"source": source, "target": target, "kind": kind, "state": state},
+            )
+
+        for item in definitions.values():
+            add_node(
+                f"definition:{item.id}", "metric_definition", version=item.version,
+                sql_hash=item.normalized_sql_hash,
+            )
+        for version, source in datasets.values():
+            source_node = f"source:{source.id}"
+            dataset_node = f"dataset_version:{version.id}"
+            add_node(source_node, "data_source", name=source.name, source_type=source.source_type)
+            add_node(
+                dataset_node, "dataset_version", content_hash=version.content_hash,
+                captured_at=version.captured_at.isoformat(),
+            )
+            add_edge(source_node, dataset_node, "captured_version", "VERIFIED")
+        for snapshot in snapshots:
+            dataset_node = f"dataset_version:{snapshot.dataset_version_id}"
+            definition_node = f"definition:{snapshot.definition_id}"
+            report = snapshot.report if isinstance(snapshot.report, dict) else {}
+            binding = report.get("binding") if isinstance(report.get("binding"), dict) else {}
+            authorized_tables = binding.get("authorized_tables") if isinstance(binding.get("authorized_tables"), list) else []
+            used_tables = report.get("source_tables") if isinstance(report.get("source_tables"), list) else []
+            for table in sorted({str(table) for table in authorized_tables if isinstance(table, str)}):
+                table_node = f"table:{snapshot.dataset_version_id}:{table.lower()}"
+                add_node(table_node, "snapshot_table", table=table.lower())
+                add_edge(dataset_node, table_node, "manifest_table", "VERIFIED")
+                if table.lower() in {str(item).lower() for item in used_tables}:
+                    add_edge(table_node, definition_node, "static_sql_dependency", "PARTIAL")
+            if not used_tables:
+                add_edge(dataset_node, definition_node, "snapshot_binding", "PARTIAL")
+
+        edges = sorted(edge_index.values(), key=lambda item: (item["source"], item["target"], item["kind"]))
+        adjacency: dict[str, list[str]] = {}
+        for edge in edges:
+            adjacency.setdefault(edge["source"], []).append(edge["target"])
+        cycles: list[list[str]] = []
+        visited: set[str] = set()
+        active: list[str] = []
+
+        def visit(node: str) -> None:
+            if node in active:
+                cycles.append(active[active.index(node):] + [node])
+                return
+            if node in visited:
+                return
+            visited.add(node)
+            active.append(node)
+            for target in adjacency.get(node, []):
+                visit(target)
+            active.pop()
+
+        for node_id in sorted(nodes):
+            visit(node_id)
+        return {
+            "scope": "persisted_version_bound_static_lineage",
+            "status": "PARTIAL" if not snapshots else "VERIFIED_STATIC",
+            "nodes": [nodes[node_id] for node_id in sorted(nodes)],
+            "edges": edges,
+            "cycles": cycles,
+            "snapshot_count": len(snapshots),
+            "limitations": [
+                "Static lineage is version-bound but is not runtime-plan, catalog, or row-level lineage.",
+                "A missing persisted snapshot is unknown evidence, not proof of no dependency.",
+                "Graph traversal is bounded to 200 retained snapshots per request.",
+            ],
+        }
 
     async def cleanup_stale_snapshot_attempts(
         self, workspace_id: UUID, retention_seconds: int
@@ -1052,6 +1202,18 @@ class MetricTraceService:
             "investigation": investigation,
         }
 
+    async def decision_receipt_investigation_plan_for_user(
+        self, user: User, receipt_id: UUID, question: str | None = None
+    ) -> dict[str, Any]:
+        """Plan read-only evidence checks without executing them or calling an AI service."""
+        receipt = await self.decision_receipt_for_user(user, receipt_id)
+        plan = build_platform_investigation_plan(receipt["receipt"], question)
+        return {
+            "receipt_id": receipt["id"],
+            "evidence_availability": receipt["evidence_availability"],
+            "plan": plan,
+        }
+
     async def _receipt_read(self, receipt: DecisionReceipt) -> dict[str, Any]:
         cells = receipt.payload.get("cells", {})
         if not isinstance(cells, dict):
@@ -1115,6 +1277,42 @@ class MetricTraceService:
         }
 
     @staticmethod
+    def _read_verified_snapshot_manifest(
+        store: Any, workspace_id: UUID, version: DatasetVersion, error_type: type[Exception]
+    ) -> dict[str, Any]:
+        """Read a manifest only when it still matches the retained version hash."""
+        try:
+            raw_manifest = store.read(workspace_id, version.manifest_uri)
+            if hashlib.sha256(raw_manifest).hexdigest() != version.content_hash:
+                raise ValueError("Dataset version manifest hash does not match retained metadata.")
+            manifest = json.loads(raw_manifest)
+            if not isinstance(manifest, dict):
+                raise ValueError("Dataset version manifest must be an object.")
+            return manifest
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            raise error_type("Dataset version manifest is unavailable or invalid.") from exc
+
+    @staticmethod
+    def _materialize_verified_snapshot_object(
+        store: Any,
+        workspace_id: UUID,
+        object_key: str,
+        expected_sha256: object,
+        destination: Path,
+        error_type: type[Exception],
+        unavailable_message: str,
+    ) -> None:
+        if not isinstance(expected_sha256, str) or len(expected_sha256) != 64:
+            raise error_type(unavailable_message)
+        try:
+            body = store.read(workspace_id, object_key)
+            if hashlib.sha256(body).hexdigest() != expected_sha256:
+                raise ValueError("Snapshot object hash does not match its manifest.")
+            destination.write_bytes(body)
+        except (OSError, ValueError) as exc:
+            raise error_type(unavailable_message) from exc
+
+    @staticmethod
     def _materialize_diff_object(
         store: Any,
         workspace_id: UUID,
@@ -1124,12 +1322,12 @@ class MetricTraceService:
         label: str,
     ) -> tuple[Path, dict[str, str] | None]:
         """Resolve exactly one manifest object into a private bounded temp file."""
-        try:
-            manifest = json.loads(store.read(workspace_id, version.manifest_uri))
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            raise DatasetDiffError("Dataset version manifest is unavailable or invalid.") from exc
+        manifest = MetricTraceService._read_verified_snapshot_manifest(
+            store, workspace_id, version, DatasetDiffError
+        )
 
         object_key: str
+        object_sha256: object
         identity: dict[str, str] | None = None
         tables = manifest.get("tables")
         if isinstance(tables, list):
@@ -1149,6 +1347,7 @@ class MetricTraceService:
                 if entry is None:
                     raise DatasetDiffError(f"Selected table {selected_table.identity} is unavailable in this dataset version.")
             object_key = str(entry.get("object", {}).get("key", ""))
+            object_sha256 = entry.get("object", {}).get("sha256")
             identity = {"schema": str(entry["schema"]), "table": str(entry["table"])}
         else:
             if selected_table is not None:
@@ -1160,14 +1359,15 @@ class MetricTraceService:
             if not isinstance(relative_key, str) or not relative_key.endswith(".parquet"):
                 raise DatasetDiffError("Dataset version does not contain a Parquet object.")
             object_key = f"{version.manifest_uri.rsplit('/', 1)[0]}/{relative_key}"
+            object_sha256 = objects[0].get("sha256")
 
         if not object_key.endswith(".parquet"):
             raise DatasetDiffError("Dataset version does not contain a Parquet object.")
         destination = temp_dir / f"{label}.parquet"
-        try:
-            destination.write_bytes(store.read(workspace_id, object_key))
-        except (OSError, ValueError) as exc:
-            raise DatasetDiffError("Dataset version object is unavailable.") from exc
+        MetricTraceService._materialize_verified_snapshot_object(
+            store, workspace_id, object_key, object_sha256, destination,
+            DatasetDiffError, "Dataset version object is unavailable."
+        )
         return destination, identity
 
     @staticmethod
@@ -1175,10 +1375,9 @@ class MetricTraceService:
         store: Any, workspace_id: UUID, version: DatasetVersion, temp_dir: Path
     ) -> tuple[dict[str, str], list[dict[str, str]]]:
         """Materialize approved manifest tables with deterministic SQL names."""
-        try:
-            manifest = json.loads(store.read(workspace_id, version.manifest_uri))
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            raise JoinAuditError("Dataset version manifest is unavailable or invalid.") from exc
+        manifest = MetricTraceService._read_verified_snapshot_manifest(
+            store, workspace_id, version, JoinAuditError
+        )
         datasets: dict[str, str] = {}
         identities: list[dict[str, str]] = []
         entries = manifest.get("tables")
@@ -1186,16 +1385,17 @@ class MetricTraceService:
             for entry in entries:
                 schema, table = entry.get("schema"), entry.get("table")
                 object_key = entry.get("object", {}).get("key")
+                object_sha256 = entry.get("object", {}).get("sha256")
                 name = str(table).lower() if isinstance(table, str) else ""
                 if not schema or not name or not isinstance(object_key, str) or not object_key.endswith(".parquet"):
                     raise JoinAuditError("Dataset version has an invalid captured-table manifest.")
                 if name in datasets:
                     raise JoinAuditError("Captured table names must be unique across schemas for join auditing.")
                 destination = temp_dir / f"{name}.parquet"
-                try:
-                    destination.write_bytes(store.read(workspace_id, object_key))
-                except (OSError, ValueError) as exc:
-                    raise JoinAuditError(f"Captured table {schema}.{table} is unavailable.") from exc
+                MetricTraceService._materialize_verified_snapshot_object(
+                    store, workspace_id, object_key, object_sha256, destination,
+                    JoinAuditError, f"Captured table {schema}.{table} is unavailable."
+                )
                 datasets[name] = str(destination)
                 identities.append({"schema": str(schema), "table": str(table), "sql_name": name})
         else:
@@ -1238,6 +1438,145 @@ class MetricTraceService:
             if job.status == "QUEUED":
                 source.capture_status = "queued"
                 enqueued += 1
+        await self.db.flush()
+        return enqueued
+
+    @staticmethod
+    def _observation_schedule_read(schedule: MetricObservationSchedule) -> dict[str, Any]:
+        return {
+            "id": str(schedule.id),
+            "workspace_id": str(schedule.workspace_id),
+            "definition_id": str(schedule.definition_id),
+            "source_id": str(schedule.source_id),
+            "interval_seconds": schedule.interval_seconds,
+            "is_active": schedule.is_active,
+            "last_enqueued_at": schedule.last_enqueued_at.isoformat() if schedule.last_enqueued_at else None,
+            "created_at": schedule.created_at.isoformat(),
+            "updated_at": schedule.updated_at.isoformat(),
+        }
+
+    async def create_observation_schedule(
+        self, user: User, workspace_id: UUID, definition_id: UUID, source_id: UUID, interval_seconds: int
+    ) -> MetricObservationSchedule:
+        """Enable one bounded cadence for a definition against one owned source."""
+        if interval_seconds < 300 or interval_seconds > 2_592_000:
+            raise ValueError("Observation interval must be between 300 seconds and 30 days.")
+        workspace = await self._owned_workspace(user, workspace_id)
+        definition = (
+            await self.db.execute(
+                select(MetricDefinition)
+                .join(Metric)
+                .where(MetricDefinition.id == definition_id, Metric.workspace_id == workspace.id)
+            )
+        ).scalars().first()
+        source = await self.db.get(MetricSource, source_id)
+        if definition is None or source is None or source.workspace_id != workspace.id:
+            raise LookupError("Metric definition or data source is unavailable in this workspace")
+        schedule = (
+            await self.db.execute(
+                select(MetricObservationSchedule).where(
+                    MetricObservationSchedule.workspace_id == workspace.id,
+                    MetricObservationSchedule.definition_id == definition.id,
+                    MetricObservationSchedule.source_id == source.id,
+                )
+            )
+        ).scalars().first()
+        if schedule is None:
+            schedule = MetricObservationSchedule(
+                workspace_id=workspace.id,
+                definition_id=definition.id,
+                source_id=source.id,
+                interval_seconds=interval_seconds,
+            )
+            self.db.add(schedule)
+        else:
+            schedule.interval_seconds, schedule.is_active = interval_seconds, True
+        await self.db.flush()
+        return schedule
+
+    async def observation_schedules_for_user(self, user: User, workspace_id: UUID) -> list[dict[str, Any]]:
+        workspace = await self._owned_workspace(user, workspace_id)
+        schedules = list(
+            (
+                await self.db.execute(
+                    select(MetricObservationSchedule)
+                    .where(MetricObservationSchedule.workspace_id == workspace.id)
+                    .order_by(MetricObservationSchedule.created_at.desc())
+                    .limit(500)
+                )
+            ).scalars()
+        )
+        return [self._observation_schedule_read(schedule) for schedule in schedules]
+
+    async def deactivate_observation_schedule(
+        self, user: User, workspace_id: UUID, schedule_id: UUID
+    ) -> MetricObservationSchedule:
+        await self._owned_workspace(user, workspace_id)
+        schedule = await self.db.get(MetricObservationSchedule, schedule_id, with_for_update=True)
+        if schedule is None or schedule.workspace_id != workspace_id:
+            raise LookupError("Metric observation schedule is unavailable in this workspace")
+        schedule.is_active = False
+        await self.db.flush()
+        return schedule
+
+    async def enqueue_scheduled_metric_observations(self, now: datetime | None = None) -> int:
+        """Queue due observations against the latest ready immutable version.
+
+        Jobs bind a schedule window and exact dataset version.  Scheduler races
+        therefore cannot execute a later snapshot under an earlier window.
+        """
+        now = now or datetime.now(timezone.utc)
+        schedules = list(
+            (
+                await self.db.execute(
+                    select(MetricObservationSchedule).where(MetricObservationSchedule.is_active.is_(True))
+                )
+            ).scalars()
+        )
+        queue = DurableJobQueue(self.db, get_settings().metrictrace_job_lease_seconds)
+        enqueued = 0
+        for schedule in schedules:
+            last_enqueued = schedule.last_enqueued_at
+            if last_enqueued is not None:
+                if last_enqueued.tzinfo is None:
+                    last_enqueued = last_enqueued.replace(tzinfo=timezone.utc)
+                if now - last_enqueued < timedelta(seconds=schedule.interval_seconds):
+                    continue
+            version = (
+                await self.db.execute(
+                    select(DatasetVersion)
+                    .where(DatasetVersion.source_id == schedule.source_id, DatasetVersion.status == "ready")
+                    .order_by(DatasetVersion.captured_at.desc())
+                    .limit(1)
+                )
+            ).scalars().first()
+            if version is None:
+                continue
+            window = int(now.timestamp()) // schedule.interval_seconds
+            idempotency_key = f"scheduled-metric-observation:{schedule.id}:{window}"
+            existing = (
+                await self.db.execute(
+                    select(DurableJob.id).where(
+                        DurableJob.workspace_id == schedule.workspace_id,
+                        DurableJob.idempotency_key == idempotency_key,
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing is not None:
+                continue
+            await queue.enqueue(
+                schedule.workspace_id,
+                "METRIC_OBSERVATION_EXECUTION",
+                {
+                    "schedule_id": str(schedule.id),
+                    "definition_id": str(schedule.definition_id),
+                    "dataset_version_id": str(version.id),
+                },
+                idempotency_key,
+                max_attempts=3,
+            )
+            schedule.last_enqueued_at = now
+            enqueued += 1
         await self.db.flush()
         return enqueued
 
@@ -1395,33 +1734,210 @@ class MetricTraceService:
             "options": await self.replay_options_for_user(user, workspace.id),
         }
 
+    async def observations_for_user(
+        self, user: User, workspace_id: UUID, definition_id: UUID, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        """Read bounded actual execution observations for one owned definition."""
+        workspace = await self._owned_workspace(user, workspace_id)
+        definition = (
+            await self.db.execute(
+                select(MetricDefinition)
+                .join(Metric)
+                .where(MetricDefinition.id == definition_id, Metric.workspace_id == workspace.id)
+            )
+        ).scalars().first()
+        if definition is None:
+            raise LookupError("Metric definition is unavailable in this workspace")
+        observations = list(
+            (
+                await self.db.execute(
+                    select(MetricObservation)
+                    .where(MetricObservation.definition_id == definition.id)
+                    .order_by(MetricObservation.created_at.desc())
+                    .limit(limit)
+                )
+            ).scalars()
+        )
+        return [
+            {
+                "id": str(item.id),
+                "definition_id": str(item.definition_id),
+                "dataset_version_id": str(item.dataset_version_id),
+                "schedule_id": str(item.schedule_id) if item.schedule_id else None,
+                "result": item.result_text,
+                "status": item.status,
+                "warnings": item.warnings,
+                "duration_ms": item.duration_ms,
+                "created_at": item.created_at.isoformat(),
+            }
+            for item in observations
+        ]
+
+    async def queue_health_for_user(self, user: User, workspace_id: UUID) -> dict[str, Any]:
+        """Return bounded aggregate queue health without worker or payload disclosure."""
+        await self._owned_workspace(user, workspace_id)
+        rows = list(
+            (
+                await self.db.execute(
+                    select(DurableJob.status, func.count(DurableJob.id))
+                    .where(DurableJob.workspace_id == workspace_id)
+                    .group_by(DurableJob.status)
+                )
+            ).all()
+        )
+        counts = {str(status): int(count) for status, count in rows}
+        oldest_queued = (
+            await self.db.execute(
+                select(func.min(DurableJob.created_at)).where(
+                    DurableJob.workspace_id == workspace_id,
+                    DurableJob.status.in_(("QUEUED", "RETRY_WAIT")),
+                )
+            )
+        ).scalar_one_or_none()
+        return {
+            "queue": {
+                "status_counts": dict(sorted(counts.items())),
+                "pending_count": counts.get("QUEUED", 0) + counts.get("RETRY_WAIT", 0),
+                "running_count": counts.get("RUNNING", 0),
+                "failed_count": counts.get("FAILED", 0),
+                "oldest_pending_at": oldest_queued.isoformat() if oldest_queued else None,
+            },
+            "limitations": [
+                "Queue health is workspace-scoped aggregate metadata, not a worker liveness guarantee.",
+                "Job payloads, worker identities, credentials, and error details are intentionally excluded.",
+            ],
+        }
+
     @staticmethod
     def _sql_hash(sql: str) -> str:
         return hashlib.sha256(" ".join(sql.split()).encode("utf-8")).hexdigest()
 
-    async def _execute_cell(self, definition: MetricDefinition, version: DatasetVersion) -> tuple[str, int]:
-        validation = validate_sql(definition.sql)
-        if not validation.is_valid:
-            raise ValueError(validation.reason)
-        started = time.perf_counter()
-        try:
-            import duckdb
-        except ImportError as exc:  # pragma: no cover - surfaced in configuration tests
-            raise RuntimeError("Historical execution requires duckdb. Install backend requirements.") from exc
+    async def _execute_cell(
+        self,
+        definition: MetricDefinition,
+        version: DatasetVersion,
+        workspace_id: UUID,
+        source_type: str,
+    ) -> tuple[str, int]:
+        """Execute one replay cell only against its immutable captured inputs.
 
-        parquet_path = self.storage.parquet_path(version.manifest_uri).as_posix().replace("'", "''")
-        connection = duckdb.connect(":memory:")
+        PostgreSQL captures live in the tenant-scoped snapshot store (including
+        S3/MinIO); imported fixtures retain their pre-existing local-Parquet
+        compatibility path.  Keeping the distinction explicit prevents a
+        missing remote snapshot from silently reading an unrelated local file.
+        """
+        started = time.perf_counter()
+        if source_type == "postgresql":
+            store = snapshot_store_from_settings(get_settings())
+            with tempfile.TemporaryDirectory(prefix="metrictrace-replay-") as raw_temp:
+                temp_dir = Path(raw_temp)
+                try:
+                    datasets, _ = self._materialize_join_objects(store, workspace_id, version, temp_dir)
+                except JoinAuditError as exc:
+                    raise ValueError("Replay snapshot is unavailable or invalid.") from exc
+                result = execute_local_scalar_in_process(
+                    datasets,
+                    definition.sql,
+                    LocalReplayLimits(),
+                    allowed_roots=(str(temp_dir),),
+                )
+        else:
+            # Legacy imports and the demo fixture predate SnapshotStore.  They
+            # remain single-table `source_data` inputs until migrated.
+            parquet_path = self.storage.parquet_path(version.manifest_uri)
+            result = execute_local_scalar_in_process(
+                str(parquet_path),
+                definition.sql,
+                LocalReplayLimits(),
+                allowed_roots=(str(self.storage.root),),
+            )
+        return str(result), round((time.perf_counter() - started) * 1000)
+
+    async def execute_scheduled_observation(
+        self,
+        durable_job_id: UUID,
+        schedule_id: UUID,
+        definition_id: UUID,
+        dataset_version_id: UUID,
+        queue: DurableJobQueue,
+        worker_id: str,
+        fencing_token: int,
+    ) -> dict[str, Any]:
+        """Execute one schedule job with the same fencing as replay cells."""
+        schedule = await self.db.get(MetricObservationSchedule, schedule_id)
+        definition = await self.db.get(MetricDefinition, definition_id)
+        version = await self.db.get(DatasetVersion, dataset_version_id)
+        source = await self.db.get(MetricSource, version.source_id) if version else None
+        if (
+            schedule is None
+            or definition is None
+            or version is None
+            or source is None
+            or not schedule.is_active
+            or schedule.definition_id != definition.id
+            or schedule.source_id != source.id
+            or schedule.workspace_id != source.workspace_id
+        ):
+            # Deactivation intentionally completes an already-claimed job
+            # without producing an observation or retrying it.
+            if schedule is not None and not schedule.is_active:
+                return {"schedule_id": str(schedule.id), "status": "deactivated"}
+            raise LookupError("Scheduled observation inputs are unavailable")
+        await self.db.commit()
         try:
-            connection.execute(f"CREATE VIEW source_data AS SELECT * FROM read_parquet('{parquet_path}')")
-            row = connection.execute(validation.normalized_sql).fetchone()
-            if row is None or len(row) != 1 or row[0] is None:
-                raise ValueError("Metric SQL must return exactly one non-null scalar value.")
-            value = row[0]
-            # str preserves Decimal-scale values and keeps API values JSON safe.
-            result = str(value)
-        finally:
-            connection.close()
-        return result, round((time.perf_counter() - started) * 1000)
+            result, duration = await self._execute_cell(
+                definition, version, schedule.workspace_id, source.source_type
+            )
+            await queue._owned(durable_job_id, worker_id, fencing_token)
+            observation = (
+                await self.db.execute(
+                    select(MetricObservation)
+                    .where(MetricObservation.durable_job_id == durable_job_id)
+                    .with_for_update()
+                )
+            ).scalars().first()
+            if observation is None:
+                observation = MetricObservation(
+                    definition_id=definition.id,
+                    dataset_version_id=version.id,
+                    schedule_id=schedule.id,
+                    durable_job_id=durable_job_id,
+                    result_text=result,
+                    status="completed",
+                    duration_ms=duration,
+                )
+                self.db.add(observation)
+            else:
+                observation.result_text = result
+                observation.status = "completed"
+                observation.warnings = []
+                observation.duration_ms = duration
+            await self.db.flush()
+            return {"observation_id": str(observation.id), "status": observation.status, "duration_ms": duration}
+        except Exception as exc:
+            await queue._owned(durable_job_id, worker_id, fencing_token)
+            observation = (
+                await self.db.execute(
+                    select(MetricObservation)
+                    .where(MetricObservation.durable_job_id == durable_job_id)
+                    .with_for_update()
+                )
+            ).scalars().first()
+            if observation is None:
+                observation = MetricObservation(
+                    definition_id=definition_id,
+                    dataset_version_id=dataset_version_id,
+                    schedule_id=schedule_id,
+                    durable_job_id=durable_job_id,
+                    status="failed",
+                    warnings=[{"code": "execution_failed", "message": str(exc)[:512]}],
+                )
+                self.db.add(observation)
+            else:
+                observation.status = "failed"
+                observation.warnings = [{"code": "execution_failed", "message": str(exc)[:512]}]
+            await self.db.flush()
+            raise
 
     async def replay(
         self,
@@ -1438,7 +1954,7 @@ class MetricTraceService:
             .join(MetricSource, DatasetVersion.source_id == MetricSource.id)
             .where(DatasetVersion.id.in_([old_version_id, new_version_id]), MetricSource.workspace_id == workspace.id)
         )
-        owned_versions = {version.id: version for version, _ in versions.all()}
+        owned_versions = {version.id: (version, source) for version, source in versions.all()}
         if set(owned_versions) != {old_version_id, new_version_id}:
             raise LookupError("One or more dataset versions are unavailable in this workspace")
         definitions = await self.db.execute(
@@ -1461,7 +1977,8 @@ class MetricTraceService:
         )
         results: dict[str, Decimal] = {}
         for label, definition_id, version_id in inputs:
-            definition, version = owned_definitions[definition_id], owned_versions[version_id]
+            definition = owned_definitions[definition_id]
+            version, source = owned_versions[version_id]
             cell = ReplayCell(
                 replay_job_id=job.id,
                 label=label,
@@ -1472,7 +1989,7 @@ class MetricTraceService:
             self.db.add(cell)
             await self.db.flush()
             try:
-                result, duration = await self._execute_cell(definition, version)
+                result, duration = await self._execute_cell(definition, version, workspace.id, source.source_type)
                 cell.result_text, cell.duration_ms, cell.status = result, duration, "completed"
                 results[label] = Decimal(result)
                 self.db.add(
@@ -1566,9 +2083,13 @@ class MetricTraceService:
         cell.status = "running"
         definition = await self.db.get(MetricDefinition, cell.definition_id)
         version = await self.db.get(DatasetVersion, cell.dataset_version_id)
+        replay = await self.db.get(ReplayJob, cell.replay_job_id)
+        source = await self.db.get(MetricSource, version.source_id) if version else None
+        if definition is None or version is None or replay is None or source is None or source.workspace_id != replay.workspace_id:
+            raise LookupError("Replay cell inputs are unavailable")
         await self.db.commit()
         try:
-            result, duration = await self._execute_cell(definition, version)
+            result, duration = await self._execute_cell(definition, version, replay.workspace_id, source.source_type)
             await queue._owned(cell.durable_job_id, worker_id, fencing_token)
             cell = await self.db.get(ReplayCell, cell_id, with_for_update=True)
             if cell is None or cell.status == "completed":

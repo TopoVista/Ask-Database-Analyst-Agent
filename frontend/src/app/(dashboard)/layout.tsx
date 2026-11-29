@@ -29,11 +29,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
   }
 
   return (
-    <div className="flex min-h-screen bg-bg text-fg">
+    <div className="flex h-dvh min-h-0 overflow-hidden bg-bg text-fg print:h-auto print:overflow-visible print:bg-white print:text-slate-900">
       <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <Header />
-        <main className="min-w-0 flex-1">{children}</main>
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto print:overflow-visible">{children}</main>
       </div>
     </div>
   );

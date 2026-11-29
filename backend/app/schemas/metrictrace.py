@@ -51,6 +51,17 @@ class IncidentTransitionRequest(BaseModel):
     status: str = Field(pattern="^(ACKNOWLEDGED|INVESTIGATING|RESOLVED|REOPENED)$")
 
 
+class MetricObservationScheduleCreateRequest(BaseModel):
+    workspace_id: str
+    definition_id: str
+    source_id: str
+    interval_seconds: int = Field(ge=300, le=2_592_000)
+
+
+class InvestigationPlanRequest(BaseModel):
+    question: str | None = Field(default=None, max_length=2_000)
+
+
 class PostgresDiscoveryRequest(BaseModel):
     workspace_id: str
     connection_id: str

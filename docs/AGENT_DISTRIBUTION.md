@@ -24,11 +24,12 @@ and token. No placeholder MCP tools are shipped.
 
 The `skills/` tree is a local, portable skill source tree. It is not evidence
 of Agensi compatibility or approval. Agensi requirements were rechecked on
-2026-11-28 and are recorded in
-`release/agensi/MARKETPLACE_RECHECK_2026-11-28.md`; its current seller flow
-uses creator-submitted ZIPs, security scanning and manual review. The frozen
-Historical Metric Debugger 0.1.0 archive has a documented release gate and
-must not be submitted unchanged. No submission is performed by this
+2026-11-29 and are recorded in
+`release/agensi/MARKETPLACE_RECHECK_2026-11-29.md`; its current public Terms
+describe delivery through a connected signed-in agent, while its public
+creator examples do not prove local-script compatibility for every host. The
+frozen Historical Metric Debugger 0.1.0 archive has a documented release gate
+and must not be submitted unchanged. No submission is performed by this
 repository.
 
 ## Local historical debugger

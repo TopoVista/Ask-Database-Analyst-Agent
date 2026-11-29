@@ -1,4 +1,4 @@
-"""Persistent, bounded scheduler for due MetricTrace capture jobs."""
+"""Persistent, bounded scheduler for due capture and observation jobs."""
 from __future__ import annotations
 
 import asyncio
@@ -11,7 +11,9 @@ from app.services.metrictrace_service import MetricTraceService
 class MetricTraceScheduler:
     async def run_once(self) -> int:
         async with get_sessionmaker()() as db:
-            count = await MetricTraceService(db).enqueue_scheduled_postgres_captures()
+            service = MetricTraceService(db)
+            count = await service.enqueue_scheduled_postgres_captures()
+            count += await service.enqueue_scheduled_metric_observations()
             await db.commit()
             return count
 

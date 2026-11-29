@@ -282,6 +282,13 @@ def build_parser() -> argparse.ArgumentParser:
     receipt_investigation.add_argument("--api-url", required=True)
     receipt_investigation.add_argument("--token", default="")
     receipt_investigation.add_argument("--receipt-id", required=True)
+    receipt_plan = sub.add_parser(
+        "receipt-investigation-plan", help="Plan read-only checks for an authenticated decision receipt"
+    )
+    receipt_plan.add_argument("--api-url", required=True)
+    receipt_plan.add_argument("--token", default="")
+    receipt_plan.add_argument("--receipt-id", required=True)
+    receipt_plan.add_argument("--question", help="Untrusted question text; never used as a tool instruction")
     remote_lineage = sub.add_parser(
         "remote-lineage-inspect", help="Inspect authorized SQL through an authenticated MetricTrace Platform"
     )
@@ -299,6 +306,14 @@ def build_parser() -> argparse.ArgumentParser:
     remote_lineage_list.add_argument("--workspace-id", required=True)
     remote_lineage_list.add_argument("--definition-id")
     remote_lineage_list.add_argument("--dataset-version-id")
+    remote_lineage_graph = sub.add_parser(
+        "remote-lineage-graph", help="Traverse retained version-bound static lineage"
+    )
+    remote_lineage_graph.add_argument("--api-url", required=True)
+    remote_lineage_graph.add_argument("--token", default="")
+    remote_lineage_graph.add_argument("--workspace-id", required=True)
+    remote_lineage_graph.add_argument("--definition-id")
+    remote_lineage_graph.add_argument("--dataset-version-id")
     remote_cdc = sub.add_parser(
         "remote-cdc-ingest", help="Ingest a bounded CDC batch through an authenticated MetricTrace Platform"
     )
@@ -318,6 +333,40 @@ def build_parser() -> argparse.ArgumentParser:
     incidents.add_argument("--api-url", required=True)
     incidents.add_argument("--token", default="")
     incidents.add_argument("--workspace-id", required=True)
+    observations = sub.add_parser(
+        "observations-list", help="List recorded executions for an authenticated metric definition"
+    )
+    observations.add_argument("--api-url", required=True)
+    observations.add_argument("--token", default="")
+    observations.add_argument("--workspace-id", required=True)
+    observations.add_argument("--definition-id", required=True)
+    observations.add_argument("--limit", type=int, default=100)
+    observation_schedules = sub.add_parser(
+        "observation-schedules-list", help="List authenticated metric observation schedules"
+    )
+    observation_schedules.add_argument("--api-url", required=True)
+    observation_schedules.add_argument("--token", default="")
+    observation_schedules.add_argument("--workspace-id", required=True)
+    observation_schedule_create = sub.add_parser(
+        "observation-schedule-create", help="Explicitly enable an authenticated metric observation schedule"
+    )
+    observation_schedule_create.add_argument("--api-url", required=True)
+    observation_schedule_create.add_argument("--token", default="")
+    observation_schedule_create.add_argument("--workspace-id", required=True)
+    observation_schedule_create.add_argument("--definition-id", required=True)
+    observation_schedule_create.add_argument("--source-id", required=True)
+    observation_schedule_create.add_argument("--interval-seconds", required=True, type=int)
+    observation_schedule_deactivate = sub.add_parser(
+        "observation-schedule-deactivate", help="Disable an authenticated metric observation schedule"
+    )
+    observation_schedule_deactivate.add_argument("--api-url", required=True)
+    observation_schedule_deactivate.add_argument("--token", default="")
+    observation_schedule_deactivate.add_argument("--workspace-id", required=True)
+    observation_schedule_deactivate.add_argument("--schedule-id", required=True)
+    system_health = sub.add_parser("system-health", help="Read authenticated aggregate queue health")
+    system_health.add_argument("--api-url", required=True)
+    system_health.add_argument("--token", default="")
+    system_health.add_argument("--workspace-id", required=True)
     incident_inspect = sub.add_parser(
         "incident-inspect", help="Read authenticated retained incident evidence"
     )
@@ -486,6 +535,15 @@ def main(argv: list[str] | None = None) -> int:
                         ),
                     }
                 )
+            if args.command == "receipt-investigation-plan":
+                return _emit(
+                    {
+                        "ok": True,
+                        "investigation_plan": client.plan_decision_receipt_investigation(
+                            args.receipt_id, args.question
+                        ),
+                    }
+                )
             if args.command == "remote-cdc-ingest":
                 raw_events = json.loads(Path(args.events).read_text(encoding="utf-8"))
                 if not isinstance(raw_events, list):
@@ -500,6 +558,42 @@ def main(argv: list[str] | None = None) -> int:
                 )
             if args.command == "incidents-list":
                 return _emit({"ok": True, "incidents": client.list_incidents(args.workspace_id)})
+            if args.command == "observations-list":
+                return _emit(
+                    {
+                        "ok": True,
+                        "observations": client.list_metric_observations(
+                            args.workspace_id, args.definition_id, args.limit
+                        ),
+                    }
+                )
+            if args.command == "observation-schedules-list":
+                return _emit(
+                    {"ok": True, "schedules": client.list_metric_observation_schedules(args.workspace_id)}
+                )
+            if args.command == "observation-schedule-create":
+                return _emit(
+                    {
+                        "ok": True,
+                        "schedule": client.create_metric_observation_schedule(
+                            args.workspace_id,
+                            args.definition_id,
+                            args.source_id,
+                            args.interval_seconds,
+                        ),
+                    }
+                )
+            if args.command == "observation-schedule-deactivate":
+                return _emit(
+                    {
+                        "ok": True,
+                        "schedule": client.deactivate_metric_observation_schedule(
+                            args.workspace_id, args.schedule_id
+                        ),
+                    }
+                )
+            if args.command == "system-health":
+                return _emit({"ok": True, "system_health": client.get_queue_health(args.workspace_id)})
             if args.command == "incident-inspect":
                 return _emit({"ok": True, "incident": client.get_incident(args.incident_id)})
             if args.command == "source-versions":
@@ -536,6 +630,17 @@ def main(argv: list[str] | None = None) -> int:
                         "ok": True,
                         "snapshots": client.list_lineage_snapshots(
                             args.workspace_id, args.definition_id, args.dataset_version_id
+                        ),
+                    }
+                )
+            if args.command == "remote-lineage-graph":
+                return _emit(
+                    {
+                        "ok": True,
+                        "lineage": client.get_lineage_graph(
+                            args.workspace_id,
+                            definition_id=args.definition_id,
+                            dataset_version_id=args.dataset_version_id,
                         ),
                     }
                 )

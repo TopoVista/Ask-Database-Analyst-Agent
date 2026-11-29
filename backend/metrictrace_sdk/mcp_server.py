@@ -27,7 +27,6 @@ from metrictrace_sdk.local_replay import (
 )
 from metrictrace_sdk.reporting import (
     build_investigation_plan,
-    build_platform_investigation_plan,
     create_report,
     generate_investigation_report as generate_investigation_brief,
     verify_report,
@@ -278,9 +277,28 @@ def build_server():
             return {"ok": False, "error": {"code": "definition_comparison_rejected", "message": str(exc)}}
 
     @server.tool()
-    def inspect_lineage(workspace_id: str, sql: str, allowed_tables: list[str]) -> dict:
-        """Inspect tenant-scoped SQL lineage through an authenticated MetricTrace Platform."""
+    def inspect_lineage(
+        workspace_id: str,
+        sql: str | None = None,
+        allowed_tables: list[str] | None = None,
+        definition_id: str | None = None,
+        dataset_version_id: str | None = None,
+    ) -> dict:
+        """Inspect static SQL or traverse one persisted tenant-scoped lineage anchor."""
         try:
+            if definition_id or dataset_version_id:
+                if sql or bool(definition_id) == bool(dataset_version_id):
+                    raise ValueError("Provide SQL with tables, or exactly one persisted lineage anchor.")
+                return {
+                    "ok": True,
+                    "lineage": _remote_client().get_lineage_graph(
+                        workspace_id,
+                        definition_id=definition_id,
+                        dataset_version_id=dataset_version_id,
+                    ),
+                }
+            if not sql or not allowed_tables:
+                raise ValueError("Static lineage inspection requires SQL and allowed_tables.")
             from metrictrace_sdk.models import StaticLineageRequest
 
             result = _remote_client().inspect_static_lineage(
@@ -289,6 +307,8 @@ def build_server():
             return {"ok": True, "lineage": result.lineage}
         except PermissionError as exc:
             return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except ValueError as exc:
+            return {"ok": False, "error": {"code": "lineage_inspection_rejected", "message": str(exc)}}
         except Exception as exc:
             return {"ok": False, "error": {"code": "remote_lineage_rejected", "message": str(exc)[:512]}}
 
@@ -550,11 +570,7 @@ def build_server():
             return {"ok": False, "error": {"code": "exactly_one_evidence_source_required", "message": "Provide exactly one of report or receipt_id."}}
         try:
             if receipt_id:
-                receipt = _remote_client().get_decision_receipt(receipt_id)
-                raw_receipt = receipt.get("receipt")
-                if not isinstance(raw_receipt, dict):
-                    raise ValueError("Remote decision receipt is unavailable.")
-                plan = build_platform_investigation_plan(raw_receipt, question)
+                plan = _remote_client().plan_decision_receipt_investigation(receipt_id, question)
             else:
                 plan = build_investigation_plan(report, question)
             return {"ok": True, "plan": plan}

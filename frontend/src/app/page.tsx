@@ -5,6 +5,7 @@ import {
   ChevronRight, Play,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { ChartPreview } from "@/components/landing/ChartPreview";
 
 /* ─── Static data ─────────────────────────────────────────────────── */
 
@@ -214,6 +215,9 @@ export default function LandingPage() {
             })}
           </div>
         </section>
+
+        {/* ── Live chart preview ───────────────────────────── */}
+        <ChartPreview />
 
         {/* ── Workflow ─────────────────────────────────────── */}
         <section className="mb-24">

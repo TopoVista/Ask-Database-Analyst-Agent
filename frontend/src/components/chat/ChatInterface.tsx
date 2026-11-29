@@ -1,54 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import {
-  ArrowUpRight, Database, ScrollText, Sparkles,
-  TrendingUp, AlertCircle, Zap, ChevronDown,
-} from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useChatStore } from "@/stores/chatStore";
 import { useStreamingQuery } from "@/hooks/useStreamingQuery";
-import { QueryInput } from "./QueryInput";
+import { usePdfQuery } from "@/hooks/usePdfQuery";
+import { QueryInput, type InvestigationMode } from "./QueryInput";
 import { MessageBubble } from "./MessageBubble";
 import { ThinkingSteps } from "./ThinkingSteps";
 import { ResultsPanel } from "@/components/results/ResultsPanel";
-
-/* ─── Static prompt examples ─────────────────────────────────────── */
-
-const EXAMPLE_QUERIES = [
-  { text: "Why did profit drop last month?",          icon: TrendingUp,  color: "text-accent",  bg: "bg-accent/8",  border: "border-accent/20"  },
-  { text: "Which products have the highest return rate?", icon: AlertCircle, color: "text-blue",    bg: "bg-blue/8",    border: "border-blue/20"    },
-  { text: "What if we increase prices by 10%?",       icon: Sparkles,    color: "text-purple",  bg: "bg-purple/8",  border: "border-purple/20"  },
-  { text: "Show me anomalies in this week's orders",  icon: Database,    color: "text-success", bg: "bg-success/8", border: "border-success/20" },
-];
-
-const PROMISE_POINTS = [
-  {
-    title: "Schema-aware",
-    description: "Reads table structure before writing a single line of SQL.",
-    icon: Database,
-    color: "text-blue",
-    bg: "bg-blue/10",
-    border: "border-blue/20",
-  },
-  {
-    title: "Fully traceable",
-    description: "Every answer carries its reasoning chain and query evidence.",
-    icon: ScrollText,
-    color: "text-purple",
-    bg: "bg-purple/10",
-    border: "border-purple/20",
-  },
-  {
-    title: "Business narrative",
-    description: "Results translated into language operators can act on.",
-    icon: Sparkles,
-    color: "text-accent",
-    bg: "bg-accent/10",
-    border: "border-accent/20",
-  },
-];
-
-/* ─── Component ───────────────────────────────────────────────────── */
+import { DocumentEvidencePanel } from "@/components/results/DocumentEvidencePanel";
+import { PdfUploadButton } from "./PdfUploadButton";
+import { ExecutiveOverviewGrid } from "./ExecutiveOverviewGrid";
 
 export function ChatInterface() {
   const { messages, addMessage, activeConnectionId } = useChatStore();
@@ -56,7 +19,32 @@ export function ChatInterface() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const shouldStickRef = useRef(true);
   const [autoScroll, setAutoScroll] = useState(true);
-  const { runQuery, isStreaming, currentSteps, currentResults, currentDashboard } = useStreamingQuery();
+  const [attachModalOpen, setAttachModalOpen] = useState(false);
+  const [promptValue, setPromptValue] = useState("");
+  const [attachments, setAttachments] = useState<File[]>([]);
+  const [mode, setMode] = useState<InvestigationMode>("auto");
+
+  const {
+    runQuery,
+    isStreaming: isQueryStreaming,
+    currentSteps: querySteps,
+    currentResults: queryResults,
+    currentDashboard: queryDashboard,
+  } = useStreamingQuery();
+  const {
+    runPdfQuery,
+    isStreaming: isPdfStreaming,
+    currentSteps: pdfSteps,
+    currentResults: pdfResults,
+    currentDashboard: pdfDashboard,
+    documentParsed,
+    businessContext,
+  } = usePdfQuery();
+
+  const isStreaming = isQueryStreaming || isPdfStreaming;
+  const currentSteps = isPdfStreaming ? pdfSteps : querySteps;
+  const currentResults = isPdfStreaming ? pdfResults : queryResults;
+  const currentDashboard = isPdfStreaming ? pdfDashboard : queryDashboard;
 
   useEffect(() => {
     if (!autoScroll || !shouldStickRef.current) return;
@@ -77,10 +65,49 @@ export function ChatInterface() {
     return () => el.removeEventListener("scroll", onScroll);
   }, [messages, currentSteps, currentResults]);
 
-  const handleSubmit = async (question: string) => {
-    if (!activeConnectionId) return;
+  const handleAddAttachments = (incoming: File[]) => {
+    setAttachments((prev) => {
+      const seen = new Set(prev.map((f) => `${f.name}:${f.size}`));
+      const next = [...prev];
+      for (const file of incoming) {
+        const key = `${file.name}:${file.size}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          next.push(file);
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleSubmit = async (question: string, files: File[], selectedMode: InvestigationMode) => {
     shouldStickRef.current = true;
     setAutoScroll(true);
+
+    const pdfFile = files.find((f) => f.name.toLowerCase().endsWith(".pdf"));
+    if (pdfFile) {
+      setAttachments([]);
+      await runPdfQuery(pdfFile, activeConnectionId, question || null, selectedMode);
+      return;
+    }
+
+    if (files.length > 0 && !activeConnectionId) {
+      const summary = files.map((f) => `${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`).join(", ");
+      addMessage({
+        role: "user",
+        content: question ? `${question}\n\nAttachments: ${summary}` : `Attachments: ${summary}`,
+      });
+      addMessage({
+        role: "assistant",
+        content:
+          `Received ${summary}. Upload tabular datasets on the [Datasets](/datasets) page to register and profile them with DuckDB, or attach a PDF report here for document intelligence.`,
+      });
+      setAttachments([]);
+      return;
+    }
+
+    if (!activeConnectionId || !question) return;
+    setAttachments([]);
     addMessage({ role: "user", content: question });
     await runQuery(question, activeConnectionId);
   };
@@ -88,85 +115,23 @@ export function ChatInterface() {
   const isEmpty = messages.length === 0;
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full min-h-0 flex-col">
+      {/* Scrollable investigation body */}
       <div
         ref={scrollContainerRef}
-        className="flex-1 overflow-y-auto px-4 py-6 md:px-6 lg:px-8"
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-6 lg:px-8"
       >
-
-        {/* ── Empty state ─────────────────────────────────── */}
         {isEmpty && (
-          <div className="mx-auto flex min-h-[calc(100vh-14rem)] max-w-5xl flex-col items-center justify-center">
-            {/* Hero heading */}
-            <div className="mb-10 text-center">
-              <div className="mb-5 inline-flex items-center justify-center">
-                <div className="relative">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-accent/30 bg-accent/15 shadow-glow-accent">
-                    <Zap className="h-7 w-7 text-accent" />
-                  </div>
-                  <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-success text-[8px] font-bold text-white shadow-glow-green">
-                    ✓
-                  </span>
-                </div>
-              </div>
-              <h1 className="text-3xl font-semibold text-fg md:text-4xl">
-                What do you want to know?
-              </h1>
-              <p className="mx-auto mt-3 max-w-md text-base text-fg/55">
-                Ask a business question. MetricTrace inspects your schema, runs the SQL,
-                and returns a narrative grounded in evidence.
-              </p>
-            </div>
-
-            {/* Example query cards */}
-            <div className="mb-8 grid w-full max-w-3xl gap-3 sm:grid-cols-2">
-              {EXAMPLE_QUERIES.map(({ text, icon: Icon, color, bg, border }) => (
-                <button
-                  key={text}
-                  onClick={() => handleSubmit(text)}
-                  disabled={!activeConnectionId}
-                  className={`group flex items-center gap-3 rounded-2xl border ${border} ${bg} px-4 py-4 text-left transition-all hover:scale-[1.01] hover:shadow-card disabled:cursor-not-allowed disabled:opacity-40`}
-                >
-                  <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${border} ${bg}`}>
-                    <Icon className={`h-4 w-4 ${color}`} />
-                  </div>
-                  <span className="flex-1 text-sm leading-6 text-fg/85">{text}</span>
-                  <ArrowUpRight className={`h-4 w-4 shrink-0 ${color} opacity-0 transition group-hover:opacity-100`} />
-                </button>
-              ))}
-            </div>
-
-            {/* Promise points */}
-            <div className="grid w-full max-w-3xl grid-cols-3 gap-3">
-              {PROMISE_POINTS.map(({ title, description, icon: Icon, color, bg, border }) => (
-                <div
-                  key={title}
-                  className={`rounded-2xl border ${border} ${bg} p-4`}
-                >
-                  <div className={`mb-3 flex h-8 w-8 items-center justify-center rounded-lg border ${border} bg-black/20`}>
-                    <Icon className={`h-3.5 w-3.5 ${color}`} />
-                  </div>
-                  <p className="text-[13px] font-semibold text-fg">{title}</p>
-                  <p className="mt-1 text-xs leading-5 text-fg/55">{description}</p>
-                </div>
-              ))}
-            </div>
-
-            {/* No connection warning */}
-            {!activeConnectionId && (
-              <div className="mt-8 flex items-center gap-3 rounded-2xl border border-warning/20 bg-warning/8 px-5 py-4">
-                <AlertCircle className="h-4 w-4 shrink-0 text-warning" />
-                <p className="text-sm text-fg/75">
-                  Connect a database first — go to{" "}
-                  <a href="/connections" className="font-medium text-warning underline underline-offset-2">Connections</a>{" "}
-                  to get started.
-                </p>
-              </div>
-            )}
-          </div>
+          <ExecutiveOverviewGrid
+            hasConnection={Boolean(activeConnectionId)}
+            mode={mode}
+            onModeChange={setMode}
+            onSelectPrompt={setPromptValue}
+            onOpenAttach={() => setAttachModalOpen(true)}
+          />
         )}
 
-        {/* ── Active conversation ──────────────────────────── */}
+        {/* Active conversation */}
         {!isEmpty && (
           <div className="mx-auto max-w-4xl space-y-4">
             {messages.map((message) => (
@@ -178,6 +143,13 @@ export function ChatInterface() {
         {/* Streaming state */}
         <div className="mx-auto mt-4 max-w-4xl space-y-4">
           {isStreaming && <ThinkingSteps steps={currentSteps} />}
+          {businessContext && (
+            <DocumentEvidencePanel
+              businessContext={businessContext}
+              filename={documentParsed?.filename}
+              warnings={documentParsed?.warnings}
+            />
+          )}
           {currentResults && (
             <ResultsPanel results={currentResults} dashboard={currentDashboard} />
           )}
@@ -187,6 +159,7 @@ export function ChatInterface() {
         {isStreaming && !autoScroll && (
           <div className="sticky bottom-4 mt-4 flex justify-center">
             <button
+              type="button"
               onClick={() => {
                 shouldStickRef.current = true;
                 setAutoScroll(true);
@@ -203,20 +176,37 @@ export function ChatInterface() {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* ── Input bar ───────────────────────────────────────── */}
-      <div className="border-t border-white/8 bg-[rgba(8,12,24,0.88)] px-4 py-4 backdrop-blur-2xl md:px-6 lg:px-8">
+      {/* Pinned unified multimodal composer */}
+      <div className="no-print shrink-0 border-t border-white/8 bg-[rgba(8,12,24,0.92)] px-4 py-3 backdrop-blur-2xl md:px-6 lg:px-8">
         <div className="mx-auto max-w-4xl">
           <QueryInput
+            value={promptValue}
+            onChange={setPromptValue}
             onSubmit={handleSubmit}
-            disabled={isStreaming || !activeConnectionId}
-            placeholder={
-              !activeConnectionId
-                ? "Connect a database first…"
-                : "Ask a business question…"
+            disabled={isStreaming}
+            hasConnection={Boolean(activeConnectionId)}
+            attachments={attachments}
+            onAddAttachments={handleAddAttachments}
+            onRemoveAttachment={(index) =>
+              setAttachments((prev) => prev.filter((_, i) => i !== index))
             }
+            mode={mode}
+            onModeChange={setMode}
+            onAttachClick={() => setAttachModalOpen(true)}
+            attachActive={attachModalOpen}
           />
         </div>
       </div>
+
+      {/* Unclipped modal dialog for file selection */}
+      {attachModalOpen && (
+        <PdfUploadButton
+          existingFiles={attachments}
+          onAttach={(files) => setAttachments(files)}
+          isStreaming={isStreaming}
+          onClose={() => setAttachModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

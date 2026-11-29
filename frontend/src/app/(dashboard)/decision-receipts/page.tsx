@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -11,6 +11,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { createDecisionReceipt, getDecisionReceipt, type DecisionReceiptResult } from "@/lib/api";
 
 export default function DecisionReceiptsPage() {
+  return (
+    <Suspense fallback={<div className="mx-auto max-w-6xl px-4 py-6 text-sm text-muted-fg md:px-6 lg:px-8">Loading decision receipts…</div>}>
+      <DecisionReceiptsContent />
+    </Suspense>
+  );
+}
+
+function DecisionReceiptsContent() {
   const { getToken, isLoaded, userId } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
