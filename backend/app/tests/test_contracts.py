@@ -59,6 +59,17 @@ def test_missing_tables_are_not_evaluated_and_do_not_become_silent_passes(tmp_pa
     assert report["summary"]["mandatory_passed"] is False
 
 
+def test_contract_fingerprint_changes_when_authorized_file_identity_changes(tmp_path):
+    data = tmp_path / "orders.csv"
+    contracts = [{"id": "nonnegative", "type": "non_negative", "table": "orders", "column": "amount"}]
+    data.write_text("amount\n1\n", encoding="utf-8")
+    first = evaluate_contracts({"orders": str(data)}, contracts)["fingerprint"]
+    data.write_text("amount\n10\n", encoding="utf-8")
+    second = evaluate_contracts({"orders": str(data)}, contracts)["fingerprint"]
+
+    assert first != second
+
+
 def test_contract_cli_returns_nonzero_for_a_mandatory_violation(tmp_path, capsys):
     dataset, contract_file, manifest = tmp_path / "orders.csv", tmp_path / "contracts.json", tmp_path / "manifest.json"
     dataset.write_text("order_id,amount\n1,-1\n", encoding="utf-8")
