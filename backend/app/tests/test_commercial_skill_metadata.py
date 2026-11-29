@@ -14,21 +14,21 @@ def _frontmatter(path: Path) -> dict[str, str]:
 
 
 def test_first_commercial_expansion_skills_have_valid_metadata_and_shared_engine_boundary():
-    expected = {
-        "dataset-diff-inspector": "dataset-diff",
-        "sql-join-auditor": "join-audit",
-        "data-lineage-inspector": "lineage-inspect",
-        "decision-evidence-verifier": "reproduce-report",
+    expected_invocations = {
+        "dataset-diff-inspector": "scripts/run_dataset_diff.py",
+        "sql-join-auditor": "scripts/run_join_audit.py",
+        "data-lineage-inspector": "scripts/run_lineage.py",
+        "decision-evidence-verifier": "metrictrace reproduce-report",
     }
 
-    for skill_name, command in expected.items():
+    for skill_name, invocation in expected_invocations.items():
         skill_root = ROOT / "skills" / skill_name
         metadata = _frontmatter(skill_root / "SKILL.md")
         body = (skill_root / "SKILL.md").read_text(encoding="utf-8")
 
         assert metadata["name"] == skill_name
         assert metadata["description"]
-        assert f"metrictrace {command}" in body
+        assert invocation in body
         assert "Security" in body
         assert "Deterministic verification" in body
         assert (skill_root / "README.md").is_file()
