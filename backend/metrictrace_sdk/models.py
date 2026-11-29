@@ -72,6 +72,17 @@ class LineageGraphResponse(TypedDict):
     limitations: list[str]
 
 
+class MetricObservationSummary(TypedDict):
+    id: str
+    definition_id: str
+    dataset_version_id: str
+    result: str | None
+    status: str
+    warnings: list[Any]
+    duration_ms: int
+    created_at: str
+
+
 class ReceiptInvestigationResponse(TypedDict):
     receipt_id: str
     evidence_availability: dict[str, Any]

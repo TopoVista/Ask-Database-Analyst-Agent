@@ -1556,6 +1556,44 @@ class MetricTraceService:
             "options": await self.replay_options_for_user(user, workspace.id),
         }
 
+    async def observations_for_user(
+        self, user: User, workspace_id: UUID, definition_id: UUID, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        """Read bounded actual execution observations for one owned definition."""
+        workspace = await self._owned_workspace(user, workspace_id)
+        definition = (
+            await self.db.execute(
+                select(MetricDefinition)
+                .join(Metric)
+                .where(MetricDefinition.id == definition_id, Metric.workspace_id == workspace.id)
+            )
+        ).scalars().first()
+        if definition is None:
+            raise LookupError("Metric definition is unavailable in this workspace")
+        observations = list(
+            (
+                await self.db.execute(
+                    select(MetricObservation)
+                    .where(MetricObservation.definition_id == definition.id)
+                    .order_by(MetricObservation.created_at.desc())
+                    .limit(limit)
+                )
+            ).scalars()
+        )
+        return [
+            {
+                "id": str(item.id),
+                "definition_id": str(item.definition_id),
+                "dataset_version_id": str(item.dataset_version_id),
+                "result": item.result_text,
+                "status": item.status,
+                "warnings": item.warnings,
+                "duration_ms": item.duration_ms,
+                "created_at": item.created_at.isoformat(),
+            }
+            for item in observations
+        ]
+
     @staticmethod
     def _sql_hash(sql: str) -> str:
         return hashlib.sha256(" ".join(sql.split()).encode("utf-8")).hexdigest()

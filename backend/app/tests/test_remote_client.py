@@ -104,6 +104,25 @@ def test_remote_client_lists_workspace_scoped_sources_and_versions(monkeypatch):
     ]
 
 
+def test_remote_client_lists_bounded_metric_observations(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = {}
+
+    def request(method, path, json=None):
+        captured.update(method=method, path=path, json=json)
+        return {"observations": [{"id": "observation-1", "status": "completed"}]}
+
+    monkeypatch.setattr(client, "_request", request)
+    assert client.list_metric_observations("workspace with space", "definition/1", 2) == [
+        {"id": "observation-1", "status": "completed"}
+    ]
+    assert captured == {
+        "method": "GET",
+        "path": "/api/v1/metrictrace/observations?workspace_id=workspace%20with%20space&definition_id=definition%2F1&limit=2",
+        "json": None,
+    }
+
+
 def test_remote_client_lists_unique_metrics_from_authorized_definitions(monkeypatch):
     client = MetricTraceClient("https://metrictrace.example", "token")
     monkeypatch.setattr(client, "_request", lambda method, path, json=None: {

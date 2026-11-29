@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 
 from app.dependencies import get_current_user, get_db
@@ -117,6 +117,25 @@ async def get_lineage_graph(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.get("/observations")
+async def list_metric_observations(
+    workspace_id: UUID,
+    definition_id: UUID,
+    limit: int = Query(default=100, ge=1, le=500),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """List recorded executions; no synthetic metric history is generated."""
+    user = await ensure_user(db, current_user)
+    try:
+        observations = await MetricTraceService(db).observations_for_user(
+            user, workspace_id, definition_id, limit
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return {"observations": observations}
 
 
 @router.post("/replays/{replay_id}/decision-receipt", status_code=status.HTTP_201_CREATED)

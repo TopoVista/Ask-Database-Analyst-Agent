@@ -333,6 +333,14 @@ def build_parser() -> argparse.ArgumentParser:
     incidents.add_argument("--api-url", required=True)
     incidents.add_argument("--token", default="")
     incidents.add_argument("--workspace-id", required=True)
+    observations = sub.add_parser(
+        "observations-list", help="List recorded executions for an authenticated metric definition"
+    )
+    observations.add_argument("--api-url", required=True)
+    observations.add_argument("--token", default="")
+    observations.add_argument("--workspace-id", required=True)
+    observations.add_argument("--definition-id", required=True)
+    observations.add_argument("--limit", type=int, default=100)
     incident_inspect = sub.add_parser(
         "incident-inspect", help="Read authenticated retained incident evidence"
     )
@@ -524,6 +532,15 @@ def main(argv: list[str] | None = None) -> int:
                 )
             if args.command == "incidents-list":
                 return _emit({"ok": True, "incidents": client.list_incidents(args.workspace_id)})
+            if args.command == "observations-list":
+                return _emit(
+                    {
+                        "ok": True,
+                        "observations": client.list_metric_observations(
+                            args.workspace_id, args.definition_id, args.limit
+                        ),
+                    }
+                )
             if args.command == "incident-inspect":
                 return _emit({"ok": True, "incident": client.get_incident(args.incident_id)})
             if args.command == "source-versions":

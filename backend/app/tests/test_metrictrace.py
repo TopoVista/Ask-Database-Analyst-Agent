@@ -105,6 +105,24 @@ async def test_canonical_metrictrace_replay_is_deterministic_and_reconciles(clie
     assert second.json()["attribution"] == body["attribution"]
 
 
+async def test_observations_list_only_owned_actual_definition_executions(client):
+    fixture = (await client.post("/api/v1/metrictrace/demo")).json()
+    observations = await client.get(
+        "/api/v1/metrictrace/observations?"
+        f"workspace_id={fixture['workspace_id']}&definition_id={fixture['inputs']['old_definition']}&limit=5"
+    )
+    assert observations.status_code == 200, observations.text
+    records = observations.json()["observations"]
+    assert records
+    assert records[0]["definition_id"] == fixture["inputs"]["old_definition"]
+    assert records[0]["status"] == "completed"
+    denied = await client.get(
+        "/api/v1/metrictrace/observations?"
+        f"workspace_id=00000000-0000-0000-0000-000000000000&definition_id={fixture['inputs']['old_definition']}"
+    )
+    assert denied.status_code == 404
+
+
 async def test_replay_options_are_scoped_to_the_workspace(client):
     fixture = (await client.post("/api/v1/metrictrace/demo")).json()
     response = await client.get(f"/api/v1/metrictrace/replay-options?workspace_id={fixture['workspace_id']}")

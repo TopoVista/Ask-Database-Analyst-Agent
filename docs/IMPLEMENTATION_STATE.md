@@ -39,6 +39,7 @@ licenses and notices remain unchanged.
 | Bitemporal capture metadata | PARTIAL | PostgreSQL captures now retain the database MVCC snapshot timestamp as source knowledge time, Platform dataset versions retain source-snapshot and system-recorded times, and a source may explicitly declare date/timestamp business-valid-from/to columns. The bounds for declared valid-time columns are calculated inside the same read-only repeatable-read snapshot and recorded in the immutable manifest and version metadata. An authenticated tenant-scoped source-version history API, typed SDK call, and machine-readable remote CLI return immutable bitemporal evidence without revealing manifest URIs, schemas, or connection configuration. It supports explicit system knowledge-time (`known_at`) and source snapshot-time (`source_observed_at`) version filters; sources without snapshot-time evidence are excluded rather than guessed. This is version-level capture evidence, not row-level temporal querying, CDC application, or logical decoding. |
 | CDC validation core | PARTIAL | The shared deterministic core now validates bounded PostgreSQL logical-decoding event metadata: `INSERT`/`UPDATE`/`DELETE` operations, PostgreSQL hexadecimal LSN format, nondecreasing commit ordering, transaction identifiers, duplicate event IDs, and durable-checkpoint acknowledgement values. It is exposed through the JSON-first Lite CLI and stdio MCP. Typed SDK and authenticated JSON-first CLI calls submit only bounded batches to the Platform's explicit per-source opt-in, tenant-scoped durable-checkpoint endpoint; remote failures retain a stable structured error and exit contract. A tenant-scoped read-only checkpoint status API/SDK/CLI path exposes only opt-in state, acknowledged LSN, accepted-event count, and update time—never raw events, credentials, replication configuration, or WAL details. It stores only validated event metadata/counts and does not create slots, consume WAL, or apply row changes. |
 | Incidents | PARTIAL | The Platform persists tenant-scoped incidents bound to an immutable evidence fingerprint, deduplicates repeated exact evidence, and supports `OPEN`, `ACKNOWLEDGED`, `INVESTIGATING`, `RESOLVED`, and `REOPENED` transitions with a fail-closed lifecycle. Each transition records durable prior/new status and timestamp evidence. Authenticated create, list, transition, and incident-detail APIs, typed remote-SDK reads, and a data-backed Incidents workspace are present. Incident detail resolves retained contract-evaluation or shadow-gate evidence only within the incident's authorized workspace and explicitly reports unavailable links; it never follows client-provided URLs. Failed historical contract evaluations and failed shadow regression gates automatically create or reopen their own deduplicated evidence-bound incidents. Automated observation scheduling and incident notifications remain unimplemented. |
+| Metric observation history | PARTIAL | Historical replay-cell execution records are durably retained per immutable metric definition and dataset version. A bounded, tenant-scoped Platform API, typed SDK, and JSON-first remote CLI expose actual recorded values, status, warnings, duration, and timestamp for one authorized definition; they never synthesize a time series. Automated observations for scheduled captures, contract/regression monitoring, alert delivery, and an observation frontend remain unimplemented. |
 
 ## Validation baseline
 
@@ -369,13 +370,19 @@ Validation after persisted static-lineage graph traversal:
   passed in 9.71s` on Windows Python 3.11.
 - Scoped Ruff over the Platform service/API and SDK/CLI/MCP adapters passed.
 
+Validation after metric observation-history interface:
+
+- Focused canonical replay, tenant-isolation API, and typed remote-SDK tests:
+  `4 passed in 3.59s` on Windows Python 3.11.
+- Scoped Ruff over the service, API, SDK, CLI, and tests passed.
+
 ## Delivery note
 
 The current branch is `codex/metrictrace-foundations`; its latest verified
-GitHub push is `272e5f9` (`feat(investigation): add bounded evidence planner`).
-Earlier Git Credential Manager stalls were observed and stopped only after
-their command lines were verified. A later bounded authenticated push completed
-successfully, so no current Git transport blocker is recorded.
+GitHub push is `6b5ce7e` (`feat(investigation): expose authenticated evidence
+plans`). A subsequent lineage commit remains local after a Git Credential
+Manager stall; its explicitly identified subprocess tree was stopped and the
+remote ref was verified unchanged. No work has been discarded.
 No work has been deployed, published, submitted, or monetized.
 
 ## Exact next executable task

@@ -15,6 +15,7 @@ from metrictrace_sdk.models import (
     LineageSnapshotSummary,
     LineageGraphResponse,
     MetricSummary,
+    MetricObservationSummary,
     ReplayResult,
     ReceiptInvestigationResponse,
     ReceiptInvestigationPlanResponse,
@@ -116,6 +117,19 @@ class MetricTraceClient:
             for item in options["metric_definitions"]
         }
         return cast(list[MetricSummary], [metrics[metric_id] for metric_id in sorted(metrics)])
+
+    def list_metric_observations(
+        self, workspace_id: str, definition_id: str, limit: int = 100
+    ) -> list[MetricObservationSummary]:
+        """Read bounded persisted metric executions from one authorized definition."""
+        if not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500.")
+        return cast(list[MetricObservationSummary], self._request(
+            "GET",
+            "/api/v1/metrictrace/observations?"
+            f"workspace_id={quote(workspace_id, safe='')}&"
+            f"definition_id={quote(definition_id, safe='')}&limit={limit}",
+        )["observations"])
 
     def capture_snapshot(self, workspace_id: str, source_id: str) -> dict[str, Any]:
         """Queue an authorized PostgreSQL capture; this changes remote state."""
