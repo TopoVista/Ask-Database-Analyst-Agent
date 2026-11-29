@@ -8,9 +8,9 @@ description: Review baseline and candidate metric SQL for policy compatibility a
 Review two metric definitions in two layers: deterministic SQL-policy validity,
 then observed output differences on the same authorized files. A textual SQL
 diff is structural evidence only; it does not prove a changed metric result.
-The local workflow needs Python 3.11+, `metrictrace-lite`, CSV/Parquet input,
-and explicit file authorization. It does not require an AI key or hosted
-MetricTrace service.
+The local workflow needs Python 3.11+, the included standalone runner,
+CSV/Parquet input, and explicit file authorization. It does not require an
+AI key or hosted MetricTrace service.
 
 ## Workflow
 
@@ -29,21 +29,21 @@ MetricTrace service.
 ## Invocation
 
 ```bash
-metrictrace validate-sql --sql-file baseline.sql --tables orders
-metrictrace validate-sql --sql-file candidate.sql --tables orders
-metrictrace regression-check --dataset orders.csv \
+python scripts/run_definition_review.py --dataset orders.csv \
   --baseline-sql-file baseline.sql --candidate-sql-file candidate.sql \
-  --max-absolute-difference 0
+  --allow-root . --max-absolute-difference 0
 ```
 
-For multiple tables, use `--manifest datasets.json`. A zero baseline makes a
-percentage gate undefined; use an absolute threshold or return the explicit
-gate error.
+The standalone runner supports one file exposed as `source_data`; it does not
+accept manifests. A zero baseline makes a percentage gate undefined; use an
+absolute threshold or return the explicit gate error.
 
 ## Execution and security boundaries
 
-Local CLI and `check_local_sql_regression` MCP are supported on validated
-Windows Python 3.11. Remote platform definition comparison is not implemented.
+The standalone runner, local CLI and `check_local_sql_regression` MCP are
+supported on validated Windows Python 3.11. Its stable exit codes are `0`
+(passed), `2` (invalid input), `3` (gate failed), and `4` (execution failure).
+Remote platform definition comparison is not implemented.
 Never access undeclared files, add tables to make SQL pass, use a generated
 query, widen limits, send data externally, or claim branch protection. The
 result applies only to the exact definitions, parameters, files, and limits in

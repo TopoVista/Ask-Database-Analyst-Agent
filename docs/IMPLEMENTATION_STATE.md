@@ -273,6 +273,20 @@ Commercial SQL Safety Auditor package update on 2026-11-29:
   `release/SHA256SUMS-sql-safety-auditor-0.2.0.txt`.
 - The package remains unsubmitted, unpublished, and unapproved by Agensi.
 
+Commercial Metric Definition Reviewer package update on 2026-11-29:
+
+- `release/metric-definition-reviewer-0.2.0.zip` is a deterministic standalone
+  package generated from the same shared regression source as SQL Regression
+  Guardian. It validates and executes baseline/candidate definitions against
+  one explicitly authorized CSV or Parquet file, emitting structured gate
+  evidence and reproducibility fingerprints without an API key or network.
+- Its extracted runner correctly returned the defined gate-failure exit code
+  against a synthetic changed metric (`1 passed in 2.40s`). The ZIP inspector,
+  checksum verification, scoped Ruff, and `SKILL.md` validator all passed;
+  its checksum is recorded in
+  `release/SHA256SUMS-metric-definition-reviewer-0.2.0.txt`.
+- The package remains unsubmitted, unpublished, and unapproved by Agensi.
+
 ## Delivery note
 
 The current branch is `codex/metrictrace-foundations`. Commit `387442d` is
