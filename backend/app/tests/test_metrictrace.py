@@ -155,6 +155,19 @@ async def test_source_versions_expose_bitemporal_evidence_without_storage_paths(
     assert all("manifest_uri" not in version for version in versions)
     assert all("schema_json" not in version for version in versions)
 
+    known_before_fixture = await client.get(
+        f"/api/v1/metrictrace/sources/{source_id}/versions?workspace_id={fixture['workspace_id']}"
+        "&known_at=2000-01-01T00:00:00Z"
+    )
+    assert known_before_fixture.status_code == 200
+    assert known_before_fixture.json()["versions"] == []
+    no_source_snapshot_evidence = await client.get(
+        f"/api/v1/metrictrace/sources/{source_id}/versions?workspace_id={fixture['workspace_id']}"
+        "&source_observed_at=2099-01-01T00:00:00Z"
+    )
+    assert no_source_snapshot_evidence.status_code == 200
+    assert no_source_snapshot_evidence.json()["versions"] == []
+
     denied = await client.get(
         f"/api/v1/metrictrace/sources/{source_id}/versions?"
         "workspace_id=00000000-0000-0000-0000-000000000000"

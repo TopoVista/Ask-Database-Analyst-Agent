@@ -113,12 +113,14 @@ def test_remote_client_lists_source_bitemporal_history(monkeypatch):
 
     monkeypatch.setattr(client, "_request", request)
 
-    assert client.list_source_versions("workspace with space", "source/1") == [
+    assert client.list_source_versions(
+        "workspace with space", "source/1", "2026-01-01T00:00:00Z", "2025-01-01T00:00:00Z"
+    ) == [
         {"id": "version-1", "knowledge_recorded_at": "2026-01-01T00:00:00+00:00"}
     ]
     assert captured == {
         "method": "GET",
-        "path": "/api/v1/metrictrace/sources/source%2F1/versions?workspace_id=workspace%20with%20space",
+        "path": "/api/v1/metrictrace/sources/source%2F1/versions?workspace_id=workspace%20with%20space&known_at=2026-01-01T00%3A00%3A00Z&source_observed_at=2025-01-01T00%3A00%3A00Z",
         "json": None,
     }
 
@@ -323,14 +325,17 @@ def test_source_versions_cli_uses_typed_client(monkeypatch, capsys):
         def __init__(self, base_url, token):
             assert (base_url, token) == ("https://metrictrace.example", "token")
 
-        def list_source_versions(self, workspace_id, source_id):
-            assert (workspace_id, source_id) == ("workspace-id", "source-id")
+        def list_source_versions(self, workspace_id, source_id, known_at, source_observed_at):
+            assert (workspace_id, source_id, known_at, source_observed_at) == (
+                "workspace-id", "source-id", "2026-01-01T00:00:00Z", "2025-01-01T00:00:00Z"
+            )
             return [{"id": "version-id", "knowledge_recorded_at": "2026-01-01T00:00:00+00:00"}]
 
     monkeypatch.setattr("metrictrace_sdk.client.MetricTraceClient", FakeClient)
     assert main([
         "source-versions", "--api-url", "https://metrictrace.example", "--token", "token",
         "--workspace-id", "workspace-id", "--source-id", "source-id",
+        "--known-at", "2026-01-01T00:00:00Z", "--source-observed-at", "2025-01-01T00:00:00Z",
     ]) == 0
     assert '"dataset_versions": [{"id": "version-id"' in capsys.readouterr().out
 

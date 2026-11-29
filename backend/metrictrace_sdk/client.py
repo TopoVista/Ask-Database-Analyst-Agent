@@ -84,13 +84,22 @@ class MetricTraceClient:
         )["dataset_versions"])
 
     def list_source_versions(
-        self, workspace_id: str, source_id: str
+        self,
+        workspace_id: str,
+        source_id: str,
+        known_at: str | None = None,
+        source_observed_at: str | None = None,
     ) -> list[SourceVersionSummary]:
         """Read one authorized source's immutable bitemporal version history."""
+        query = f"workspace_id={quote(workspace_id, safe='')}"
+        if known_at:
+            query += f"&known_at={quote(known_at, safe='')}"
+        if source_observed_at:
+            query += f"&source_observed_at={quote(source_observed_at, safe='')}"
         return cast(list[SourceVersionSummary], self._request(
             "GET",
             "/api/v1/metrictrace/sources/"
-            f"{quote(source_id, safe='')}/versions?workspace_id={quote(workspace_id, safe='')}",
+            f"{quote(source_id, safe='')}/versions?{query}",
         )["versions"])
 
     def list_metrics(self, workspace_id: str) -> list[MetricSummary]:

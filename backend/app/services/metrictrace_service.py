@@ -401,7 +401,13 @@ class MetricTraceService:
         ]
 
     async def source_versions_for_user(
-        self, user: User, workspace_id: UUID, source_id: UUID
+        self,
+        user: User,
+        workspace_id: UUID,
+        source_id: UUID,
+        *,
+        known_at: datetime | None = None,
+        source_observed_at: datetime | None = None,
     ) -> list[dict[str, Any]]:
         """Return bitemporal evidence for immutable versions of one owned source.
 
@@ -420,37 +426,38 @@ class MetricTraceService:
         ).scalar_one_or_none()
         if source is None:
             raise LookupError("Metric source not found")
-        versions = list(
-            (
-                await self.db.execute(
-                    select(DatasetVersion)
-                    .where(
-                        DatasetVersion.source_id == source_id,
-                        DatasetVersion.status == "ready",
-                    )
-                    .order_by(DatasetVersion.captured_at.desc())
-                )
-            ).scalars()
+        query = select(DatasetVersion).where(
+            DatasetVersion.source_id == source_id,
+            DatasetVersion.status == "ready",
         )
-        return [
-            {
-                "id": str(version.id),
-                "parent_version_id": str(version.parent_version_id)
-                if version.parent_version_id
-                else None,
-                "captured_at": version.captured_at.isoformat(),
-                "source_snapshot_at": version.source_snapshot_at.isoformat()
-                if version.source_snapshot_at
-                else None,
-                "knowledge_recorded_at": version.knowledge_recorded_at.isoformat(),
-                "temporal_summary": version.temporal_summary,
-                "content_hash": version.content_hash,
-                "row_count": version.row_count,
-                "byte_size": version.byte_size,
-                "consistency_level": version.consistency_level,
-            }
-            for version in versions
-        ]
+        if known_at is not None:
+            query = query.where(DatasetVersion.knowledge_recorded_at <= known_at)
+        if source_observed_at is not None:
+            query = query.where(
+                DatasetVersion.source_snapshot_at.is_not(None),
+                DatasetVersion.source_snapshot_at <= source_observed_at,
+            )
+        versions = list(
+            (await self.db.execute(query.order_by(DatasetVersion.captured_at.desc()))).scalars()
+        )
+        return [self._source_version_read(version) for version in versions]
+
+    @staticmethod
+    def _source_version_read(version: DatasetVersion) -> dict[str, Any]:
+        return {
+            "id": str(version.id),
+            "parent_version_id": str(version.parent_version_id) if version.parent_version_id else None,
+            "captured_at": version.captured_at.isoformat(),
+            "source_snapshot_at": version.source_snapshot_at.isoformat()
+            if version.source_snapshot_at
+            else None,
+            "knowledge_recorded_at": version.knowledge_recorded_at.isoformat(),
+            "temporal_summary": version.temporal_summary,
+            "content_hash": version.content_hash,
+            "row_count": version.row_count,
+            "byte_size": version.byte_size,
+            "consistency_level": version.consistency_level,
+        }
 
     async def compare_dataset_versions(
         self,

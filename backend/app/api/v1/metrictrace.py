@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -272,6 +273,8 @@ async def list_metric_sources(
 async def list_source_versions(
     source_id: UUID,
     workspace_id: UUID,
+    known_at: datetime | None = None,
+    source_observed_at: datetime | None = None,
     current_user: AuthenticatedUser = Depends(get_current_user),
     db=Depends(get_db),
 ):
@@ -279,7 +282,11 @@ async def list_source_versions(
     user = await ensure_user(db, current_user)
     try:
         versions = await MetricTraceService(db).source_versions_for_user(
-            user, workspace_id, source_id
+            user,
+            workspace_id,
+            source_id,
+            known_at=known_at,
+            source_observed_at=source_observed_at,
         )
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc

@@ -318,6 +318,10 @@ def build_parser() -> argparse.ArgumentParser:
     source_versions.add_argument("--token", default="")
     source_versions.add_argument("--workspace-id", required=True)
     source_versions.add_argument("--source-id", required=True)
+    source_versions.add_argument("--known-at", help="ISO-8601 system knowledge-time cutoff")
+    source_versions.add_argument(
+        "--source-observed-at", help="ISO-8601 source snapshot-time cutoff"
+    )
     transition = sub.add_parser("incident-transition", help="Transition an authenticated MetricTrace incident")
     transition.add_argument("--api-url", required=True)
     transition.add_argument("--token", default="")
@@ -483,7 +487,10 @@ def main(argv: list[str] | None = None) -> int:
                     {
                         "ok": True,
                         "dataset_versions": client.list_source_versions(
-                            args.workspace_id, args.source_id
+                            args.workspace_id,
+                            args.source_id,
+                            args.known_at,
+                            args.source_observed_at,
                         ),
                     }
                 )
