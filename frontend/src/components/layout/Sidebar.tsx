@@ -7,7 +7,7 @@ import {
   LayoutDashboard, History, Database, Sigma, FileSpreadsheet,
   FlaskConical, Brain, BarChart3, GitCompareArrows, HardDrive,
   ShieldCheck, GitMerge, ClipboardCheck, GitPullRequestArrow,
-  FileCheck2, FileSearch, Network, Siren, ChevronLeft, ChevronRight, ChevronDown, Zap,
+  FileCheck2, FileSearch, Network, Siren, ChevronLeft, ChevronRight, ChevronDown,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -246,41 +246,13 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-const COLOR_MAP: Record<string, { icon: string; ring: string; glow: string; tooltip: string }> = {
-  accent: {
-    icon: "border-accent/30 bg-accent/15 text-accent",
-    ring: "shadow-[0_0_16px_rgba(252,185,60,0.3)]",
-    glow: "shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_0_20px_rgba(252,185,60,0.08)]",
-    tooltip: "border-accent/20 bg-accent/5",
-  },
-  blue: {
-    icon: "border-blue/30 bg-blue/12 text-blue",
-    ring: "shadow-[0_0_16px_rgba(96,165,250,0.25)]",
-    glow: "shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_0_16px_rgba(96,165,250,0.06)]",
-    tooltip: "border-blue/20 bg-blue/5",
-  },
-  purple: {
-    icon: "border-purple/30 bg-purple/12 text-purple",
-    ring: "shadow-[0_0_16px_rgba(167,139,250,0.25)]",
-    glow: "shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_0_16px_rgba(167,139,250,0.06)]",
-    tooltip: "border-purple/20 bg-purple/5",
-  },
-  green: {
-    icon: "border-success/30 bg-success/12 text-success",
-    ring: "shadow-[0_0_16px_rgba(74,222,128,0.25)]",
-    glow: "shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_0_16px_rgba(74,222,128,0.06)]",
-    tooltip: "border-success/20 bg-success/5",
-  },
-};
-
 const STORAGE_KEY = "metrictrace.sidebar.groups.v1";
 
 /* ─── Tooltip (portal, viewport-clamped) ─────────────────────────── */
 function NavTooltip({
-  item, colorKey, anchorRect,
+  item, anchorRect,
 }: {
   item: NavItem;
-  colorKey: string;
   anchorRect: DOMRect | null;
 }) {
   const [mounted, setMounted] = useState(false);
@@ -288,33 +260,18 @@ function NavTooltip({
 
   if (!mounted || !anchorRect) return null;
 
-  const c = COLOR_MAP[colorKey];
-  const textColor = { accent: "text-accent", blue: "text-blue", purple: "text-purple", green: "text-success" }[colorKey] ?? "text-fg";
-
-  const maxTop = typeof window !== "undefined" ? Math.max(12, window.innerHeight - 210) : anchorRect.top;
+  const maxTop = typeof window !== "undefined" ? Math.max(12, window.innerHeight - 170) : anchorRect.top;
   const top = Math.min(anchorRect.top, maxTop);
-  const left = anchorRect.right + 12;
+  const left = anchorRect.right + 10;
 
   return createPortal(
     <div
-      style={{ position: "fixed", top, left, zIndex: 9999, width: 264 }}
-      className={cn(
-        "pointer-events-none overflow-hidden rounded-2xl border backdrop-blur-xl shadow-card",
-        c.tooltip,
-        "bg-[rgba(14,19,36,0.97)]",
-      )}
+      style={{ position: "fixed", top, left, zIndex: 9999, width: 248 }}
+      className="pointer-events-none rounded-[6px] border border-border-strong bg-panel p-3.5 shadow-overlay"
     >
-      <div className="p-4">
-        <p className={cn("text-[11px] font-semibold uppercase tracking-[0.2em]", textColor)}>
-          {item.label}
-        </p>
-        <p className="mt-1 text-sm font-medium text-fg">{item.tagline}</p>
-        <p className="mt-2 text-[12px] leading-5 text-fg/60">{item.what}</p>
-        <div className={cn("mt-3 rounded-xl border px-3 py-2", c.tooltip)}>
-          <p className="text-[10px] uppercase tracking-[0.18em] text-muted-fg/60">Example</p>
-          <p className={cn("mt-0.5 text-[12px] font-medium", textColor)}>{item.example}</p>
-        </div>
-      </div>
+      <p className="text-[12px] font-semibold text-fg">{item.label}</p>
+      <p className="mt-1 text-[12px] leading-5 text-fg-secondary">{item.what}</p>
+      <p className="mt-2 font-mono text-[11px] text-muted-fg">{item.example}</p>
     </div>,
     document.body,
   );
@@ -366,72 +323,68 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        "no-print relative hidden h-full min-h-0 shrink-0 flex-col border-r border-white/8 lg:flex",
-        "bg-[rgba(8,12,24,0.88)] backdrop-blur-2xl transition-[width] duration-300 ease-in-out",
-        collapsed ? "w-[72px]" : "w-68 xl:w-72",
+        "no-print relative hidden h-full min-h-0 shrink-0 flex-col border-r border-border bg-bg-nav lg:flex",
+        "transition-[width] duration-200 ease-out",
+        collapsed ? "w-[60px]" : "w-[228px]",
       )}
     >
       {/* Top brand strip */}
-      <div className={cn(
-        "flex shrink-0 items-center border-b border-white/8 px-4 py-4",
-        collapsed ? "justify-center" : "justify-between",
-      )}>
+      <div
+        className={cn(
+          "flex h-12 shrink-0 items-center border-b border-border px-3.5",
+          collapsed ? "justify-center" : "justify-between",
+        )}
+      >
         {!collapsed && (
           <Link href="/dashboard" className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-accent/30 bg-accent/15 shadow-glow-accent">
-              <Zap className="h-4 w-4 text-accent" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-fg">MetricTrace</p>
-              <p className="text-[9px] uppercase tracking-[0.22em] text-muted-fg">Investigation OS</p>
-            </div>
+            <span className="inline-block h-2.5 w-2.5 rounded-[2px] bg-accent" />
+            <span className="text-[14px] font-semibold tracking-tight text-fg">MetricTrace</span>
           </Link>
         )}
         {collapsed && (
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-accent/30 bg-accent/15 shadow-glow-accent">
-            <Zap className="h-4 w-4 text-accent" />
-          </div>
+          <Link href="/dashboard" aria-label="MetricTrace home" className="flex h-7 w-7 items-center justify-center rounded-[4px] border border-border bg-panel">
+            <span className="inline-block h-2 w-2 rounded-[1px] bg-accent" />
+          </Link>
         )}
         <button
           type="button"
           onClick={() => setCollapsed(!collapsed)}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           className={cn(
-            "flex h-6 w-6 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-muted-fg transition hover:border-white/18 hover:bg-white/10 hover:text-fg",
-            collapsed && "absolute -right-3 top-5 z-10 h-6 w-6 shadow-card",
+            "flex h-6 w-6 items-center justify-center rounded-[4px] border border-border bg-panel text-muted-fg transition hover:border-border-strong hover:text-fg",
+            collapsed && "absolute -right-3 top-3 z-10 shadow-overlay",
           )}
         >
-          {collapsed ? <ChevronRight className="h-3 w-3" /> : <ChevronLeft className="h-3 w-3" />}
+          {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
         </button>
       </div>
 
       {/* Nav groups — independently scrollable */}
-      <nav aria-label="Primary navigation" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-3 [scrollbar-width:thin]">
+      <nav aria-label="Primary navigation" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-3">
         {NAV_GROUPS.map((group) => {
           const isOpen = collapsed || Boolean(openGroups[group.id]);
           const hasActive = group.items.some((item) => item.href === pathname);
 
           return (
-            <div key={group.id} className="mb-2">
+            <div key={group.id} className="mb-3">
               {!collapsed && (
                 <button
                   type="button"
                   onClick={() => toggleGroup(group.id)}
                   aria-expanded={isOpen}
-                  className="flex w-full items-center justify-between px-4 py-1.5 text-left transition hover:bg-white/[0.03]"
+                  className="flex w-full items-center justify-between px-3.5 py-1 text-left transition hover:text-fg"
                 >
-                  <div>
-                    <p className={cn(
-                      "text-[10px] font-semibold uppercase tracking-[0.24em]",
-                      hasActive ? "text-accent/90" : "text-muted-fg/75",
-                    )}>
-                      {group.label}
-                    </p>
-                    <p className="text-[10px] text-muted-fg/45">{group.tagline}</p>
-                  </div>
+                  <span
+                    className={cn(
+                      "text-[11px] font-medium",
+                      hasActive ? "text-fg" : "text-muted-fg",
+                    )}
+                  >
+                    {group.label}
+                  </span>
                   <ChevronDown
                     className={cn(
-                      "h-3.5 w-3.5 text-muted-fg/60 transition-transform duration-150",
+                      "h-3 w-3 text-muted-fg transition-transform duration-150",
                       isOpen ? "rotate-0" : "-rotate-90",
                     )}
                   />
@@ -439,12 +392,11 @@ export function Sidebar() {
               )}
 
               {isOpen && (
-                <div className="mt-1 space-y-0.5 px-2">
+                <div className="mt-0.5 space-y-0.5 px-2">
                   {group.items.map((item) => {
                     const active = pathname === item.href;
                     const isHovered = hovered?.href === item.href;
                     const Icon = item.icon;
-                    const c = COLOR_MAP[item.color];
                     return (
                       <div
                         key={item.href}
@@ -458,44 +410,26 @@ export function Sidebar() {
                         <Link
                           href={item.href}
                           className={cn(
-                            "group flex items-center gap-3 rounded-xl border px-2 py-1.5 transition-all duration-150",
+                            "group flex items-center gap-2.5 rounded-[4px] border-l-2 px-2.5 py-1.5 text-[13px] transition-colors duration-150",
                             active
-                              ? cn("border-emerald-400/25 bg-gradient-to-r from-emerald-500/[0.12] to-cyan-500/[0.04]", c.glow)
-                              : "border-transparent hover:border-white/8 hover:bg-white/[0.04]",
+                              ? "border-accent bg-panel-secondary font-medium text-fg"
+                              : "border-transparent text-fg-secondary hover:bg-panel hover:text-fg",
+                            collapsed && "justify-center border-l-0 px-0",
                           )}
                         >
-                          <div className={cn(
-                            "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-all",
-                            active
-                              ? cn(c.icon, c.ring)
-                              : "border-white/10 bg-white/[0.04] text-muted-fg group-hover:border-white/16 group-hover:bg-white/[0.08] group-hover:text-fg",
-                          )}>
-                            <Icon className="h-3.5 w-3.5" />
-                          </div>
-
-                          {!collapsed && (
-                            <div className="min-w-0 flex-1">
-                              <span className={cn(
-                                "block text-[12.5px] font-medium leading-tight",
-                                active ? "text-fg" : "text-fg/75 group-hover:text-fg",
-                              )}>
-                                {item.label}
-                              </span>
-                              <span className="block truncate text-[10.5px] leading-tight text-muted-fg/65">
-                                {item.tagline}
-                              </span>
-                            </div>
-                          )}
-
-                          {active && !collapsed && (
-                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent shadow-[0_0_6px_rgba(252,185,60,0.8)]" />
-                          )}
+                          <Icon
+                            className={cn(
+                              "h-4 w-4 shrink-0 transition-colors",
+                              active ? "text-accent" : "text-muted-fg group-hover:text-fg",
+                            )}
+                            strokeWidth={1.6}
+                          />
+                          {!collapsed && <span className="truncate">{item.label}</span>}
                         </Link>
 
                         {isHovered && !active && (
                           <NavTooltip
                             item={item}
-                            colorKey={item.color}
                             anchorRect={hovered.rect}
                           />
                         )}
@@ -508,22 +442,6 @@ export function Sidebar() {
           );
         })}
       </nav>
-
-      {/* Bottom evidence card with subtle emerald/cyan ambient glow */}
-      {!collapsed && (
-        <div className="relative shrink-0 overflow-hidden border-t border-white/8 p-3">
-          <div className="pointer-events-none absolute -bottom-8 -left-6 h-24 w-44 rounded-full bg-gradient-to-tr from-emerald-500/20 via-cyan-500/15 to-purple-500/10 blur-2xl" />
-          <div className="relative rounded-xl border border-emerald-400/15 bg-[rgba(12,18,34,0.85)] p-2.5">
-            <div className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 animate-pulse-glow rounded-full bg-emerald-400 shadow-glow-green" />
-              <span className="text-[10px] font-medium uppercase tracking-[0.22em] text-emerald-300/90">Evidence first</span>
-            </div>
-            <p className="mt-1.5 text-[11px] leading-4 text-muted-fg/75">
-              Every conclusion traces back to verified documents, SQL, or immutable snapshots.
-            </p>
-          </div>
-        </div>
-      )}
     </aside>
   );
 }

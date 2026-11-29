@@ -1,4 +1,3 @@
-export function Separator() {
-  return <div className="h-px w-full bg-white/10" />;
+export function Separator({ className = "" }: { className?: string }) {
+  return <div className={`h-px w-full bg-border ${className}`} />;
 }
-

@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, ChevronDown, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
+import { listInvestigations } from "@/lib/api";
 import { useChatStore } from "@/stores/chatStore";
 import { useStreamingQuery } from "@/hooks/useStreamingQuery";
 import { usePdfQuery } from "@/hooks/usePdfQuery";
@@ -11,18 +15,60 @@ import { ThinkingSteps } from "./ThinkingSteps";
 import { ResultsPanel } from "@/components/results/ResultsPanel";
 import { DocumentEvidencePanel } from "@/components/results/DocumentEvidencePanel";
 import { PdfUploadButton } from "./PdfUploadButton";
-import { ExecutiveOverviewGrid } from "./ExecutiveOverviewGrid";
+import { formatDate } from "@/lib/utils";
+
+const STARTER_WORKFLOWS = [
+  {
+    title: "Explain a metric change",
+    detail: "Diagnose revenue, margin, or volume shifts across periods.",
+    prompt: "Why did revenue change compared to the previous period?",
+    action: "prompt" as const,
+  },
+  {
+    title: "Verify a business report",
+    detail: "Attach a PDF to extract page-cited claims and check numbers.",
+    prompt: "Verify the numerical claims and metrics reported in this document.",
+    action: "attach" as const,
+  },
+  {
+    title: "Compare two datasets",
+    detail: "Inspect row-level additions, removals, and schema drift.",
+    href: "/dataset-diff",
+    action: "link" as const,
+  },
+  {
+    title: "Investigate a data discrepancy",
+    detail: "Run four-way historical replay to separate data from definition drift.",
+    href: "/replay",
+    action: "link" as const,
+  },
+  {
+    title: "Audit a SQL change",
+    detail: "Gate candidate queries against baseline metrics and contracts.",
+    href: "/sql-regression",
+    action: "link" as const,
+  },
+];
 
 export function ChatInterface() {
   const { messages, addMessage, activeConnectionId } = useChatStore();
+  const { getToken, isLoaded, userId } = useAuth();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const shouldStickRef = useRef(true);
   const [autoScroll, setAutoScroll] = useState(true);
   const [attachModalOpen, setAttachModalOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
   const [promptValue, setPromptValue] = useState("");
   const [attachments, setAttachments] = useState<File[]>([]);
   const [mode, setMode] = useState<InvestigationMode>("auto");
+
+  const recentInvestigations = useQuery({
+    queryKey: ["investigations", "recent"],
+    queryFn: async () => listInvestigations(await getToken()),
+    enabled: isLoaded && Boolean(userId) && messages.length === 0,
+    retry: false,
+  });
 
   const {
     runQuery,
@@ -80,129 +126,271 @@ export function ChatInterface() {
     });
   };
 
-  const handleSubmit = async (question: string, files: File[], selectedMode: InvestigationMode) => {
-    shouldStickRef.current = true;
-    setAutoScroll(true);
-
-    const pdfFile = files.find((f) => f.name.toLowerCase().endsWith(".pdf"));
-    if (pdfFile) {
+  const handleSubmit = async (
+    question: string,
+    submittedFiles: File[],
+    selectedMode: InvestigationMode,
+  ) => {
+    if (submittedFiles.length > 0) {
+      const primaryFile = submittedFiles[0];
       setAttachments([]);
-      await runPdfQuery(pdfFile, activeConnectionId, question || null, selectedMode);
+      await runPdfQuery(primaryFile, activeConnectionId, question || null, selectedMode);
       return;
     }
 
-    if (files.length > 0 && !activeConnectionId) {
-      const summary = files.map((f) => `${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`).join(", ");
-      addMessage({
-        role: "user",
-        content: question ? `${question}\n\nAttachments: ${summary}` : `Attachments: ${summary}`,
-      });
+    if (!activeConnectionId) {
       addMessage({
         role: "assistant",
         content:
-          `Received ${summary}. Upload tabular datasets on the [Datasets](/datasets) page to register and profile them with DuckDB, or attach a PDF report here for document intelligence.`,
+          "No database connection or file is attached. Select a database in the header or attach a PDF/CSV/Parquet document to start.",
+        isError: true,
       });
-      setAttachments([]);
       return;
     }
 
-    if (!activeConnectionId || !question) return;
-    setAttachments([]);
-    addMessage({ role: "user", content: question });
-    await runQuery(question, activeConnectionId);
+    await runQuery(question, activeConnectionId!);
   };
 
   const isEmpty = messages.length === 0;
+  const recentItems = (recentInvestigations.data ?? []).slice(0, 4);
+  const hasInspectorContent = Boolean(businessContext || documentParsed);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Scrollable investigation body */}
-      <div
-        ref={scrollContainerRef}
-        className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-6 lg:px-8"
-      >
-        {isEmpty && (
-          <ExecutiveOverviewGrid
-            hasConnection={Boolean(activeConnectionId)}
-            mode={mode}
-            onModeChange={setMode}
-            onSelectPrompt={setPromptValue}
-            onOpenAttach={() => setAttachModalOpen(true)}
-          />
-        )}
+      {isEmpty ? (
+        /* Restrained investigation launcher: heading + prominent composer + compact workflows */
+        <div
+          ref={scrollContainerRef}
+          className="min-h-0 flex-1 overflow-y-auto px-4 py-8 md:px-8 lg:px-12"
+        >
+          <div className="mx-auto max-w-3xl space-y-8">
+            <header className="space-y-2">
+              <h1 className="text-[28px] font-semibold leading-tight tracking-tight text-fg sm:text-[32px]">
+                What changed, and why?
+              </h1>
+              <p className="text-[14.5px] leading-6 text-fg-secondary">
+                Investigate a business problem using your data and documents.
+              </p>
+            </header>
 
-        {/* Active conversation */}
-        {!isEmpty && (
-          <div className="mx-auto max-w-4xl space-y-4">
-            {messages.map((message) => (
-              <MessageBubble key={message.id} message={message} />
-            ))}
+            <section aria-label="Investigation composer" className="space-y-3">
+              <QueryInput
+                value={promptValue}
+                onChange={setPromptValue}
+                onSubmit={handleSubmit}
+                disabled={isStreaming}
+                hasConnection={Boolean(activeConnectionId)}
+                attachments={attachments}
+                onAddAttachments={handleAddAttachments}
+                onRemoveAttachment={(index) =>
+                  setAttachments((prev) => prev.filter((_, i) => i !== index))
+                }
+                mode={mode}
+                onModeChange={setMode}
+                onAttachClick={() => setAttachModalOpen(true)}
+                attachActive={attachModalOpen}
+              />
+
+              {!activeConnectionId && attachments.length === 0 && (
+                <p className="text-[12.5px] text-muted-fg">
+                  No database is selected. Attach a PDF, CSV, or Parquet file for document analysis, or{" "}
+                  <Link href="/connections" className="text-accent underline underline-offset-4 hover:text-accent-strong">
+                    add a database connection
+                  </Link>
+                  .
+                </p>
+              )}
+            </section>
+
+            {/* Compact starter workflow rows */}
+            <section aria-label="Starter workflows" className="space-y-2">
+              <h2 className="text-[12px] font-medium text-muted-fg">Common workflows</h2>
+              <div className="divide-y divide-border rounded-[6px] border border-border bg-panel">
+                {STARTER_WORKFLOWS.map((wf) => {
+                  const inner = (
+                    <>
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] font-medium text-fg">{wf.title}</p>
+                        <p className="mt-0.5 truncate text-[12.5px] text-muted-fg">{wf.detail}</p>
+                      </div>
+                      <ArrowRight className="h-4 w-4 shrink-0 text-muted-fg transition-transform group-hover:translate-x-0.5 group-hover:text-accent" />
+                    </>
+                  );
+
+                  if (wf.action === "link" && wf.href) {
+                    return (
+                      <Link
+                        key={wf.title}
+                        href={wf.href}
+                        className="group flex items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-panel-secondary"
+                      >
+                        {inner}
+                      </Link>
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={wf.title}
+                      type="button"
+                      onClick={() => {
+                        if (wf.prompt) setPromptValue(wf.prompt);
+                        if (wf.action === "attach") setAttachModalOpen(true);
+                      }}
+                      className="group flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-panel-secondary"
+                    >
+                      {inner}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Real recent investigations (shown only when present) */}
+            {recentItems.length > 0 && (
+              <section aria-label="Recent investigations" className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[12px] font-medium text-muted-fg">Recent investigations</h2>
+                  <Link href="/investigations" className="text-[12px] text-accent hover:underline">
+                    View all
+                  </Link>
+                </div>
+                <div className="divide-y divide-border rounded-[6px] border border-border bg-panel">
+                  {recentItems.map((inv) => (
+                    <Link
+                      key={inv.id}
+                      href={`/investigations/${inv.id}`}
+                      className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px] transition-colors hover:bg-panel-secondary"
+                    >
+                      <span className="truncate font-medium text-fg">{inv.title}</span>
+                      <span className="shrink-0 font-mono text-[11px] text-muted-fg">
+                        {inv.status} · {formatDate(inv.created_at)}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
-        )}
-
-        {/* Streaming state */}
-        <div className="mx-auto mt-4 max-w-4xl space-y-4">
-          {isStreaming && <ThinkingSteps steps={currentSteps} />}
-          {businessContext && (
-            <DocumentEvidencePanel
-              businessContext={businessContext}
-              filename={documentParsed?.filename}
-              warnings={documentParsed?.warnings}
-            />
-          )}
-          {currentResults && (
-            <ResultsPanel results={currentResults} dashboard={currentDashboard} />
-          )}
         </div>
-
-        {/* Jump-to-bottom pill */}
-        {isStreaming && !autoScroll && (
-          <div className="sticky bottom-4 mt-4 flex justify-center">
-            <button
-              type="button"
-              onClick={() => {
-                shouldStickRef.current = true;
-                setAutoScroll(true);
-                messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-              }}
-              className="inline-flex items-center gap-2 rounded-full border border-white/14 bg-[rgba(10,15,28,0.96)] px-4 py-2 text-xs text-fg shadow-card backdrop-blur transition hover:border-white/20"
+      ) : (
+        /* Active investigation workspace: central canvas + optional collapsible evidence inspector */
+        <>
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            <div
+              ref={scrollContainerRef}
+              className="min-h-0 flex-1 overflow-y-auto px-4 py-6 md:px-6 lg:px-8"
             >
-              <ChevronDown className="h-3.5 w-3.5" />
-              Jump to latest
-            </button>
+              <div className="mx-auto max-w-4xl space-y-5">
+                {hasInspectorContent && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setInspectorOpen((v) => !v)}
+                      className="inline-flex items-center gap-1.5 rounded-[4px] border border-border bg-panel px-2.5 py-1 text-[12px] text-fg-secondary hover:border-border-strong hover:text-fg"
+                    >
+                      {inspectorOpen ? (
+                        <>
+                          <PanelRightClose className="h-3.5 w-3.5" />
+                          Hide evidence inspector
+                        </>
+                      ) : (
+                        <>
+                          <PanelRightOpen className="h-3.5 w-3.5" />
+                          Show evidence inspector
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+
+                <div className="space-y-4">
+                  {messages.map((message) => (
+                    <MessageBubble key={message.id} message={message} />
+                  ))}
+                </div>
+
+                {isStreaming && <ThinkingSteps steps={currentSteps} />}
+
+                {hasInspectorContent && inspectorOpen && businessContext && (
+                  <div className="xl:hidden">
+                    <DocumentEvidencePanel
+                      businessContext={businessContext}
+                      filename={documentParsed?.filename}
+                      warnings={documentParsed?.warnings}
+                    />
+                  </div>
+                )}
+
+                {currentResults && (
+                  <ResultsPanel results={currentResults} dashboard={currentDashboard} />
+                )}
+
+                {isStreaming && !autoScroll && (
+                  <div className="sticky bottom-4 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        shouldStickRef.current = true;
+                        setAutoScroll(true);
+                        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-[4px] border border-border-strong bg-panel px-3 py-1.5 text-[12px] text-fg shadow-overlay"
+                    >
+                      <ChevronDown className="h-3.5 w-3.5" />
+                      Jump to latest
+                    </button>
+                  </div>
+                )}
+
+                <div ref={messagesEndRef} />
+              </div>
+            </div>
+
+            {hasInspectorContent && inspectorOpen && businessContext && (
+              <aside
+                aria-label="Evidence inspector"
+                className="no-print hidden w-96 shrink-0 overflow-y-auto border-l border-border bg-bg-nav p-4 xl:block"
+              >
+                <DocumentEvidencePanel
+                  businessContext={businessContext}
+                  filename={documentParsed?.filename}
+                  warnings={documentParsed?.warnings}
+                />
+              </aside>
+            )}
           </div>
-        )}
 
-        <div ref={messagesEndRef} />
-      </div>
+          <div className="no-print shrink-0 border-t border-border bg-bg-nav px-4 py-3 md:px-6 lg:px-8">
+            <div className="mx-auto max-w-4xl">
+              <QueryInput
+                value={promptValue}
+                onChange={setPromptValue}
+                onSubmit={handleSubmit}
+                disabled={isStreaming}
+                hasConnection={Boolean(activeConnectionId)}
+                attachments={attachments}
+                onAddAttachments={handleAddAttachments}
+                onRemoveAttachment={(index) =>
+                  setAttachments((prev) => prev.filter((_, i) => i !== index))
+                }
+                mode={mode}
+                onModeChange={setMode}
+                onAttachClick={() => setAttachModalOpen(true)}
+                attachActive={attachModalOpen}
+              />
+            </div>
+          </div>
+        </>
+      )}
 
-      {/* Pinned unified multimodal composer */}
-      <div className="no-print shrink-0 border-t border-white/8 bg-[rgba(8,12,24,0.92)] px-4 py-3 backdrop-blur-2xl md:px-6 lg:px-8">
-        <div className="mx-auto max-w-4xl">
-          <QueryInput
-            value={promptValue}
-            onChange={setPromptValue}
-            onSubmit={handleSubmit}
-            disabled={isStreaming}
-            hasConnection={Boolean(activeConnectionId)}
-            attachments={attachments}
-            onAddAttachments={handleAddAttachments}
-            onRemoveAttachment={(index) =>
-              setAttachments((prev) => prev.filter((_, i) => i !== index))
-            }
-            mode={mode}
-            onModeChange={setMode}
-            onAttachClick={() => setAttachModalOpen(true)}
-            attachActive={attachModalOpen}
-          />
-        </div>
-      </div>
-
-      {/* Unclipped modal dialog for file selection */}
       {attachModalOpen && (
         <PdfUploadButton
+          onAttach={(files) => {
+            handleAddAttachments(files);
+            setAttachModalOpen(false);
+          }}
           existingFiles={attachments}
-          onAttach={(files) => setAttachments(files)}
           isStreaming={isStreaming}
           onClose={() => setAttachModalOpen(false)}
         />

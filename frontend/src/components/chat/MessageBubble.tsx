@@ -12,7 +12,7 @@ export function MessageBubble({ message }: { message: Message }) {
     <div className={cn("flex gap-3", isUser ? "flex-row-reverse" : "flex-row")}>
       {/* Avatar */}
       <div className={cn(
-        "mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border",
+        "mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border",
         isUser
           ? "border-accent/30 bg-accent/15"
           : "border-blue/25 bg-blue/10"
@@ -25,10 +25,10 @@ export function MessageBubble({ message }: { message: Message }) {
       {/* Bubble */}
       <div
         className={cn(
-          "max-w-[min(42rem,calc(100%-3rem))] rounded-2xl border px-5 py-4 shadow-card",
+          "max-w-[min(42rem,calc(100%-3rem))] rounded-[6px] border px-5 py-4 ",
           isUser
             ? "rounded-tr-sm border-accent/18 bg-[linear-gradient(145deg,rgba(60,46,14,0.75),rgba(30,22,8,0.9))]"
-            : "rounded-tl-sm border-white/8 bg-[rgba(14,19,36,0.92)]"
+            : "rounded-tl-sm border-border bg-panel"
         )}
       >
         {/* Role label */}

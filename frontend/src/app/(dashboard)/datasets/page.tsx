@@ -82,7 +82,7 @@ export default function DatasetsPage() {
   return (
     <div className="space-y-6 px-4 py-6 md:px-6 lg:px-8">
       <Card>
-        <CardHeader className="border-b border-white/10">
+        <CardHeader className="border-b border-border">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
               <Badge className="border-accent/20 bg-accent/10 text-accent">Dataset management</Badge>
@@ -125,7 +125,7 @@ function Metric({
   icon: React.ComponentType<{ className?: string }>;
 }) {
   return (
-    <div className="rounded-[22px] border border-white/10 bg-[rgba(10,16,27,0.9)] px-4 py-4">
+    <div className="rounded-[22px] border border-border bg-[rgba(10,16,27,0.9)] px-4 py-4">
       <div className="flex items-center gap-2">
         <Icon className="h-4 w-4 text-accent" />
         <p className="text-[10px] uppercase tracking-[0.22em] text-muted-fg">{label}</p>
@@ -178,7 +178,7 @@ function UploadSection({
           <p className="mt-2 text-xs text-muted-fg">CSV, TSV, or JSON files</p>
         </div>
         {error && (
-          <div className="mt-3 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-400">
+          <div className="mt-3 rounded-[6px] border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-400">
             {error}
           </div>
         )}
@@ -213,18 +213,18 @@ function DatasetList({
           <p className="text-sm text-muted-fg">Loading datasets...</p>
         ) : datasets.length ? (
           datasets.map((dataset) => (
-            <div key={dataset.id} className="rounded-[24px] border border-white/10 bg-[rgba(10,16,27,0.9)] p-4">
+            <div key={dataset.id} className="rounded-[24px] border border-border bg-[rgba(10,16,27,0.9)] p-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="truncate font-medium text-fg">{dataset.name}</p>
                   <p className="mt-1 text-xs text-muted-fg">{dataset.filename}</p>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    <Badge className="border-white/10 bg-white/6 text-fg/80">{dataset.source_type}</Badge>
+                    <Badge className="border-border bg-white/6 text-fg-secondary">{dataset.source_type}</Badge>
                     {dataset.row_count != null && (
-                      <Badge className="border-white/10 bg-white/6 text-fg/80">{dataset.row_count} rows</Badge>
+                      <Badge className="border-border bg-white/6 text-fg-secondary">{dataset.row_count} rows</Badge>
                     )}
                     {dataset.column_count != null && (
-                      <Badge className="border-white/10 bg-white/6 text-fg/80">{dataset.column_count} cols</Badge>
+                      <Badge className="border-border bg-white/6 text-fg-secondary">{dataset.column_count} cols</Badge>
                     )}
                   </div>
                 </div>
@@ -281,7 +281,7 @@ function PreviewPanel({ preview, isLoading }: { preview: TablePreviewResponse | 
         <CardDescription>{preview.table_name} preview, showing {rows.length} row{rows.length === 1 ? "" : "s"}</CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="overflow-hidden rounded-[20px] border border-white/10">
+        <div className="overflow-hidden rounded-[20px] border border-border">
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-white/10 text-sm">
               <thead className="bg-white/5 text-left text-[10px] uppercase tracking-[0.2em] text-muted-fg">

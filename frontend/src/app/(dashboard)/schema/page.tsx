@@ -49,7 +49,7 @@ export default function SchemaPage() {
   return (
     <div className="space-y-6 px-4 py-6 md:px-6 lg:px-8">
       <Card>
-        <CardHeader className="border-b border-white/10">
+        <CardHeader className="border-b border-border">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
               <Badge className="border-accent/20 bg-accent/10 text-accent">Schema explorer</Badge>
@@ -82,7 +82,7 @@ export default function SchemaPage() {
                   "flex w-full items-center justify-between rounded-[24px] border px-4 py-4 text-left transition-[background-color,border-color,transform]",
                   activeConnectionId === connection.id
                     ? "border-white/16 bg-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
-                    : "border-white/10 bg-[rgba(10,16,27,0.9)] hover:border-white/14 hover:bg-white/8"
+                    : "border-border bg-[rgba(10,16,27,0.9)] hover:border-white/14 hover:bg-white/8"
                 )}
               >
                 <div>
@@ -129,7 +129,7 @@ export default function SchemaPage() {
                 <CardDescription>Compressed schema text used by the SQL generation workflow.</CardDescription>
               </CardHeader>
               <CardContent>
-                <pre className="overflow-x-auto whitespace-pre-wrap rounded-[24px] border border-white/10 bg-[rgba(9,15,25,0.9)] p-4 font-mono text-[11px] leading-5 text-fg/90">
+                <pre className="overflow-x-auto whitespace-pre-wrap rounded-[24px] border border-border bg-[rgba(9,15,25,0.9)] p-4 font-mono text-[11px] leading-5 text-fg/90">
                   {schemaQuery.data.prompt_string}
                 </pre>
               </CardContent>
@@ -153,7 +153,7 @@ function MetricTile({
   icon: React.ComponentType<{ className?: string }>;
 }) {
   return (
-    <div className="rounded-[22px] border border-white/10 bg-[rgba(10,16,27,0.9)] px-4 py-4">
+    <div className="rounded-[22px] border border-border bg-[rgba(10,16,27,0.9)] px-4 py-4">
       <div className="flex items-center gap-2">
         <Icon className="h-4 w-4 text-accent" />
         <p className="text-[10px] uppercase tracking-[0.22em] text-muted-fg">{label}</p>

@@ -1,330 +1,395 @@
 import Link from "next/link";
 import {
-  ArrowRight, Database, ShieldCheck, Sparkles, Workflow,
-  SearchCode, Zap, TrendingUp, Clock, GitMerge, BarChart3,
-  ChevronRight, Play,
+  ArrowRight, Database, ShieldCheck, Workflow,
+  SearchCode, GitMerge, TrendingDown, TrendingUp,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { ChartPreview } from "@/components/landing/ChartPreview";
 
-/* ─── Static data ─────────────────────────────────────────────────── */
+/* ─── Synthetic replay demo data ───────────────────────────────────────── */
 
-const STATS = [
-  { value: "4-step",   label: "Traceable workflow",   color: "accent" },
-  { value: "100%",     label: "SQL-grounded answers",  color: "blue"   },
-  { value: "Exact",    label: "Metric replay",         color: "purple" },
-  { value: "Zero",     label: "Fabricated numbers",    color: "green"  },
+const REPLAY_CELLS = [
+  {
+    label: "Segment A",
+    metric: "Revenue",
+    v1: 2_400_000,
+    v2: 2_100_000,
+    delta: -300_000,
+    pct: -12.5,
+    driver: "Data change",
+    color: "text-danger",
+  },
+  {
+    label: "Segment B",
+    metric: "Revenue",
+    v1: 2_100_000,
+    v2: 2_100_000,
+    delta: 0,
+    pct: 0,
+    driver: "No change",
+    color: "text-fg-secondary",
+  },
+  {
+    label: "Segment C",
+    metric: "Revenue",
+    v1: 2_220_000,
+    v2: 2_100_000,
+    delta: -120_000,
+    pct: -5.4,
+    driver: "Definition drift",
+    color: "text-warning",
+  },
+  {
+    label: "Segment D",
+    metric: "Revenue",
+    v1: 1_800_000,
+    v2: 1_800_000,
+    delta: 0,
+    pct: 0,
+    driver: "No change",
+    color: "text-fg-secondary",
+  },
 ];
 
-const FEATURES = [
+const ATTRIBUTION = [
+  { label: "Segment A — data change", value: -300_000, pct: 70.9 },
+  { label: "Segment C — definition drift", value: -120_000, pct: 28.4 },
+  { label: "Segments B, D — unchanged", value: 0, pct: 0.7 },
+];
+
+const TOTAL_DELTA = -420_000;
+
+const CAPABILITIES = [
   {
     icon: SearchCode,
-    title: "Schema-aware planning",
-    description: "Reads your table structure first, then picks SQL paths with real context — not guesswork.",
-    color: "accent",
-    glow: "shadow-glow-accent",
-    border: "border-accent/20",
-    bg: "bg-accent/10",
-    text: "text-accent",
+    title: "Schema-aware investigation",
+    description:
+      "Reads your table structure first, then plans SQL paths with real context — not guesswork.",
   },
   {
     icon: Workflow,
-    title: "Full analytical chain",
-    description: "Every answer carries its query steps, intermediate results, and the narrative built on evidence.",
-    color: "blue",
-    glow: "shadow-glow-blue",
-    border: "border-blue/20",
-    bg: "bg-blue/10",
-    text: "text-blue",
+    title: "Four-way historical replay",
+    description:
+      "Separates data drift from definition changes by replaying frozen snapshots at the same point in time.",
   },
   {
     icon: ShieldCheck,
-    title: "Controlled execution",
-    description: "Credential handling, guarded SQL execution, and explicit connection management.",
-    color: "purple",
-    glow: "shadow-[0_0_30px_rgba(167,139,250,0.15)]",
-    border: "border-purple/20",
-    bg: "bg-purple/10",
-    text: "text-purple",
+    title: "Evidence-bound conclusions",
+    description:
+      "Every answer cites page-verified documents, executed SQL, or immutable snapshot hashes.",
   },
   {
     icon: GitMerge,
-    title: "Immutable history",
-    description: "Reproduce any reported number from frozen inputs. Separate data drift from definition changes.",
-    color: "green",
-    glow: "shadow-glow-green",
-    border: "border-success/20",
-    bg: "bg-success/10",
-    text: "text-success",
+    title: "Metric contracts and lineage",
+    description:
+      "Define invariants, trace version-bound dependency graphs, and promote definitions safely.",
   },
   {
-    icon: TrendingUp,
-    title: "Live metric contracts",
-    description: "Version your data invariants and gate changes with SQL regression tests automatically.",
-    color: "blue",
-    glow: "shadow-glow-blue",
-    border: "border-blue/20",
-    bg: "bg-blue/10",
-    text: "text-blue",
+    icon: Database,
+    title: "Connected or document-only",
+    description:
+      "Works against a live database, uploaded CSVs and Parquet files, or business PDFs alone.",
   },
   {
-    icon: BarChart3,
-    title: "Dashboard evidence",
-    description: "Multi-panel dashboards assembled from query evidence, not static configurations.",
-    color: "accent",
-    glow: "shadow-glow-accent",
-    border: "border-accent/20",
-    bg: "bg-accent/10",
-    text: "text-accent",
+    icon: TrendingDown,
+    title: "Anomaly and incident tracking",
+    description:
+      "Monitors metric contracts automatically and surfaces evidence-bound incidents when they breach.",
   },
 ];
 
-const WORKFLOW_STEPS = [
-  { step: "01", title: "Inspect schema",       description: "Reads table structure and active connection context.",    icon: Database,   color: "text-blue" },
-  { step: "02", title: "Plan query tasks",      description: "Breaks the question into discrete, traceable SQL tasks.", icon: Workflow,   color: "text-purple" },
-  { step: "03", title: "Execute & analyze",     description: "Runs best-fit SQL and analyzes the returned evidence.",   icon: Play,       color: "text-accent" },
-  { step: "04", title: "Write narrative",       description: "Produces a business explanation grounded in the output.", icon: Sparkles,   color: "text-success" },
-];
+function fmt(n: number) {
+  if (Math.abs(n) >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
+  if (Math.abs(n) >= 1_000) return `$${(n / 1_000).toFixed(0)}K`;
+  return `$${n}`;
+}
 
-const EXAMPLE_QUESTIONS = [
-  "Why did revenue drop last quarter?",
-  "Which products have the highest return rate?",
-  "Show anomalies in this week's orders",
-  "What if we raise prices by 15%?",
-];
+function fmtPct(n: number) {
+  if (n === 0) return "—";
+  return `${n > 0 ? "+" : ""}${n.toFixed(1)}%`;
+}
 
-/* ─── Component ───────────────────────────────────────────────────── */
+/* ─── Page ──────────────────────────────────────────────────────────────── */
 
 export default function LandingPage() {
   return (
-    <main className="relative min-h-screen overflow-x-hidden">
-      {/* Background grid */}
-      <div className="pointer-events-none fixed inset-0 bg-grid opacity-40" />
-
-      {/* Ambient glows */}
-      <div className="pointer-events-none fixed left-1/4 top-0 h-[600px] w-[600px] -translate-x-1/2 rounded-full bg-blue/[0.06] blur-[120px]" />
-      <div className="pointer-events-none fixed right-0 top-1/3 h-[500px] w-[500px] rounded-full bg-accent/[0.05] blur-[120px]" />
-      <div className="pointer-events-none fixed bottom-0 left-1/2 h-[400px] w-[800px] -translate-x-1/2 rounded-full bg-purple/[0.04] blur-[120px]" />
-
-      <div className="relative mx-auto max-w-7xl px-4 md:px-6 lg:px-8">
-
-        {/* ── Nav ─────────────────────────────────────────── */}
-        <header className="flex h-16 items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-accent/30 bg-accent/15 shadow-glow-accent">
-              <Zap className="h-4 w-4 text-accent" />
-            </div>
-            <span className="text-sm font-semibold text-fg">MetricTrace</span>
-            <Badge variant="accent" className="hidden sm:inline-flex">Beta</Badge>
-          </div>
-          <nav className="hidden items-center gap-6 md:flex">
-            {["Features", "How it works", "Pricing"].map((item) => (
-              <a key={item} href="#" className="text-sm text-fg/60 transition hover:text-fg">{item}</a>
-            ))}
-          </nav>
-          <div className="flex items-center gap-3">
+    <div className="min-h-screen bg-bg font-sans text-fg antialiased">
+      {/* Nav */}
+      <header className="sticky top-0 z-40 border-b border-border bg-bg/90 backdrop-blur-[6px]">
+        <div className="mx-auto flex h-12 max-w-6xl items-center justify-between px-6">
+          <Link href="/" className="flex items-center gap-2.5">
+            <span className="inline-block h-2.5 w-2.5 rounded-[2px] bg-accent" />
+            <span className="text-[14px] font-semibold tracking-tight text-fg">MetricTrace</span>
+          </Link>
+          <div className="flex items-center gap-4">
             <Link
               href="/sign-in"
-              className="inline-flex h-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-sm text-fg/80 transition hover:border-white/18 hover:bg-white/8 hover:text-fg"
+              className="text-[13px] text-fg-secondary transition hover:text-fg"
             >
               Sign in
             </Link>
             <Link
-              href="/dashboard"
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-accent/50 bg-accent px-4 text-sm font-medium text-accent-fg shadow-glow-accent transition hover:brightness-110"
+              href="/sign-up"
+              className="inline-flex items-center gap-1.5 rounded-[6px] border border-accent bg-accent px-3.5 py-1.5 text-[13px] font-medium text-accent-fg transition hover:brightness-105"
             >
-              Launch app <ArrowRight className="h-3.5 w-3.5" />
+              Get started
             </Link>
           </div>
-        </header>
+        </div>
+      </header>
 
-        {/* ── Hero ────────────────────────────────────────── */}
-        <section className="pt-20 pb-24 text-center lg:pt-32 lg:pb-32">
-          <div className="mx-auto max-w-4xl">
-            <Badge variant="blue" dot className="mb-6">
-              Decision Intelligence Platform
-            </Badge>
-
-            <h1 className="text-5xl font-semibold leading-[1.05] text-fg md:text-7xl lg:text-8xl">
-              Ask one question.
-              <span className="block mt-2 bg-gradient-to-r from-accent via-warning to-accent bg-[length:200%_auto] bg-clip-text text-transparent animate-gradient-shift">
-                See the proof.
-              </span>
-            </h1>
-
-            <p className="mx-auto mt-7 max-w-2xl text-lg leading-8 text-fg/62">
-              MetricTrace turns a business question into a traceable analytical workflow — schema inspection,
-              SQL execution, evidence review, and a narrative you can defend.
+      {/* Hero */}
+      <section className="border-b border-border">
+        <div className="mx-auto max-w-6xl px-6 py-20 md:py-28">
+          <div className="max-w-2xl">
+            <p className="mb-4 font-mono text-[11px] uppercase tracking-[0.2em] text-accent">
+              Business investigation platform
             </p>
-
-            <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
-              <Link
-                href="/dashboard"
-                className="group inline-flex h-13 items-center justify-center gap-2 rounded-2xl border border-accent/50 bg-accent px-7 text-base font-medium text-accent-fg shadow-glow-accent transition hover:brightness-110"
-              >
-                <Sparkles className="h-4 w-4" />
-                Start analysing
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-              </Link>
+            <h1 className="mb-6 text-[40px] font-semibold leading-[1.1] tracking-tight text-fg md:text-[52px]">
+              Find out why the numbers changed.
+            </h1>
+            <p className="mb-10 max-w-xl text-[16px] leading-7 text-fg-secondary">
+              MetricTrace investigates business metric shifts using deterministic replay, SQL
+              verification, and evidence-cited document analysis. Every conclusion traces back to
+              verified data.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
               <Link
                 href="/sign-up"
-                className="inline-flex h-13 items-center justify-center rounded-2xl border border-white/12 bg-white/5 px-7 text-base text-fg transition hover:border-white/20 hover:bg-white/8"
+                className="inline-flex items-center gap-2 rounded-[6px] border border-accent bg-accent px-5 py-2.5 text-[14px] font-medium text-accent-fg transition hover:brightness-105"
               >
-                Create free account
+                Start investigating
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center gap-2 rounded-[6px] border border-border bg-panel px-5 py-2.5 text-[14px] font-medium text-fg-secondary transition hover:border-border-strong hover:text-fg"
+              >
+                Open workspace
               </Link>
             </div>
+          </div>
+        </div>
+      </section>
 
-            {/* Example questions */}
-            <div className="mt-10 flex flex-wrap justify-center gap-2">
-              {EXAMPLE_QUESTIONS.map((q) => (
+      {/* Investigation workflow steps */}
+      <section className="border-b border-border">
+        <div className="mx-auto max-w-6xl px-6 py-14">
+          <div className="mb-10">
+            <p className="mb-2 font-mono text-[11px] uppercase tracking-[0.2em] text-muted-fg">
+              How it works
+            </p>
+            <h2 className="text-[22px] font-semibold tracking-tight text-fg">
+              Understand → Plan → Execute → Verify → Explain → Monitor
+            </h2>
+          </div>
+
+          <div className="grid gap-px border border-border bg-border md:grid-cols-6">
+            {["Understand", "Plan", "Execute", "Verify", "Explain", "Monitor"].map((step, i) => (
+              <div key={step} className="flex flex-col gap-1.5 bg-bg p-5">
+                <span className="font-mono text-[10px] text-muted-fg">{String(i + 1).padStart(2, "0")}</span>
+                <span className="text-[13px] font-medium text-fg">{step}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Four-way replay demo */}
+      <section className="border-b border-border">
+        <div className="mx-auto max-w-6xl px-6 py-16">
+          <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="mb-2 font-mono text-[11px] uppercase tracking-[0.2em] text-muted-fg">
+                Deterministic replay — synthetic demonstration data
+              </p>
+              <h2 className="text-[20px] font-semibold tracking-tight text-fg">
+                Separate data drift from definition changes
+              </h2>
+              <p className="mt-2 text-[13.5px] text-fg-secondary">
+                MetricTrace replays the same period with four controlled variable combinations.
+                The waterfall below isolates exactly which segment and which cause drove the shift.
+              </p>
+            </div>
+            <div className="rounded-[6px] border border-border bg-panel px-4 py-3">
+              <p className="font-mono text-[11px] text-muted-fg">Total delta</p>
+              <p className="mt-0.5 font-mono text-[22px] font-semibold tabular-nums text-danger">
+                {fmt(TOTAL_DELTA)}
+              </p>
+            </div>
+          </div>
+
+          {/* Replay cells grid */}
+          <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {REPLAY_CELLS.map((cell) => (
+              <div
+                key={cell.label}
+                className="rounded-[6px] border border-border bg-panel p-4"
+              >
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="text-[12px] font-medium text-fg">{cell.label}</span>
+                  <span
+                    className={`font-mono text-[11px] font-semibold ${cell.color}`}
+                  >
+                    {cell.driver}
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10.5px] text-muted-fg">Period 1</span>
+                    <span className="font-mono text-[12px] tabular-nums text-fg-secondary">
+                      {fmt(cell.v1)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10.5px] text-muted-fg">Period 2</span>
+                    <span className="font-mono text-[12px] tabular-nums text-fg-secondary">
+                      {fmt(cell.v2)}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between border-t border-border pt-2">
+                    <span className="font-mono text-[10.5px] text-muted-fg">Change</span>
+                    <div className="flex items-center gap-1.5">
+                      {cell.delta < 0 ? (
+                        <TrendingDown className="h-3 w-3 text-danger" />
+                      ) : cell.delta > 0 ? (
+                        <TrendingUp className="h-3 w-3 text-success" />
+                      ) : null}
+                      <span
+                        className={`font-mono text-[12px] font-semibold tabular-nums ${
+                          cell.delta < 0
+                            ? "text-danger"
+                            : cell.delta > 0
+                              ? "text-success"
+                              : "text-muted-fg"
+                        }`}
+                      >
+                        {fmtPct(cell.pct)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Attribution waterfall */}
+          <div className="rounded-[6px] border border-border bg-panel">
+            <div className="border-b border-border px-5 py-3">
+              <p className="text-[12px] font-semibold text-fg">Attribution waterfall</p>
+            </div>
+            <div className="divide-y divide-border">
+              {ATTRIBUTION.map((row) => (
                 <div
-                  key={q}
-                  className="inline-flex items-center gap-2 rounded-full border border-white/8 bg-white/[0.03] px-4 py-2 text-sm text-fg/60"
+                  key={row.label}
+                  className="flex items-center justify-between gap-4 px-5 py-3"
                 >
-                  <span className="h-1 w-1 rounded-full bg-accent/60" />
-                  {q}
+                  <span className="text-[13px] text-fg-secondary">{row.label}</span>
+                  <div className="flex items-center gap-6">
+                    <div className="hidden w-48 sm:block">
+                      {row.pct > 0 && (
+                        <div className="h-1.5 w-full rounded-full bg-panel-secondary">
+                          <div
+                            className="h-1.5 rounded-full bg-danger opacity-80"
+                            style={{ width: `${row.pct}%` }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                    <span
+                      className={`w-24 text-right font-mono text-[12px] tabular-nums ${
+                        row.value < 0 ? "text-danger" : "text-muted-fg"
+                      }`}
+                    >
+                      {row.value !== 0 ? fmt(row.value) : "—"}
+                    </span>
+                    <span className="w-12 text-right font-mono text-[11px] text-muted-fg">
+                      {row.pct > 0 ? `${row.pct.toFixed(1)}%` : "—"}
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>
-          </div>
-        </section>
-
-        {/* ── Stats bar ───────────────────────────────────── */}
-        <section className="mb-24">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {STATS.map(({ value, label, color }) => {
-              const gradMap: Record<string, string> = {
-                accent: "from-accent/60 via-accent/30 to-transparent",
-                blue:   "from-blue/60 via-blue/30 to-transparent",
-                purple: "from-purple/60 via-purple/30 to-transparent",
-                green:  "from-success/60 via-success/30 to-transparent",
-              };
-              const valMap: Record<string, string> = {
-                accent: "metric-value-accent",
-                blue:   "metric-value-blue",
-                purple: "text-purple",
-                green:  "text-success",
-              };
-              return (
-                <div key={label} className="relative overflow-hidden rounded-2xl border border-white/8 bg-[rgba(14,19,36,0.9)] p-5 shadow-card backdrop-blur-xl">
-                  <div className={`absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r ${gradMap[color]}`} />
-                  <p className={`text-3xl font-semibold tracking-tight ${valMap[color]}`}>{value}</p>
-                  <p className="mt-1.5 text-sm text-muted-fg">{label}</p>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* ── Live chart preview ───────────────────────────── */}
-        <ChartPreview />
-
-        {/* ── Workflow ─────────────────────────────────────── */}
-        <section className="mb-24">
-          <div className="mb-10 text-center">
-            <Badge variant="outline" className="mb-4">How it works</Badge>
-            <h2 className="text-3xl font-semibold text-fg md:text-4xl">
-              Four steps from question to proof
-            </h2>
-            <p className="mx-auto mt-3 max-w-xl text-base text-fg/58">
-              Every analysis follows the same traceable path — no shortcuts, no fabricated numbers.
-            </p>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {WORKFLOW_STEPS.map(({ step, title, description, icon: Icon, color }) => (
-              <div key={step} className="group relative overflow-hidden rounded-2xl border border-white/8 bg-[rgba(14,19,36,0.9)] p-5 shadow-card backdrop-blur-xl transition hover:border-white/14 hover:bg-[rgba(18,24,44,0.95)]">
-                <div className="mb-4 flex items-start justify-between">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5">
-                    <Icon className={`h-4 w-4 ${color}`} />
-                  </div>
-                  <span className="text-[11px] font-semibold text-muted-fg/40">{step}</span>
-                </div>
-                <h3 className="mb-2 text-sm font-semibold text-fg">{title}</h3>
-                <p className="text-sm leading-6 text-fg/58">{description}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* ── Features grid ────────────────────────────────── */}
-        <section className="mb-24">
-          <div className="mb-10 text-center">
-            <Badge variant="outline" className="mb-4">Capabilities</Badge>
-            <h2 className="text-3xl font-semibold text-fg md:text-4xl">
-              Built for teams that need to trust their numbers
-            </h2>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {FEATURES.map(({ icon: Icon, title, description, glow, border, bg, text }) => (
-              <div
-                key={title}
-                className={`group relative overflow-hidden rounded-2xl border ${border} bg-[rgba(14,19,36,0.9)] p-6 shadow-card backdrop-blur-xl transition hover:${glow}`}
-              >
-                <div className={`mb-5 flex h-11 w-11 items-center justify-center rounded-xl border ${border} ${bg}`}>
-                  <Icon className={`h-5 w-5 ${text}`} />
-                </div>
-                <h3 className="mb-2 text-sm font-semibold text-fg">{title}</h3>
-                <p className="text-sm leading-6 text-fg/60">{description}</p>
-                <div className={`mt-5 flex items-center gap-1 text-[11px] font-medium ${text} opacity-0 transition group-hover:opacity-100`}>
-                  Explore <ChevronRight className="h-3 w-3" />
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* ── CTA banner ───────────────────────────────────── */}
-        <section className="mb-24">
-          <div className="relative overflow-hidden rounded-3xl border border-accent/20 bg-[rgba(14,19,36,0.94)] p-10 shadow-glow-accent backdrop-blur-xl text-center">
-            {/* Ambient glow inside banner */}
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-accent/8 via-transparent to-blue/5" />
-            <div className="pointer-events-none absolute -top-20 left-1/2 h-40 w-80 -translate-x-1/2 rounded-full bg-accent/10 blur-[60px]" />
-
-            <div className="relative">
-              <Badge variant="accent" dot className="mb-6">Ready to start</Badge>
-              <h2 className="text-3xl font-semibold text-fg md:text-5xl">
-                Stop trusting dashboards.
-                <span className="block mt-1 metric-value-accent">Start verifying them.</span>
-              </h2>
-              <p className="mx-auto mt-5 max-w-xl text-base text-fg/60">
-                Connect your database in under a minute and ask your first evidence-backed question.
-              </p>
-              <div className="mt-8 flex flex-wrap justify-center gap-4">
-                <Link
-                  href="/dashboard"
-                  className="inline-flex h-12 items-center gap-2 rounded-2xl border border-accent/50 bg-accent px-8 text-sm font-medium text-accent-fg shadow-glow-accent transition hover:brightness-110"
-                >
-                  <Zap className="h-4 w-4" />
-                  Open dashboard
-                </Link>
-                <Link
-                  href="/sign-up"
-                  className="inline-flex h-12 items-center gap-2 rounded-2xl border border-white/12 bg-white/5 px-8 text-sm text-fg transition hover:bg-white/8"
-                >
-                  Create account — free forever
-                </Link>
+            <div className="border-t border-border-strong px-5 py-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[13px] font-semibold text-fg">Total explained</span>
+                <span className="font-mono text-[14px] font-semibold tabular-nums text-danger">
+                  {fmt(TOTAL_DELTA)}
+                </span>
               </div>
             </div>
           </div>
-        </section>
 
-        {/* ── Footer ───────────────────────────────────────── */}
-        <footer className="flex flex-col items-center gap-3 border-t border-white/8 py-10 text-center sm:flex-row sm:justify-between">
-          <div className="flex items-center gap-2">
-            <Zap className="h-3.5 w-3.5 text-accent" />
-            <span className="text-sm font-medium text-fg/60">MetricTrace</span>
+          <p className="mt-3 font-mono text-[10.5px] text-muted-fg">
+            Synthetic data for demonstration purposes only. All numbers are fixed constants, not live queries.
+          </p>
+        </div>
+      </section>
+
+      {/* Capabilities */}
+      <section className="border-b border-border">
+        <div className="mx-auto max-w-6xl px-6 py-16">
+          <div className="mb-10">
+            <p className="mb-2 font-mono text-[11px] uppercase tracking-[0.2em] text-muted-fg">
+              Capabilities
+            </p>
+            <h2 className="text-[22px] font-semibold tracking-tight text-fg">
+              Deterministic tools, not decorative AI
+            </h2>
           </div>
-          <p className="text-xs text-muted-fg">Time travel for business metrics. Evidence first, always.</p>
-          <div className="flex gap-4">
-            {["Privacy", "Terms", "Docs"].map((item) => (
-              <a key={item} href="#" className="text-xs text-muted-fg transition hover:text-fg">{item}</a>
+
+          <div className="grid gap-px border border-border bg-border sm:grid-cols-2 lg:grid-cols-3">
+            {CAPABILITIES.map(({ icon: Icon, title, description }) => (
+              <div key={title} className="bg-bg p-6">
+                <Icon className="mb-4 h-5 w-5 text-accent" strokeWidth={1.6} />
+                <h3 className="mb-2 text-[14px] font-semibold text-fg">{title}</h3>
+                <p className="text-[13px] leading-6 text-fg-secondary">{description}</p>
+              </div>
             ))}
           </div>
-        </footer>
+        </div>
+      </section>
 
-      </div>
-    </main>
+      {/* CTA */}
+      <section>
+        <div className="mx-auto max-w-6xl px-6 py-20">
+          <div className="max-w-xl">
+            <h2 className="mb-4 text-[28px] font-semibold tracking-tight text-fg">
+              Every conclusion traces back to verified data.
+            </h2>
+            <p className="mb-8 text-[14.5px] leading-7 text-fg-secondary">
+              Connect a database, upload documents, or ask a plain-language question.
+              MetricTrace plans the investigation, cites every number, and shows its work.
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <Link
+                href="/sign-up"
+                className="inline-flex items-center gap-2 rounded-[6px] border border-accent bg-accent px-5 py-2.5 text-[14px] font-medium text-accent-fg transition hover:brightness-105"
+              >
+                Start investigating
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center gap-2 rounded-[6px] border border-border bg-panel px-5 py-2.5 text-[14px] font-medium text-fg-secondary transition hover:border-border-strong hover:text-fg"
+              >
+                Open workspace
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Footer */}
+      <footer className="border-t border-border">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
+          <div className="flex items-center gap-2">
+            <span className="inline-block h-2 w-2 rounded-[1px] bg-accent" />
+            <span className="text-[12px] text-muted-fg">MetricTrace</span>
+          </div>
+          <p className="text-[12px] text-muted-fg">
+            Business investigation and data reliability platform
+          </p>
+        </div>
+      </footer>
+    </div>
   );
 }

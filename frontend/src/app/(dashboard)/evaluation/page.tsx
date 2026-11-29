@@ -36,7 +36,7 @@ export default function EvaluationPage() {
   return (
     <div className="space-y-6 px-4 py-6 md:px-6 lg:px-8">
       <Card>
-        <CardHeader className="border-b border-white/10">
+        <CardHeader className="border-b border-border">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
               <Badge className="border-accent/20 bg-accent/10 text-accent">Evaluation & Benchmarks</Badge>
@@ -58,14 +58,14 @@ export default function EvaluationPage() {
         <BenchmarkCard title="EDA Correctness" description="Trend and anomaly detection" result={results.eda} isRunning={running === "eda"} onRun={() => runBenchmark("eda")} />
         <BenchmarkCard title="NLP Sentiment" description="Sentiment classification accuracy" result={results.nlp} isRunning={running === "nlp"} onRun={() => runBenchmark("nlp")} />
       </div>
-      {error && <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-400">{error}</div>}
+      {error && <div className="rounded-[6px] border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-400">{error}</div>}
     </div>
   );
 }
 
 function EvalMetric({ label, value, icon: Icon }: { label: string; value: string; icon: React.ComponentType<{ className?: string }> }) {
   return (
-    <div className="rounded-[22px] border border-white/10 bg-[rgba(10,16,27,0.9)] px-4 py-4">
+    <div className="rounded-[22px] border border-border bg-[rgba(10,16,27,0.9)] px-4 py-4">
       <div className="flex items-center gap-2">
         <Icon className="h-4 w-4 text-accent" />
         <p className="text-[10px] uppercase tracking-[0.22em] text-muted-fg">{label}</p>
@@ -102,7 +102,7 @@ function BenchmarkCard({ title, description, result, isRunning, onRun }: {
             </div>
             <div className="flex items-center justify-between">
               <span className="text-sm text-muted-fg">Time</span>
-              <span className="text-xs text-fg/70">{result.total_time_ms}ms</span>
+              <span className="text-xs text-fg-secondary">{result.total_time_ms}ms</span>
             </div>
             {result.mode === "deterministic_contract" && (
               <p className="text-xs leading-5 text-muted-fg">

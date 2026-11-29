@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 function StatusRow({ result, fallbackLabel }: { result: QueryResult; fallbackLabel: string }) {
   if (!result.success) {
     return (
-      <div className="flex items-start gap-2.5 rounded-xl border border-danger/20 bg-danger/8 px-4 py-3">
+      <div className="flex items-start gap-2.5 rounded-[6px] border border-danger/20 bg-danger/8 px-4 py-3">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
         <div>
           <p className="text-sm font-medium text-danger/90">Query step failed</p>
@@ -24,14 +24,14 @@ function StatusRow({ result, fallbackLabel }: { result: QueryResult; fallbackLab
   }
   if (!result.rows.length) {
     return (
-      <div className="flex items-center gap-2.5 rounded-xl border border-white/8 bg-white/[0.03] px-4 py-3">
+      <div className="flex items-center gap-2.5 rounded-[6px] border border-border bg-panel px-4 py-3">
         <Info className="h-4 w-4 shrink-0 text-muted-fg" />
         <span className="text-sm text-muted-fg">No rows returned — query ran successfully.</span>
       </div>
     );
   }
   return (
-    <div className="flex items-center gap-2.5 rounded-xl border border-success/20 bg-success/8 px-4 py-3">
+    <div className="flex items-center gap-2.5 rounded-[6px] border border-success/20 bg-success/8 px-4 py-3">
       <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
       <span className="text-sm text-success/90">{fallbackLabel}</span>
     </div>
@@ -41,12 +41,12 @@ function StatusRow({ result, fallbackLabel }: { result: QueryResult; fallbackLab
 /* ─── SQL block ────────────────────────────────────────────────── */
 function SqlBlock({ sql }: { sql: string }) {
   return (
-    <div className="rounded-2xl border border-white/8 bg-[rgba(8,12,24,0.95)]">
-      <div className="flex items-center gap-2 border-b border-white/6 px-4 py-2.5">
-        <Code2 className="h-3.5 w-3.5 text-blue/60" />
-        <span className="text-[10px] uppercase tracking-[0.24em] text-muted-fg/70">SQL used</span>
+    <div className="rounded-[6px] border border-border bg-panel">
+      <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
+        <Code2 className="h-3.5 w-3.5 text-fg-secondary" />
+        <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-fg">SQL used</span>
       </div>
-      <pre className="overflow-x-auto px-4 py-3 font-mono text-[11.5px] leading-6 text-fg/85 [scrollbar-width:thin]">
+      <pre className="overflow-x-auto px-4 py-3 font-mono text-[11.5px] leading-6 text-fg-secondary [scrollbar-width:thin]">
         {sql}
       </pre>
     </div>
@@ -56,7 +56,7 @@ function SqlBlock({ sql }: { sql: string }) {
 /* ─── Section header ───────────────────────────────────────────── */
 function SectionHeader({ title, description, badge }: { title: string; description: string; badge?: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/8 px-6 py-5">
+    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-6 py-5">
       <div>
         <div className="flex items-center gap-2">
           <h3 className="text-base font-semibold text-fg">{title}</h3>
@@ -87,7 +87,7 @@ export function ResultsPanel({
     <div className="max-w-4xl space-y-4">
 
       {/* Primary result */}
-      <div className="overflow-hidden rounded-2xl border border-white/8 bg-[rgba(14,19,36,0.92)] shadow-card backdrop-blur-xl">
+      <div className="overflow-hidden rounded-[6px] border border-border bg-panel">
         <SectionHeader
           title="Query results"
           description="Primary result — the data, SQL, and execution status."
@@ -118,8 +118,8 @@ export function ResultsPanel({
           {first.rows.length > 0 && (
             <div>
               <div className="mb-2 flex items-center gap-2">
-                <Table2 className="h-3.5 w-3.5 text-muted-fg/60" />
-                <span className="text-[10px] uppercase tracking-[0.22em] text-muted-fg/60">Result table</span>
+                <Table2 className="h-3.5 w-3.5 text-muted-fg" />
+                <span className="text-[10px] uppercase tracking-[0.22em] text-muted-fg">Result table</span>
               </div>
               <DataTable rows={first.rows} columns={first.columns} />
             </div>
@@ -132,10 +132,10 @@ export function ResultsPanel({
         const rc = result.rowCount ?? result.rows.length;
         const rl = `${rc} ${rc === 1 ? "row" : "rows"} returned`;
         return (
-          <div key={result.taskId} className="overflow-hidden rounded-2xl border border-white/8 bg-[rgba(14,19,36,0.92)] shadow-card backdrop-blur-xl">
-            <div className="border-b border-white/8 px-6 py-4">
+          <div key={result.taskId} className="overflow-hidden rounded-[6px] border border-border bg-panel">
+            <div className="border-b border-border px-6 py-4">
               <div className="flex items-center gap-2">
-                <BarChart3 className="h-4 w-4 text-muted-fg/60" />
+                <BarChart3 className="h-4 w-4 text-muted-fg" />
                 <h3 className="text-sm font-semibold text-fg">{result.taskDescription}</h3>
               </div>
             </div>
