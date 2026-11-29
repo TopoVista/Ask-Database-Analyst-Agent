@@ -269,6 +269,16 @@ def build_server():
             return {"ok": False, "error": {"code": "dataset_versions_rejected", "message": str(exc)[:512]}}
 
     @server.tool()
+    def list_metrics(workspace_id: str) -> dict:
+        """List metric identities available to the configured authenticated tenant."""
+        try:
+            return {"ok": True, "metrics": _remote_client().list_metrics(workspace_id)}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "metrics_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
     def get_replay_status(replay_id: str) -> dict:
         """Read one authorized persisted replay without changing its state."""
         try:

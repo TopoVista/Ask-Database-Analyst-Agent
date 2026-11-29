@@ -76,6 +76,17 @@ class MetricTraceClient:
             "GET", f"/api/v1/metrictrace/replay-options?workspace_id={quote(workspace_id, safe='')}"
         )["dataset_versions"]
 
+    def list_metrics(self, workspace_id: str) -> list[dict[str, str]]:
+        """List unique metric identities available to authorized replay definitions."""
+        options = self._request(
+            "GET", f"/api/v1/metrictrace/replay-options?workspace_id={quote(workspace_id, safe='')}"
+        )
+        metrics = {
+            item["metric_id"]: {"id": item["metric_id"], "name": item["metric_name"]}
+            for item in options["metric_definitions"]
+        }
+        return [metrics[metric_id] for metric_id in sorted(metrics)]
+
     def capture_snapshot(self, workspace_id: str, source_id: str) -> dict[str, Any]:
         """Queue an authorized PostgreSQL capture; this changes remote state."""
         return self._request(

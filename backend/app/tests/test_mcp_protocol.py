@@ -50,6 +50,7 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
                 "inspect_sql_lineage",
                 "list_data_sources",
                 "list_dataset_versions",
+                "list_metrics",
                 "generate_investigation_report",
                 "get_replay_status",
                 "validate_cdc_events",
@@ -92,6 +93,8 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
             assert "remote_configuration_required" in _content(sources)
             versions = await session.call_tool("list_dataset_versions", {"workspace_id": "workspace-id"})
             assert "remote_configuration_required" in _content(versions)
+            metrics = await session.call_tool("list_metrics", {"workspace_id": "workspace-id"})
+            assert "remote_configuration_required" in _content(metrics)
             capture = await session.call_tool(
                 "capture_snapshot", {"workspace_id": "workspace-id", "source_id": "source-id"}
             )

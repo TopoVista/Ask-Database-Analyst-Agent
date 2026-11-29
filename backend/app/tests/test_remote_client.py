@@ -66,6 +66,22 @@ def test_remote_client_lists_workspace_scoped_sources_and_versions(monkeypatch):
     ]
 
 
+def test_remote_client_lists_unique_metrics_from_authorized_definitions(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    monkeypatch.setattr(client, "_request", lambda method, path, json=None: {
+        "metric_definitions": [
+            {"metric_id": "metric-b", "metric_name": "Beta"},
+            {"metric_id": "metric-a", "metric_name": "Alpha"},
+            {"metric_id": "metric-a", "metric_name": "Alpha"},
+        ]
+    })
+
+    assert client.list_metrics("workspace-id") == [
+        {"id": "metric-a", "name": "Alpha"},
+        {"id": "metric-b", "name": "Beta"},
+    ]
+
+
 def test_remote_client_queues_snapshot_for_authorized_scope(monkeypatch):
     client = MetricTraceClient("https://metrictrace.example", "token")
     captured = {}
