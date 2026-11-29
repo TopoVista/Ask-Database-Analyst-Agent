@@ -24,7 +24,7 @@ tables. It is a query-policy check, not a full database security audit.
 ## Invocation
 
 ```bash
-metrictrace validate-sql \
+python scripts/run_sql_audit.py \
   --sql-file metric.sql \
   --tables orders,customers
 ```
@@ -43,6 +43,8 @@ this Lite policy. Retain the original SQL and validation result as evidence.
 
 ## Execution modes
 
-- Local CLI and local MCP only; no API key is required.
-- Validated environment: Windows Python 3.11 with `metrictrace-lite`.
+- Local standalone script, local CLI, and local MCP are supported; no API key is required.
+- The standalone script emits one JSON document and exits `0` when accepted,
+  `2` for invalid SQL/input, and `4` for an unexpected execution failure.
+- Validated environment: Windows Python 3.11 with `sqlglot==25.31.4`.
 - Remote SQL validation and privilege inspection are not implemented.

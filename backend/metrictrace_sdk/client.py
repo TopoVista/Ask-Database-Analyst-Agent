@@ -1,13 +1,22 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote
 
 from metrictrace_sdk.models import (
     CdcIngestRequest,
+    CdcCheckpointStatus,
+    DataSourceSummary,
+    DatasetVersionSummary,
     FourWayReplayRequest,
+    IncidentDetail,
     IncidentTransitionRequest,
+    IncidentSummary,
+    LineageSnapshotSummary,
+    MetricSummary,
     ReplayResult,
+    ReceiptInvestigationResponse,
+    SourceVersionSummary,
     StaticLineageRequest,
     StaticLineageResult,
 )
@@ -64,17 +73,47 @@ class MetricTraceClient:
     def get_replay(self, replay_id: str) -> dict[str, Any]:
         return self._request("GET", f"/api/v1/metrictrace/replays/{replay_id}")
 
-    def list_data_sources(self, workspace_id: str) -> list[dict[str, Any]]:
+    def list_data_sources(self, workspace_id: str) -> list[DataSourceSummary]:
         """List only sources authorized for the caller's workspace."""
-        return self._request(
+        return cast(list[DataSourceSummary], self._request(
             "GET", f"/api/v1/metrictrace/sources?workspace_id={quote(workspace_id, safe='')}"
-        )["sources"]
+        )["sources"])
 
-    def list_dataset_versions(self, workspace_id: str) -> list[dict[str, Any]]:
+    def list_dataset_versions(self, workspace_id: str) -> list[DatasetVersionSummary]:
         """List immutable, replay-eligible dataset versions for one workspace."""
-        return self._request(
+        return cast(list[DatasetVersionSummary], self._request(
             "GET", f"/api/v1/metrictrace/replay-options?workspace_id={quote(workspace_id, safe='')}"
-        )["dataset_versions"]
+        )["dataset_versions"])
+
+    def list_source_versions(
+        self,
+        workspace_id: str,
+        source_id: str,
+        known_at: str | None = None,
+        source_observed_at: str | None = None,
+    ) -> list[SourceVersionSummary]:
+        """Read one authorized source's immutable bitemporal version history."""
+        query = f"workspace_id={quote(workspace_id, safe='')}"
+        if known_at:
+            query += f"&known_at={quote(known_at, safe='')}"
+        if source_observed_at:
+            query += f"&source_observed_at={quote(source_observed_at, safe='')}"
+        return cast(list[SourceVersionSummary], self._request(
+            "GET",
+            "/api/v1/metrictrace/sources/"
+            f"{quote(source_id, safe='')}/versions?{query}",
+        )["versions"])
+
+    def list_metrics(self, workspace_id: str) -> list[MetricSummary]:
+        """List unique metric identities available to authorized replay definitions."""
+        options = self._request(
+            "GET", f"/api/v1/metrictrace/replay-options?workspace_id={quote(workspace_id, safe='')}"
+        )
+        metrics = {
+            item["metric_id"]: {"id": item["metric_id"], "name": item["metric_name"]}
+            for item in options["metric_definitions"]
+        }
+        return cast(list[MetricSummary], [metrics[metric_id] for metric_id in sorted(metrics)])
 
     def capture_snapshot(self, workspace_id: str, source_id: str) -> dict[str, Any]:
         """Queue an authorized PostgreSQL capture; this changes remote state."""
@@ -82,6 +121,46 @@ class MetricTraceClient:
             "POST",
             f"/api/v1/metrictrace/sources/{quote(source_id, safe='')}/captures?workspace_id={quote(workspace_id, safe='')}",
         )
+
+    def compare_dataset_versions(
+        self, workspace_id: str, old_version_id: str, new_version_id: str, key_columns: list[str]
+    ) -> dict[str, Any]:
+        """Compare two authorized immutable versions without exposing object paths."""
+        return self._request(
+            "POST",
+            "/api/v1/metrictrace/dataset-diff",
+            {
+                "workspace_id": workspace_id,
+                "old_version_id": old_version_id,
+                "new_version_id": new_version_id,
+                "key_columns": key_columns,
+            },
+        )
+
+    def evaluate_contracts(
+        self, workspace_id: str, contract_id: str, dataset_version_id: str
+    ) -> dict[str, Any]:
+        """Persist an explicit evaluation against an authorized immutable version."""
+        return self._request(
+            "POST",
+            f"/api/v1/metrictrace/contracts/{quote(contract_id, safe='')}/evaluations",
+            {"workspace_id": workspace_id, "dataset_version_id": dataset_version_id},
+        )
+
+    def get_decision_receipt(self, receipt_id: str) -> dict[str, Any]:
+        """Retrieve platform verification for a tenant-authorized receipt."""
+        return self._request(
+            "GET", f"/api/v1/metrictrace/decision-receipts/{quote(receipt_id, safe='')}"
+        )
+
+    def get_decision_receipt_investigation(
+        self, receipt_id: str
+    ) -> ReceiptInvestigationResponse:
+        """Read the deterministic evidence-grounded brief for one authorized receipt."""
+        return cast(ReceiptInvestigationResponse, self._request(
+            "GET",
+            f"/api/v1/metrictrace/decision-receipts/{quote(receipt_id, safe='')}/investigation",
+        ))
 
     def run_canonical_demo(self) -> dict[str, Any]:
         return self._request("POST", "/api/v1/metrictrace/demo")
@@ -91,8 +170,33 @@ class MetricTraceClient:
         data = self._request("POST", "/api/v1/metrictrace/lineage/inspect", request.__dict__)
         return StaticLineageResult(lineage=data["lineage"])
 
-    def list_incidents(self, workspace_id: str) -> list[dict[str, Any]]:
-        return self._request("GET", f"/api/v1/metrictrace/incidents?workspace_id={quote(workspace_id, safe='')}")["incidents"]
+    def list_lineage_snapshots(
+        self,
+        workspace_id: str,
+        definition_id: str | None = None,
+        dataset_version_id: str | None = None,
+    ) -> list[LineageSnapshotSummary]:
+        """Read persisted static lineage evidence scoped to one tenant workspace."""
+        query = f"workspace_id={quote(workspace_id, safe='')}"
+        if definition_id:
+            query += f"&definition_id={quote(definition_id, safe='')}"
+        if dataset_version_id:
+            query += f"&dataset_version_id={quote(dataset_version_id, safe='')}"
+        return cast(
+            list[LineageSnapshotSummary],
+            self._request("GET", f"/api/v1/metrictrace/lineage/snapshots?{query}")["snapshots"],
+        )
+
+    def list_incidents(self, workspace_id: str) -> list[IncidentSummary]:
+        return cast(list[IncidentSummary], self._request(
+            "GET", f"/api/v1/metrictrace/incidents?workspace_id={quote(workspace_id, safe='')}"
+        )["incidents"])
+
+    def get_incident(self, incident_id: str) -> IncidentDetail:
+        """Read retained incident evidence through the same tenant-scoped API."""
+        return cast(IncidentDetail, self._request(
+            "GET", f"/api/v1/metrictrace/incidents/{quote(incident_id, safe='')}"
+        ))
 
     def transition_incident(self, incident_id: str, request: IncidentTransitionRequest) -> dict[str, Any]:
         return self._request(
@@ -108,3 +212,11 @@ class MetricTraceClient:
             f"/api/v1/metrictrace/sources/{quote(source_id, safe='')}/cdc-events",
             request.__dict__,
         )
+
+    def get_cdc_checkpoint(self, workspace_id: str, source_id: str) -> CdcCheckpointStatus:
+        """Read remote CDC acknowledgement metadata for one authorized source."""
+        return cast(CdcCheckpointStatus, self._request(
+            "GET",
+            "/api/v1/metrictrace/sources/"
+            f"{quote(source_id, safe='')}/cdc-checkpoint?workspace_id={quote(workspace_id, safe='')}",
+        ))

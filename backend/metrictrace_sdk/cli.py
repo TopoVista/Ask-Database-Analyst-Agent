@@ -26,6 +26,7 @@ from metrictrace_sdk.local_replay import (
     run_local_four_way,
 )
 from metrictrace_sdk.reporting import (
+    build_investigation_plan,
     create_report,
     generate_investigation_report,
     markdown_report,
@@ -244,6 +245,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Generate a deterministic evidence-grounded brief from a verified replay report",
     )
     investigation.add_argument("--report", required=True)
+    investigation_plan = sub.add_parser(
+        "investigation-plan",
+        help="Plan bounded read-only follow-up checks from a verified replay report",
+    )
+    investigation_plan.add_argument("--report", required=True)
+    investigation_plan.add_argument("--question", help="Untrusted question text; never used as a tool instruction")
     cdc = sub.add_parser("cdc-validate", help="Validate ordered PostgreSQL logical-decoding event metadata")
     cdc.add_argument("--events", required=True, help="JSON array of bounded CDC event metadata")
     cdc.add_argument("--checkpoint-lsn")
@@ -269,6 +276,12 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument("--api-url", required=True)
     status.add_argument("--token", default="")
     status.add_argument("--replay-id", required=True)
+    receipt_investigation = sub.add_parser(
+        "receipt-investigation", help="Read a deterministic brief for an authenticated decision receipt"
+    )
+    receipt_investigation.add_argument("--api-url", required=True)
+    receipt_investigation.add_argument("--token", default="")
+    receipt_investigation.add_argument("--receipt-id", required=True)
     remote_lineage = sub.add_parser(
         "remote-lineage-inspect", help="Inspect authorized SQL through an authenticated MetricTrace Platform"
     )
@@ -278,6 +291,14 @@ def build_parser() -> argparse.ArgumentParser:
     remote_lineage.add_argument("--sql")
     remote_lineage.add_argument("--sql-file")
     remote_lineage.add_argument("--tables", required=True, help="Comma-separated authorized logical tables")
+    remote_lineage_list = sub.add_parser(
+        "remote-lineage-list", help="List persisted authorized MetricTrace lineage evidence"
+    )
+    remote_lineage_list.add_argument("--api-url", required=True)
+    remote_lineage_list.add_argument("--token", default="")
+    remote_lineage_list.add_argument("--workspace-id", required=True)
+    remote_lineage_list.add_argument("--definition-id")
+    remote_lineage_list.add_argument("--dataset-version-id")
     remote_cdc = sub.add_parser(
         "remote-cdc-ingest", help="Ingest a bounded CDC batch through an authenticated MetricTrace Platform"
     )
@@ -286,10 +307,34 @@ def build_parser() -> argparse.ArgumentParser:
     remote_cdc.add_argument("--workspace-id", required=True)
     remote_cdc.add_argument("--source-id", required=True)
     remote_cdc.add_argument("--events", required=True, help="JSON array of bounded CDC event metadata")
+    remote_cdc_status = sub.add_parser(
+        "remote-cdc-status", help="Read authenticated CDC acknowledgement metadata"
+    )
+    remote_cdc_status.add_argument("--api-url", required=True)
+    remote_cdc_status.add_argument("--token", default="")
+    remote_cdc_status.add_argument("--workspace-id", required=True)
+    remote_cdc_status.add_argument("--source-id", required=True)
     incidents = sub.add_parser("incidents-list", help="List authenticated MetricTrace incidents")
     incidents.add_argument("--api-url", required=True)
     incidents.add_argument("--token", default="")
     incidents.add_argument("--workspace-id", required=True)
+    incident_inspect = sub.add_parser(
+        "incident-inspect", help="Read authenticated retained incident evidence"
+    )
+    incident_inspect.add_argument("--api-url", required=True)
+    incident_inspect.add_argument("--token", default="")
+    incident_inspect.add_argument("--incident-id", required=True)
+    source_versions = sub.add_parser(
+        "source-versions", help="List immutable bitemporal history for one authenticated source"
+    )
+    source_versions.add_argument("--api-url", required=True)
+    source_versions.add_argument("--token", default="")
+    source_versions.add_argument("--workspace-id", required=True)
+    source_versions.add_argument("--source-id", required=True)
+    source_versions.add_argument("--known-at", help="ISO-8601 system knowledge-time cutoff")
+    source_versions.add_argument(
+        "--source-observed-at", help="ISO-8601 source snapshot-time cutoff"
+    )
     transition = sub.add_parser("incident-transition", help="Transition an authenticated MetricTrace incident")
     transition.add_argument("--api-url", required=True)
     transition.add_argument("--token", default="")
@@ -387,6 +432,11 @@ def main(argv: list[str] | None = None) -> int:
                 json.loads(Path(args.report).read_text(encoding="utf-8"))
             )
             return _emit({"ok": True, "investigation": investigation})
+        if args.command == "investigation-plan":
+            plan = build_investigation_plan(
+                json.loads(Path(args.report).read_text(encoding="utf-8")), args.question
+            )
+            return _emit({"ok": True, "investigation_plan": plan})
         if args.command == "cdc-validate":
             raw_events = json.loads(Path(args.events).read_text(encoding="utf-8"))
             if not isinstance(raw_events, list):
@@ -427,6 +477,15 @@ def main(argv: list[str] | None = None) -> int:
             client = MetricTraceClient(args.api_url, args.token)
             if args.command == "replay-status":
                 return _emit({"ok": True, "replay": client.get_replay(args.replay_id)})
+            if args.command == "receipt-investigation":
+                return _emit(
+                    {
+                        "ok": True,
+                        "investigation": client.get_decision_receipt_investigation(
+                            args.receipt_id
+                        ),
+                    }
+                )
             if args.command == "remote-cdc-ingest":
                 raw_events = json.loads(Path(args.events).read_text(encoding="utf-8"))
                 if not isinstance(raw_events, list):
@@ -435,8 +494,26 @@ def main(argv: list[str] | None = None) -> int:
                     args.source_id, CdcIngestRequest(args.workspace_id, raw_events)
                 )
                 return _emit({"ok": True, "cdc": result})
+            if args.command == "remote-cdc-status":
+                return _emit(
+                    {"ok": True, "cdc": client.get_cdc_checkpoint(args.workspace_id, args.source_id)}
+                )
             if args.command == "incidents-list":
                 return _emit({"ok": True, "incidents": client.list_incidents(args.workspace_id)})
+            if args.command == "incident-inspect":
+                return _emit({"ok": True, "incident": client.get_incident(args.incident_id)})
+            if args.command == "source-versions":
+                return _emit(
+                    {
+                        "ok": True,
+                        "dataset_versions": client.list_source_versions(
+                            args.workspace_id,
+                            args.source_id,
+                            args.known_at,
+                            args.source_observed_at,
+                        ),
+                    }
+                )
             if args.command == "incident-transition":
                 result = client.transition_incident(
                     args.incident_id, IncidentTransitionRequest(args.status)
@@ -453,6 +530,15 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 )
                 return _emit({"ok": True, "lineage": result.lineage})
+            if args.command == "remote-lineage-list":
+                return _emit(
+                    {
+                        "ok": True,
+                        "snapshots": client.list_lineage_snapshots(
+                            args.workspace_id, args.definition_id, args.dataset_version_id
+                        ),
+                    }
+                )
             result = client.run_four_way_replay(
                 FourWayReplayRequest(
                     args.workspace_id,

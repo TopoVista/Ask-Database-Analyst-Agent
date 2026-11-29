@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -37,7 +38,17 @@ async def create_incident(request: IncidentCreateRequest, current_user: Authenti
 async def list_incidents(workspace_id: UUID, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
     user = await ensure_user(db, current_user)
     incidents = await MetricTraceService(db).incidents_for_user(user, workspace_id)
-    return {"incidents": [{"id": str(item.id), "title": item.title, "status": item.status, "evidence_fingerprint": item.evidence_fingerprint, "transition_history": item.transition_history, "created_at": item.created_at.isoformat(), "updated_at": item.updated_at.isoformat()} for item in incidents]}
+    return {"incidents": [MetricTraceService._incident_read(item) for item in incidents]}
+
+
+@router.get("/incidents/{incident_id}")
+async def get_incident(incident_id: UUID, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
+    """Return an incident's retained evidence, never a client-provided resource URL."""
+    user = await ensure_user(db, current_user)
+    try:
+        return await MetricTraceService(db).incident_for_user(user, incident_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
 @router.post("/incidents/{incident_id}/transition")
@@ -66,6 +77,25 @@ async def snapshot_metric_lineage(definition_id: UUID, request: MetricLineageSna
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
+@router.get("/lineage/snapshots")
+async def list_lineage_snapshots(
+    workspace_id: UUID,
+    definition_id: UUID | None = None,
+    dataset_version_id: UUID | None = None,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """List tenant-owned version-bound static lineage evidence."""
+    user = await ensure_user(db, current_user)
+    try:
+        snapshots = await MetricTraceService(db).lineage_snapshots_for_user(
+            user, workspace_id, definition_id, dataset_version_id
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return {"snapshots": snapshots}
+
+
 @router.post("/replays/{replay_id}/decision-receipt", status_code=status.HTTP_201_CREATED)
 async def create_decision_receipt(replay_id: UUID, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
     """Create or retrieve an integrity-checkable receipt for a completed replay."""
@@ -85,6 +115,24 @@ async def get_decision_receipt(receipt_id: UUID, current_user: AuthenticatedUser
         return await MetricTraceService(db).decision_receipt_for_user(user, receipt_id)
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.get("/decision-receipts/{receipt_id}/investigation")
+async def get_decision_receipt_investigation(
+    receipt_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Return a deterministic evidence-bound investigation brief for one receipt."""
+    user = await ensure_user(db, current_user)
+    try:
+        return await MetricTraceService(db).decision_receipt_investigation_for_user(
+            user, receipt_id
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
 
 @router.post("/regression-policies", status_code=status.HTTP_201_CREATED)
@@ -231,6 +279,30 @@ async def list_metric_sources(
     return {"sources": sources}
 
 
+@router.get("/sources/{source_id}/versions")
+async def list_source_versions(
+    source_id: UUID,
+    workspace_id: UUID,
+    known_at: datetime | None = None,
+    source_observed_at: datetime | None = None,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """List immutable source versions with capture-time bitemporal evidence."""
+    user = await ensure_user(db, current_user)
+    try:
+        versions = await MetricTraceService(db).source_versions_for_user(
+            user,
+            workspace_id,
+            source_id,
+            known_at=known_at,
+            source_observed_at=source_observed_at,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return {"source_id": str(source_id), "versions": versions}
+
+
 @router.post("/dataset-diff")
 async def compare_dataset_versions(
     request: DatasetDiffRequest,
@@ -347,6 +419,21 @@ async def ingest_cdc_events(source_id: UUID, request: CdcIngestRequest, current_
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/sources/{source_id}/cdc-checkpoint")
+async def get_cdc_checkpoint(
+    source_id: UUID,
+    workspace_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Read CDC acknowledgement evidence without exposing events or credentials."""
+    user = await ensure_user(db, current_user)
+    try:
+        return await MetricTraceService(db).cdc_checkpoint_for_user(user, workspace_id, source_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
 @router.post("/sources/{source_id}/captures", status_code=status.HTTP_202_ACCEPTED)

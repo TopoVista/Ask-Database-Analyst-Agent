@@ -43,6 +43,21 @@ async def test_metric_lineage_snapshot_binds_definition_and_dataset_versions(cli
     )
     assert repeated.status_code == 201
     assert repeated.json()["id"] == body["id"]
+    snapshots = await client.get(
+        f"/api/v1/metrictrace/lineage/snapshots?workspace_id={fixture['workspace_id']}"
+        f"&definition_id={fixture['inputs']['old_definition']}"
+    )
+    assert snapshots.status_code == 200, snapshots.text
+    stored = snapshots.json()["snapshots"]
+    assert len(stored) == 1
+    assert stored[0]["id"] == body["id"]
+    assert stored[0]["fingerprint"] == body["fingerprint"]
+    assert stored[0]["lineage"]["binding"] == body["lineage"]["binding"]
+    denied = await client.get(
+        "/api/v1/metrictrace/lineage/snapshots?"
+        "workspace_id=00000000-0000-0000-0000-000000000000"
+    )
+    assert denied.status_code == 404
 
 
 @pytest.mark.asyncio
@@ -120,6 +135,43 @@ async def test_metric_sources_are_listed_only_for_the_authenticated_workspace(cl
     assert source["version_count"] == 2
 
     denied = await client.get("/api/v1/metrictrace/sources?workspace_id=00000000-0000-0000-0000-000000000000")
+    assert denied.status_code == 404
+
+
+async def test_source_versions_expose_bitemporal_evidence_without_storage_paths(client):
+    fixture = (await client.post("/api/v1/metrictrace/demo")).json()
+    sources = await client.get(f"/api/v1/metrictrace/sources?workspace_id={fixture['workspace_id']}")
+    source_id = sources.json()["sources"][0]["id"]
+
+    response = await client.get(
+        f"/api/v1/metrictrace/sources/{source_id}/versions?workspace_id={fixture['workspace_id']}"
+    )
+
+    assert response.status_code == 200, response.text
+    versions = response.json()["versions"]
+    assert len(versions) == 2
+    assert all(version["knowledge_recorded_at"] for version in versions)
+    assert all("content_hash" in version for version in versions)
+    assert all("manifest_uri" not in version for version in versions)
+    assert all("schema_json" not in version for version in versions)
+
+    known_before_fixture = await client.get(
+        f"/api/v1/metrictrace/sources/{source_id}/versions?workspace_id={fixture['workspace_id']}"
+        "&known_at=2000-01-01T00:00:00Z"
+    )
+    assert known_before_fixture.status_code == 200
+    assert known_before_fixture.json()["versions"] == []
+    no_source_snapshot_evidence = await client.get(
+        f"/api/v1/metrictrace/sources/{source_id}/versions?workspace_id={fixture['workspace_id']}"
+        "&source_observed_at=2099-01-01T00:00:00Z"
+    )
+    assert no_source_snapshot_evidence.status_code == 200
+    assert no_source_snapshot_evidence.json()["versions"] == []
+
+    denied = await client.get(
+        f"/api/v1/metrictrace/sources/{source_id}/versions?"
+        "workspace_id=00000000-0000-0000-0000-000000000000"
+    )
     assert denied.status_code == 404
 
 
@@ -319,6 +371,17 @@ async def test_decision_receipt_persists_and_verifies_completed_replay(client):
     fetched = await client.get(f"/api/v1/metrictrace/decision-receipts/{body['id']}")
     assert fetched.status_code == 200
     assert fetched.json()["integrity_sha256"] == body["integrity_sha256"]
+    investigation = await client.get(
+        f"/api/v1/metrictrace/decision-receipts/{body['id']}/investigation"
+    )
+    assert investigation.status_code == 200, investigation.text
+    report = investigation.json()["investigation"]
+    assert report["status"] == "VERIFIED"
+    assert report["findings"][0] == {
+        "kind": "observed_total_change",
+        "value": "-600000",
+        "evidence_path": "attribution.total_change",
+    }
 
 
 async def test_decision_receipt_binds_persisted_contract_outcomes(client):

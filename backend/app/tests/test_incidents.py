@@ -72,3 +72,12 @@ async def test_failed_persisted_contract_evaluation_opens_evidence_bound_inciden
     incidents = await client.get(f"/api/v1/metrictrace/incidents?workspace_id={fixture['workspace_id']}")
     assert incidents.status_code == 200
     assert incidents.json()["incidents"][0]["title"] == "Contract evaluation fail"
+    detail = await client.get(f"/api/v1/metrictrace/incidents/{incidents.json()['incidents'][0]['id']}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["linked_evidence"]["state"] == "AVAILABLE"
+    assert detail.json()["linked_evidence"]["contract_evaluation"]["id"] == evaluated.json()["evaluation"]["id"]
+
+
+async def test_missing_incident_detail_returns_not_found(client):
+    missing = await client.get(f"/api/v1/metrictrace/incidents/{uuid4()}")
+    assert missing.status_code == 404

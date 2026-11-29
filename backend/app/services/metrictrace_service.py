@@ -56,7 +56,11 @@ from metrictrace_sdk.dataset_diff import DatasetDiffError, compare_datasets
 from metrictrace_sdk.regression import check_sql_regression, validate_regression_thresholds
 from metrictrace_sdk.join_audit import JoinAuditError, audit_sql_joins
 from metrictrace_sdk.contracts import ContractError, ERROR, PASS, evaluate_contracts
-from metrictrace_sdk.reporting import create_platform_decision_receipt, verify_platform_decision_receipt
+from metrictrace_sdk.reporting import (
+    create_platform_decision_receipt,
+    generate_platform_investigation_report,
+    verify_platform_decision_receipt,
+)
 from metrictrace_sdk.cdc import validate_cdc_batch
 
 
@@ -108,6 +112,83 @@ class MetricTraceService:
     async def incidents_for_user(self, user: User, workspace_id: UUID) -> list[MetricIncident]:
         await self._owned_workspace(user, workspace_id)
         return list((await self.db.execute(select(MetricIncident).where(MetricIncident.workspace_id == workspace_id).order_by(MetricIncident.updated_at.desc()))).scalars())
+
+    async def incident_for_user(self, user: User, incident_id: UUID) -> dict[str, Any]:
+        """Read one incident and its retained, tenant-scoped triggering evidence.
+
+        Incidents deliberately retain an immutable fingerprint instead of a
+        client-provided URL.  The lookup below resolves only records that still
+        belong to the same workspace, so an incident cannot be used to probe
+        another tenant's contract or shadow-run evidence.
+        """
+        incident = await self.db.get(MetricIncident, incident_id)
+        if incident is None:
+            raise LookupError("Incident not found")
+        await self._owned_workspace(user, incident.workspace_id)
+        evidence = incident.evidence if isinstance(incident.evidence, dict) else {}
+        kind = evidence.get("kind")
+        linked: dict[str, Any] = {"kind": kind, "state": "NOT_LINKED"}
+        if kind == "contract_evaluation" and isinstance(evidence.get("evaluation_fingerprint"), str):
+            evaluation = (
+                await self.db.execute(
+                    select(ContractEvaluation)
+                    .where(
+                        ContractEvaluation.workspace_id == incident.workspace_id,
+                        ContractEvaluation.input_fingerprint == evidence["evaluation_fingerprint"],
+                    )
+                    .order_by(ContractEvaluation.created_at.desc())
+                )
+            ).scalars().first()
+            linked = (
+                {"kind": kind, "state": "AVAILABLE", "contract_evaluation": self._evaluation_read(evaluation)}
+                if evaluation
+                else {"kind": kind, "state": "MISSING"}
+            )
+        elif kind == "shadow_execution" and isinstance(evidence.get("shadow_fingerprint"), str):
+            shadow = (
+                await self.db.execute(
+                    select(ShadowExecution)
+                    .where(
+                        ShadowExecution.workspace_id == incident.workspace_id,
+                        ShadowExecution.input_fingerprint == evidence["shadow_fingerprint"],
+                    )
+                    .order_by(ShadowExecution.created_at.desc())
+                )
+            ).scalars().first()
+            linked = (
+                {
+                    "kind": kind,
+                    "state": "AVAILABLE",
+                    "shadow_execution": {
+                        "id": str(shadow.id),
+                        "status": shadow.status,
+                        "policy_id": str(shadow.policy_id),
+                        "dataset_version_id": str(shadow.dataset_version_id),
+                        "input_fingerprint": shadow.input_fingerprint,
+                        "report": shadow.report,
+                        "created_at": shadow.created_at.isoformat(),
+                    },
+                }
+                if shadow
+                else {"kind": kind, "state": "MISSING"}
+            )
+        return {
+            "incident": self._incident_read(incident),
+            "evidence": evidence,
+            "linked_evidence": linked,
+        }
+
+    @staticmethod
+    def _incident_read(incident: MetricIncident) -> dict[str, Any]:
+        return {
+            "id": str(incident.id),
+            "title": incident.title,
+            "status": incident.status,
+            "evidence_fingerprint": incident.evidence_fingerprint,
+            "transition_history": incident.transition_history,
+            "created_at": incident.created_at.isoformat(),
+            "updated_at": incident.updated_at.isoformat(),
+        }
 
     async def _owned_workspace(self, user: User, workspace_id: UUID) -> Workspace:
         result = await self.db.execute(
@@ -174,6 +255,31 @@ class MetricTraceService:
     @staticmethod
     def _lineage_snapshot_read(snapshot: MetricLineageSnapshot) -> dict[str, Any]:
         return {"id": str(snapshot.id), "definition_id": str(snapshot.definition_id), "dataset_version_id": str(snapshot.dataset_version_id), "fingerprint": snapshot.fingerprint, "created_at": snapshot.created_at.isoformat(), "lineage": snapshot.report}
+
+    async def lineage_snapshots_for_user(
+        self,
+        user: User,
+        workspace_id: UUID,
+        definition_id: UUID | None = None,
+        dataset_version_id: UUID | None = None,
+    ) -> list[dict[str, Any]]:
+        """List persisted immutable lineage evidence within one owned workspace."""
+        await self._owned_workspace(user, workspace_id)
+        query = select(MetricLineageSnapshot).where(
+            MetricLineageSnapshot.workspace_id == workspace_id
+        )
+        if definition_id is not None:
+            query = query.where(MetricLineageSnapshot.definition_id == definition_id)
+        if dataset_version_id is not None:
+            query = query.where(MetricLineageSnapshot.dataset_version_id == dataset_version_id)
+        snapshots = list(
+            (
+                await self.db.execute(
+                    query.order_by(MetricLineageSnapshot.created_at.desc())
+                )
+            ).scalars()
+        )
+        return [self._lineage_snapshot_read(snapshot) for snapshot in snapshots]
 
     async def cleanup_stale_snapshot_attempts(
         self, workspace_id: UUID, retention_seconds: int
@@ -279,6 +385,32 @@ class MetricTraceService:
         await self.db.flush()
         return {"checkpoint_lsn": checkpoint.acknowledged_lsn, **report}
 
+    async def cdc_checkpoint_for_user(
+        self, user: User, workspace_id: UUID, source_id: UUID
+    ) -> dict[str, Any]:
+        """Return bounded CDC acknowledgement metadata for one owned source.
+
+        This endpoint exposes no raw event payload, source credentials, WAL
+        connection data, or replication-slot controls. It is deliberately a
+        read-only audit view of the explicit ingestion boundary.
+        """
+        await self._owned_workspace(user, workspace_id)
+        source = await self.db.get(MetricSource, source_id)
+        if source is None or source.workspace_id != workspace_id or source.source_type != "postgresql":
+            raise LookupError("PostgreSQL source not found")
+        checkpoint = (
+            await self.db.execute(
+                select(CdcCheckpoint).where(CdcCheckpoint.source_id == source_id)
+            )
+        ).scalars().one_or_none()
+        return {
+            "source_id": str(source.id),
+            "ingestion_enabled": bool(source.capture_config.get("cdc_ingestion_enabled")),
+            "checkpoint_lsn": checkpoint.acknowledged_lsn if checkpoint else None,
+            "accepted_event_count": checkpoint.accepted_event_count if checkpoint else 0,
+            "updated_at": checkpoint.updated_at.isoformat() if checkpoint else None,
+        }
+
     async def discover_postgres_tables(
         self, user: User, workspace_id: UUID, connection_id: UUID
     ) -> list[dict[str, Any]]:
@@ -344,6 +476,65 @@ class MetricTraceService:
             }
             for source in sources
         ]
+
+    async def source_versions_for_user(
+        self,
+        user: User,
+        workspace_id: UUID,
+        source_id: UUID,
+        *,
+        known_at: datetime | None = None,
+        source_observed_at: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return bitemporal evidence for immutable versions of one owned source.
+
+        The storage manifest URI and the source connection configuration are
+        intentionally omitted: callers receive only identifiers and immutable
+        evidence suitable for selecting or auditing a historical version.
+        """
+        await self._owned_workspace(user, workspace_id)
+        source = (
+            await self.db.execute(
+                select(MetricSource).where(
+                    MetricSource.id == source_id,
+                    MetricSource.workspace_id == workspace_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if source is None:
+            raise LookupError("Metric source not found")
+        query = select(DatasetVersion).where(
+            DatasetVersion.source_id == source_id,
+            DatasetVersion.status == "ready",
+        )
+        if known_at is not None:
+            query = query.where(DatasetVersion.knowledge_recorded_at <= known_at)
+        if source_observed_at is not None:
+            query = query.where(
+                DatasetVersion.source_snapshot_at.is_not(None),
+                DatasetVersion.source_snapshot_at <= source_observed_at,
+            )
+        versions = list(
+            (await self.db.execute(query.order_by(DatasetVersion.captured_at.desc()))).scalars()
+        )
+        return [self._source_version_read(version) for version in versions]
+
+    @staticmethod
+    def _source_version_read(version: DatasetVersion) -> dict[str, Any]:
+        return {
+            "id": str(version.id),
+            "parent_version_id": str(version.parent_version_id) if version.parent_version_id else None,
+            "captured_at": version.captured_at.isoformat(),
+            "source_snapshot_at": version.source_snapshot_at.isoformat()
+            if version.source_snapshot_at
+            else None,
+            "knowledge_recorded_at": version.knowledge_recorded_at.isoformat(),
+            "temporal_summary": version.temporal_summary,
+            "content_hash": version.content_hash,
+            "row_count": version.row_count,
+            "byte_size": version.byte_size,
+            "consistency_level": version.consistency_level,
+        }
 
     async def compare_dataset_versions(
         self,
@@ -848,6 +1039,18 @@ class MetricTraceService:
             raise LookupError("Decision receipt not found")
         await self._owned_workspace(user, receipt.workspace_id)
         return await self._receipt_read(receipt)
+
+    async def decision_receipt_investigation_for_user(
+        self, user: User, receipt_id: UUID
+    ) -> dict[str, Any]:
+        """Produce a deterministic, tenant-authorized brief from persisted evidence."""
+        receipt = await self.decision_receipt_for_user(user, receipt_id)
+        investigation = generate_platform_investigation_report(receipt["receipt"])
+        return {
+            "receipt_id": receipt["id"],
+            "evidence_availability": receipt["evidence_availability"],
+            "investigation": investigation,
+        }
 
     async def _receipt_read(self, receipt: DecisionReceipt) -> dict[str, Any]:
         cells = receipt.payload.get("cells", {})

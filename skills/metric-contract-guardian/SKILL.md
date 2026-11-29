@@ -6,10 +6,10 @@ description: Evaluate declarative data and metric contracts over user-authorized
 # MetricTrace — Metric Contract Guardian
 
 Evaluate actual contract rules; never infer a PASS from descriptions, samples,
-or a model's judgment. This skill uses the local `metrictrace contracts-evaluate`
-command or `evaluate_local_contracts` MCP tool. It requires Python 3.11+ and
-`metrictrace-lite`, authorized CSV/Parquet files, and a JSON contract document.
-It needs no AI key, remote account, Docker, or network service.
+or a model's judgment. This skill uses the included standalone runner. It
+requires Python 3.11+, the declared dependencies, authorized CSV/Parquet
+files, and a JSON contract document. It needs no AI key, remote account,
+Docker, or network service.
 
 ## Activation and scope
 
@@ -44,9 +44,10 @@ claim about an unprovided production dataset.
 ```
 
 ```bash
-metrictrace contracts-evaluate \
+python scripts/run_contracts.py \
   --dataset-manifest datasets.json \
-  --contracts contracts.json
+  --contracts contracts.json \
+  --allow-root .
 ```
 
 Supported rules are required columns, schema type, non-null, minimum, maximum,
@@ -57,11 +58,9 @@ silently skipped.
 
 ## Modes and boundaries
 
-- Local CLI: validated Windows Python 3.11 mode.
-- Local MCP: `evaluate_local_contracts` after explicitly configuring
-  `METRICTRACE_ALLOWED_DATA_DIRS`.
-- Remote platform contract persistence/evaluation is not implemented. Do not
-  claim remote compatibility or submit a state-changing request.
+- Standalone local Python script: validated Windows Python 3.11 mode.
+- Agent hosts that can run local Python and read `SKILL.md` may invoke the
+  script. Do not claim MCP, remote, CI-hosted, Linux, or macOS compatibility.
 
 Never access paths outside user authorization. Do not use arbitrary Python,
 write SQL, network functions, extensions, environment reads, or external

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { FlaskConical, Loader2, Play } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useAuth } from "@clerk/nextjs";
+import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { listConnections } from "@/lib/api";
 import { API_URL } from "@/lib/constants";
 import { consumeEventStream } from "@/lib/streaming";

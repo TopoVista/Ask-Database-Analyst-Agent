@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Clock3, FolderClock, ScrollText } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useAuth } from "@clerk/nextjs";
+import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { getSession, listSessions } from "@/lib/api";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";

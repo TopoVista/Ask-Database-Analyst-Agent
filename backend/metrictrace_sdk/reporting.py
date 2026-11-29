@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Mapping
 
@@ -54,6 +55,163 @@ def verify_platform_decision_receipt(receipt: dict) -> dict[str, object]:
         "missing_fields": missing,
         "note": "SHA-256 checks receipt integrity; it is not an authenticated signature.",
     }
+
+
+def generate_platform_investigation_report(receipt: dict) -> dict[str, object]:
+    """Create an evidence-bounded brief from one verified platform receipt.
+
+    This deliberately contains no model call. Every finding is a reference to
+    persisted receipt content, so an AI-capable host can narrate the evidence
+    without fabricating unrecorded causality or provenance.
+    """
+    verification = verify_platform_decision_receipt(receipt)
+    if not verification["valid"]:
+        raise ValueError("Platform investigation reports require a verified decision receipt.")
+    attribution = receipt["attribution"]
+    contracts = receipt.get("contract_outcomes", [])
+    contract_findings = [
+        {
+            "kind": "contract_outcome",
+            "status": outcome.get("status"),
+            "contract_id": outcome.get("contract_id"),
+            "dataset_version_id": outcome.get("dataset_version_id"),
+            "evidence_path": f"contract_outcomes[{index}]",
+        }
+        for index, outcome in enumerate(contracts)
+        if isinstance(outcome, dict)
+    ]
+    return {
+        "schema_version": "1.0",
+        "status": "VERIFIED",
+        "scope": "platform_decision_receipt",
+        "receipt_integrity_sha256": receipt["integrity_sha256"],
+        "verification": verification,
+        "findings": [
+            {
+                "kind": kind,
+                "value": attribution[key],
+                "evidence_path": f"attribution.{key}",
+            }
+            for kind, key in (
+                ("observed_total_change", "total_change"),
+                ("symmetric_data_contribution", "data_contribution"),
+                ("symmetric_definition_contribution", "definition_contribution"),
+                ("interaction_diagnostic", "interaction_effect"),
+            )
+        ],
+        "contract_findings": contract_findings,
+        "recommended_checks": [
+            {
+                "question": "Which retained dataset/version change explains the observed data contribution?",
+                "evidence_boundary": "The receipt quantifies contribution but does not establish cause.",
+            },
+            {
+                "question": "Does the interaction diagnostic warrant a segment-level replay?",
+                "evidence_boundary": "Interaction is a numerical diagnostic, not an ownership finding.",
+            },
+        ],
+        "limitations": [
+            "Findings are deterministic restatements of verified receipt evidence.",
+            "This report does not authenticate an author, prove source-system custody, or establish causality.",
+            "No raw rows, credentials, or external AI services are included or contacted.",
+        ],
+    }
+
+
+def _nonzero(value: object) -> bool:
+    try:
+        return Decimal(str(value)) != 0
+    except (InvalidOperation, ValueError):
+        return False
+
+
+def _build_investigation_plan(
+    brief: dict[str, object], evidence_digest: str, question: str | None
+) -> dict[str, object]:
+    """Build a bounded, evidence-only agent plan without invoking a model.
+
+    User text is reduced to a digest. It never becomes planner instructions,
+    SQL, a tool argument, or an LLM prompt.
+    """
+    if question is not None and (not isinstance(question, str) or len(question) > 2_000):
+        raise ValueError("Investigation question must be text of at most 2,000 characters.")
+    findings = brief.get("findings")
+    if not isinstance(findings, list):
+        raise ValueError("Investigation brief has no verified findings.")
+    values = {
+        str(item.get("kind")): item.get("value")
+        for item in findings
+        if isinstance(item, dict)
+    }
+    data_supported = _nonzero(values.get("symmetric_data_contribution"))
+    definition_supported = _nonzero(values.get("symmetric_definition_contribution"))
+    planned_tools = [
+        {
+            "tool": "verify_decision_receipt",
+            "purpose": "Reconfirm the supplied receipt before further analysis.",
+            "authorization": "read_only",
+            "evidence_paths": ["verification"],
+        }
+    ]
+    if data_supported:
+        planned_tools.append(
+            {
+                "tool": "compare_dataset_versions",
+                "purpose": "Inspect bounded changes for the observed data contribution.",
+                "authorization": "read_only",
+                "evidence_paths": ["findings[1]"],
+            }
+        )
+    if definition_supported:
+        planned_tools.append(
+            {
+                "tool": "compare_metric_definitions",
+                "purpose": "Inspect static changes for the observed definition contribution.",
+                "authorization": "read_only",
+                "evidence_paths": ["findings[2]"],
+            }
+        )
+    plan: dict[str, object] = {
+        "schema_version": "1.0",
+        "status": "VERIFIED",
+        "scope": "deterministic_investigation_plan",
+        "evidence_integrity_sha256": evidence_digest,
+        "question": (
+            {"supplied": True, "sha256": hashlib.sha256(question.encode("utf-8")).hexdigest(), "length": len(question)}
+            if question
+            else {"supplied": False}
+        ),
+        "hypotheses": [
+            {"id": "data_change_contributed", "classification": "SUPPORTED" if data_supported else "REJECTED", "evidence_paths": ["findings[1]"]},
+            {"id": "definition_change_contributed", "classification": "SUPPORTED" if definition_supported else "REJECTED", "evidence_paths": ["findings[2]"]},
+            {"id": "business_root_cause", "classification": "INCONCLUSIVE", "reason": "Receipt attribution quantifies changes but cannot establish causality.", "evidence_paths": ["limitations"]},
+        ],
+        "tool_plan": planned_tools,
+        "execution_budget": {
+            "max_planned_tool_calls": len(planned_tools),
+            "allowed_authorization": ["read_only"],
+            "state_changing_tool_calls": 0,
+            "external_ai_calls": 0,
+        },
+        "trace": [
+            {"step": "verify_evidence", "outcome": "VERIFIED"},
+            {"step": "classify_hypotheses", "outcome": "COMPLETED"},
+            {"step": "select_tools", "outcome": "PLANNED_NOT_EXECUTED"},
+        ],
+        "limitations": [
+            "The plan is deterministic and does not invoke an AI model or execute tools.",
+            "Question text is untrusted and is not included in instructions or tool arguments.",
+            "Only a host with separate authorization may execute a suggested tool.",
+        ],
+    }
+    plan["integrity_sha256"] = hashlib.sha256(_canonical(plan)).hexdigest()
+    return plan
+
+
+def build_platform_investigation_plan(receipt: dict, question: str | None = None) -> dict[str, object]:
+    """Plan bounded follow-up work from a verified persisted receipt."""
+    brief = generate_platform_investigation_report(receipt)
+    return _build_investigation_plan(brief, str(receipt["integrity_sha256"]), question)
 
 
 def _sha256_path(path: Path) -> str:
@@ -236,6 +394,12 @@ def generate_investigation_report(report: dict) -> dict[str, object]:
             "No rows, local paths, credentials, or external AI services are included or contacted.",
         ],
     }
+
+
+def build_investigation_plan(report: dict, question: str | None = None) -> dict[str, object]:
+    """Plan bounded read-only follow-up work from a verified local replay report."""
+    brief = generate_investigation_report(report)
+    return _build_investigation_plan(brief, str(report["integrity_sha256"]), question)
 
 
 def _input_mismatches(

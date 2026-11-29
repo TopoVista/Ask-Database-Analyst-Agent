@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from metrictrace_sdk.core import validate_metric_sql as validate_sql
-from metrictrace_sdk.contracts import ContractError, evaluate_contracts
+from metrictrace_sdk.contracts import ContractError, evaluate_contracts as evaluate_local_contracts_engine
 from metrictrace_sdk.cdc import CdcError, validate_cdc_batch
 from metrictrace_sdk.dataset_diff import DatasetDiffError, compare_datasets
 from metrictrace_sdk.regression import RegressionError
@@ -26,6 +26,8 @@ from metrictrace_sdk.local_replay import (
     inspect_datasets,
 )
 from metrictrace_sdk.reporting import (
+    build_investigation_plan,
+    build_platform_investigation_plan,
     create_report,
     generate_investigation_report as generate_investigation_brief,
     verify_report,
@@ -121,6 +123,28 @@ def _run_regression_worker(datasets, baseline_sql, candidate_sql, absolute_limit
     return result["regression"]
 
 
+def _run_scalar_worker(datasets, sql, parameters, limits, roots) -> str:
+    payload = {
+        "operation": "scalar", "datasets": datasets, "sql": sql,
+        "parameters": parameters, "allowed_roots": roots, "limits": limits.__dict__,
+    }
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-m", "metrictrace_sdk.mcp_worker"], input=json.dumps(payload), text=True,
+            capture_output=True, cwd=Path(__file__).resolve().parents[1], env=_worker_environment(),
+            timeout=limits.timeout_seconds, check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise LocalReplayError("Metric execution exceeded its wall-clock limit and was terminated.") from exc
+    try:
+        result = json.loads(completed.stdout)
+    except json.JSONDecodeError as exc:
+        raise LocalReplayError("Metric worker ended without a structured result.") from exc
+    if completed.returncode or not result.get("ok"):
+        raise LocalReplayError(result.get("error", "Metric worker failed."))
+    return str(result["value"])
+
+
 def build_server():
     try:
         from mcp.server.fastmcp import FastMCP
@@ -154,6 +178,26 @@ def build_server():
             return {"ok": False, "error": {"code": "dataset_access_denied", "message": str(exc)}}
 
     @server.tool()
+    def execute_historical_metric(
+        datasets: dict[str, str],
+        sql: str,
+        parameters: dict[str, object] | None = None,
+        timeout_seconds: float = 20,
+        memory_limit: str = "256MB",
+        threads: int = 1,
+    ) -> dict:
+        """Execute one read-only scalar metric over explicitly authorized historical files."""
+        try:
+            limits = _limits(timeout_seconds, memory_limit, threads)
+            value = _run_scalar_worker(datasets, sql, parameters, limits, _authorized_roots())
+            return {"ok": True, "value": value}
+        except (LocalReplayError, PermissionError, ValueError) as exc:
+            return {
+                "ok": False,
+                "error": {"code": "historical_metric_rejected", "message": str(exc)},
+            }
+
+    @server.tool()
     def compare_local_datasets(
         old_dataset: str,
         new_dataset: str,
@@ -181,7 +225,7 @@ def build_server():
     def evaluate_local_contracts(datasets: dict[str, str], contracts: list[dict]) -> dict:
         """Evaluate typed data contracts against authorized local CSV/Parquet files."""
         try:
-            report = evaluate_contracts(datasets, contracts, allowed_roots=_authorized_roots())
+            report = evaluate_local_contracts_engine(datasets, contracts, allowed_roots=_authorized_roots())
             return {"ok": report["summary"]["mandatory_passed"], "contracts": report}
         except (ContractError, PermissionError, ValueError) as exc:
             return {"ok": False, "error": {"code": "contract_evaluation_rejected", "message": str(exc)}}
@@ -259,14 +303,45 @@ def build_server():
             return {"ok": False, "error": {"code": "data_sources_rejected", "message": str(exc)[:512]}}
 
     @server.tool()
-    def list_dataset_versions(workspace_id: str) -> dict:
-        """List immutable authorized dataset versions through the configured tenant."""
+    def list_dataset_versions(
+        workspace_id: str,
+        source_id: str | None = None,
+        known_at: str | None = None,
+        source_observed_at: str | None = None,
+    ) -> dict:
+        """List immutable versions, optionally filtering one source's bitemporal history."""
+        if (known_at or source_observed_at) and not source_id:
+            return {
+                "ok": False,
+                "error": {
+                    "code": "source_id_required",
+                    "message": "Bitemporal version filters require an explicit source_id.",
+                },
+            }
         try:
-            return {"ok": True, "dataset_versions": _remote_client().list_dataset_versions(workspace_id)}
+            client = _remote_client()
+            versions = (
+                client.list_source_versions(
+                    workspace_id, source_id, known_at, source_observed_at
+                )
+                if source_id
+                else client.list_dataset_versions(workspace_id)
+            )
+            return {"ok": True, "dataset_versions": versions}
         except PermissionError as exc:
             return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
         except Exception as exc:
             return {"ok": False, "error": {"code": "dataset_versions_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
+    def list_metrics(workspace_id: str) -> dict:
+        """List metric identities available to the configured authenticated tenant."""
+        try:
+            return {"ok": True, "metrics": _remote_client().list_metrics(workspace_id)}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "metrics_rejected", "message": str(exc)[:512]}}
 
     @server.tool()
     def get_replay_status(replay_id: str) -> dict:
@@ -277,6 +352,20 @@ def build_server():
             return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
         except Exception as exc:
             return {"ok": False, "error": {"code": "replay_status_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
+    def inspect_attribution(replay_id: str) -> dict:
+        """Read persisted attribution for an authorized completed replay without re-execution."""
+        try:
+            replay = _remote_client().get_replay(replay_id)
+            attribution = replay.get("attribution")
+            if attribution is None:
+                return {"ok": False, "error": {"code": "attribution_unavailable", "message": "Replay attribution is not available until completion."}}
+            return {"ok": True, "replay_id": replay_id, "attribution": attribution}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "attribution_rejected", "message": str(exc)[:512]}}
 
     @server.tool()
     def capture_snapshot(workspace_id: str, source_id: str, confirm: bool = False) -> dict:
@@ -334,6 +423,47 @@ def build_server():
             return {"ok": False, "error": {"code": "replay_submission_rejected", "message": str(exc)[:512]}}
 
     @server.tool()
+    def compare_dataset_versions(
+        workspace_id: str, old_version_id: str, new_version_id: str, key_columns: list[str] | None = None
+    ) -> dict:
+        """Compare two immutable tenant-authorized dataset versions without file-path access."""
+        try:
+            return {"ok": True, "comparison": _remote_client().compare_dataset_versions(
+                workspace_id, old_version_id, new_version_id, key_columns or []
+            )}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "dataset_comparison_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
+    def evaluate_contracts(
+        workspace_id: str, contract_id: str, dataset_version_id: str, confirm: bool = False
+    ) -> dict:
+        """Persist a contract evaluation only after explicit caller confirmation."""
+        if not confirm:
+            return {"ok": False, "error": {"code": "explicit_confirmation_required", "message": "Set confirm=true to evaluate and persist contract evidence."}}
+        try:
+            return {"ok": True, "contracts": _remote_client().evaluate_contracts(
+                workspace_id, contract_id, dataset_version_id
+            )}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "contract_evaluation_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
+    def verify_decision_receipt(receipt_id: str) -> dict:
+        """Retrieve the platform's deterministic integrity verification for one authorized receipt."""
+        try:
+            receipt = _remote_client().get_decision_receipt(receipt_id)
+            return {"ok": bool(receipt.get("verification", {}).get("valid")), "receipt": receipt}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "decision_receipt_rejected", "message": str(exc)[:512]}}
+
+    @server.tool()
     def run_local_metric_replay(
         old_datasets: dict[str, str],
         new_datasets: dict[str, str],
@@ -377,12 +507,63 @@ def build_server():
         return {"ok": True, "verification": verify_report(report)}
 
     @server.tool()
-    def generate_investigation_report(report: dict) -> dict:
-        """Create a deterministic, citation-bound brief from one verified local replay report."""
+    def generate_investigation_report(
+        report: dict | None = None, receipt_id: str | None = None
+    ) -> dict:
+        """Create a deterministic brief from a verified local report or authorized receipt."""
+        if (report is None) == (receipt_id is None):
+            return {
+                "ok": False,
+                "error": {
+                    "code": "exactly_one_evidence_source_required",
+                    "message": "Provide exactly one of report or receipt_id.",
+                },
+            }
         try:
+            if receipt_id:
+                return {
+                    "ok": True,
+                    "investigation": _remote_client().get_decision_receipt_investigation(
+                        receipt_id
+                    ),
+                }
             return {"ok": True, "investigation": generate_investigation_brief(report)}
+        except PermissionError as exc:
+            return {
+                "ok": False,
+                "error": {"code": "remote_configuration_required", "message": str(exc)},
+            }
         except ValueError as exc:
             return {"ok": False, "error": {"code": "unverified_evidence", "message": str(exc)}}
+        except Exception as exc:
+            return {
+                "ok": False,
+                "error": {"code": "investigation_rejected", "message": str(exc)[:512]},
+            }
+
+    @server.tool()
+    def plan_investigation(
+        report: dict | None = None, receipt_id: str | None = None, question: str | None = None
+    ) -> dict:
+        """Create a bounded, read-only evidence plan; no planned tool is executed."""
+        if (report is None) == (receipt_id is None):
+            return {"ok": False, "error": {"code": "exactly_one_evidence_source_required", "message": "Provide exactly one of report or receipt_id."}}
+        try:
+            if receipt_id:
+                receipt = _remote_client().get_decision_receipt(receipt_id)
+                raw_receipt = receipt.get("receipt")
+                if not isinstance(raw_receipt, dict):
+                    raise ValueError("Remote decision receipt is unavailable.")
+                plan = build_platform_investigation_plan(raw_receipt, question)
+            else:
+                plan = build_investigation_plan(report, question)
+            return {"ok": True, "plan": plan}
+        except PermissionError as exc:
+            return {"ok": False, "error": {"code": "remote_configuration_required", "message": str(exc)}}
+        except ValueError as exc:
+            return {"ok": False, "error": {"code": "unverified_evidence", "message": str(exc)}}
+        except Exception as exc:
+            return {"ok": False, "error": {"code": "investigation_plan_rejected", "message": str(exc)[:512]}}
 
     @server.tool()
     def validate_cdc_events(events: list[dict], checkpoint_lsn: str | None = None) -> dict:

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CheckCircle2, Database, ShieldCheck, Trash2, Wifi } from "lucide-react";
-import { useAuth } from "@clerk/nextjs";
+import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createConnection, deleteConnection, listConnections, testConnection } from "@/lib/api";
 import { useChatStore } from "@/stores/chatStore";

@@ -74,6 +74,24 @@ def _contract_id(contract: dict[str, Any], index: int) -> dict[str, Any]:
     return normalized
 
 
+def _fingerprint(paths: dict[str, Path], contracts: list[dict[str, Any]]) -> str:
+    """Bind an evaluation to both its rule set and exact local file identities."""
+    payload = {
+        "datasets": {
+            name: {
+                "path": str(path),
+                "size": path.stat().st_size,
+                "mtime_ns": path.stat().st_mtime_ns,
+            }
+            for name, path in sorted(paths.items())
+        },
+        "contracts": contracts,
+    }
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    ).hexdigest()
+
+
 def _evaluate(connection: Any, contract: dict[str, Any], tables: set[str], schemas: dict[str, dict[str, str]]) -> dict[str, Any]:
     kind = contract.get("type")
     table = contract.get("table")
@@ -201,7 +219,7 @@ def evaluate_contracts(
                 status: sum(1 for result in results if result["status"] == status)
                 for status in (PASS, FAIL, ERROR, NOT_EVALUATED)
             } | {"mandatory_passed": all(result["status"] == PASS for result in mandatory)},
-            "fingerprint": hashlib.sha256(json.dumps({"datasets": {name: str(path) for name, path in paths.items()}, "contracts": normalized}, sort_keys=True, default=str).encode()).hexdigest(),
+            "fingerprint": _fingerprint(paths, normalized),
         }
     finally:
         connection.close()

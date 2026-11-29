@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Database, Layers3, RefreshCcw } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useAuth } from "@clerk/nextjs";
+import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { listConnections, getSchema } from "@/lib/api";
 import { SchemaTree } from "@/components/schema/SchemaTree";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";

@@ -1,66 +1,103 @@
 "use client";
 
 import {
-  BarChart,
-  Bar,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-  LineChart,
-  Line,
-  ScatterChart,
-  Scatter,
-  PieChart,
-  Pie,
-  Cell,
+  BarChart, Bar, CartesianGrid, ResponsiveContainer, Tooltip,
+  XAxis, YAxis, LineChart, Line, ScatterChart, Scatter,
+  PieChart, Pie, Cell, Area, AreaChart,
 } from "recharts";
-import { AlertTriangle, BarChart3 } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
+import { AlertTriangle, BarChart3, TrendingUp } from "lucide-react";
 import type { ChartSpec } from "@/types/agent";
+import { cn } from "@/lib/utils";
+
+/* ─── Design tokens ─────────────────────────────────────────────── */
+
+const AXIS_TICK  = { fill: "#6b7a99", fontSize: 11 };
+const GRID_LINE  = "rgba(255,255,255,0.055)";
+const TOOLTIP_STYLE = {
+  background: "rgba(10,14,28,0.97)",
+  border: "1px solid rgba(255,255,255,0.1)",
+  borderRadius: 14,
+  boxShadow: "0 8px 32px rgba(0,0,0,0.4)",
+  padding: "10px 14px",
+  fontSize: 12,
+  color: "#e8edf4",
+};
+const CURSOR_STYLE = { fill: "rgba(255,255,255,0.03)" };
+
+const PALETTE   = ["#60a5fa", "#fcba49", "#4ade80", "#a78bfa", "#f87171", "#34d399"];
+const LINE_COLOR  = "#fcba49";   // amber
+const BAR_COLOR   = "#60a5fa";   // blue
+const AREA_FILL   = "rgba(96,165,250,0.12)";
+const AREA_STROKE = "#60a5fa";
+
+/* ─── Helpers ───────────────────────────────────────────────────── */
 
 function getChartData(rows: Record<string, unknown>[]) {
-  if (!rows.length) return [];
-  return rows.map((row) => ({ ...row }));
+  return rows.map((r) => ({ ...r }));
 }
 
 function inferNumericKeys(rows: Record<string, unknown>[]) {
   const first = rows[0] ?? {};
-  return Object.keys(first).filter((key) => Number.isFinite(Number(first[key])) && first[key] !== "");
+  return Object.keys(first).filter(
+    (k) => Number.isFinite(Number(first[k])) && first[k] !== ""
+  );
 }
 
-const AXIS_TICK = { fill: "#9aa6ba", fontSize: 12 };
-const TOOLTIP_STYLE = {
-  background: "#0a1322",
-  border: "1px solid rgba(255,255,255,0.1)",
-  borderRadius: 16,
-};
-const PIE_COLORS = ["#65b7ff", "#fcba49", "#8dd3a7", "#bd9cff", "#f08f83"];
+/* ─── Sub-components ────────────────────────────────────────────── */
 
-function MetricCard({ label, value }: { label: string; value: unknown }) {
+function HeadlineMetric({ label, value }: { label: string; value: unknown }) {
+  const display =
+    typeof value === "number"
+      ? value.toLocaleString()
+      : String(value ?? "—");
+
+  const isNull = value === null || value === undefined || value === "";
+
   return (
-    <CardContent className="flex h-[320px] flex-col justify-center gap-3 p-6">
-      <p className="text-[11px] uppercase tracking-[0.24em] text-muted-fg">Headline metric</p>
-      <p className="text-5xl font-semibold tracking-tight text-fg">
-        {typeof value === "number" ? value.toLocaleString() : String(value ?? "-")}
+    <div className="flex h-[220px] flex-col justify-center px-6">
+      <p className="text-[10px] uppercase tracking-[0.26em] text-muted-fg">Headline metric</p>
+      <p className={cn(
+        "mt-4 text-6xl font-semibold tracking-tight",
+        isNull ? "text-muted-fg" : "metric-value"
+      )}>
+        {isNull ? "—" : display}
       </p>
-      <p className="max-w-sm text-sm leading-6 text-muted-fg">
-        A single-row result is clearer as a metric card than as a chart.
+      <p className="mt-3 text-sm text-muted-fg/70">
+        A single-row result is clearer as a metric card.
       </p>
-      {label ? <p className="text-xs uppercase tracking-widest text-muted-fg">{label}</p> : null}
-    </CardContent>
+      {label ? (
+        <p className="mt-3 text-[10px] uppercase tracking-[0.26em] text-muted-fg/60">{label}</p>
+      ) : null}
+    </div>
   );
 }
 
 function ChartCaption({ spec }: { spec: ChartSpec }) {
   return (
-    <div className="flex flex-col gap-1 px-4 pb-2">
-      <p className="text-sm font-medium text-fg">{spec.title}</p>
-      {spec.rationale ? <p className="text-xs leading-5 text-muted-fg">{spec.rationale}</p> : null}
+    <div className="flex items-start gap-3 px-5 pb-2">
+      <TrendingUp className="mt-0.5 h-4 w-4 shrink-0 text-blue/60" />
+      <div>
+        <p className="text-sm font-medium text-fg">{spec.title}</p>
+        {spec.rationale && (
+          <p className="mt-0.5 text-xs leading-5 text-muted-fg/70">{spec.rationale}</p>
+        )}
+      </div>
     </div>
   );
 }
+
+function EmptyChart({ message }: { message: string }) {
+  return (
+    <div className="flex h-[200px] flex-col items-center justify-center gap-3 px-6">
+      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/8 bg-white/5">
+        <BarChart3 className="h-4 w-4 text-muted-fg" />
+      </div>
+      <p className="text-center text-sm text-muted-fg">{message}</p>
+    </div>
+  );
+}
+
+/* ─── Main export ───────────────────────────────────────────────── */
 
 export function ChartRenderer({
   rows,
@@ -70,38 +107,17 @@ export function ChartRenderer({
   chartSpec?: ChartSpec | null;
 }) {
   if (!rows.length) {
-    return (
-      <Card>
-        <CardContent className="flex h-[220px] flex-col items-start justify-center gap-3 p-6">
-          <BarChart3 className="h-5 w-5 text-muted-fg" />
-          <div className="space-y-1">
-            <p className="text-sm font-medium text-fg">No chart preview</p>
-            <p className="text-sm text-muted-fg">This result did not return rows that can be visualized.</p>
-          </div>
-        </CardContent>
-      </Card>
-    );
+    return <EmptyChart message="No chart preview — this result returned no rows." />;
   }
 
-  const chartData = getChartData(rows);
+  const chartData   = getChartData(rows);
   const numericKeys = inferNumericKeys(rows);
-  const categoricalKey = Object.keys(rows[0] ?? {}).find((key) => !numericKeys.includes(key));
+  const catKey      = Object.keys(rows[0] ?? {}).find((k) => !numericKeys.includes(k));
 
   if (!numericKeys.length && chartSpec?.chart_type !== "bar") {
-    return (
-      <Card>
-        <CardContent className="flex h-[220px] flex-col items-start justify-center gap-3 p-6">
-          <AlertTriangle className="h-5 w-5 text-muted-fg" />
-          <div className="space-y-1">
-            <p className="text-sm font-medium text-fg">No numeric chart fields</p>
-            <p className="text-sm text-muted-fg">The query returned data, but not in a shape suitable for charting.</p>
-          </div>
-        </CardContent>
-      </Card>
-    );
+    return <EmptyChart message="No numeric fields found — data is not in a chartable shape." />;
   }
 
-  // Fall back to local heuristics when no (or an unusable) spec was provided.
   const spec: ChartSpec = chartSpec ?? {
     chart_type:
       rows.length === 1 && numericKeys.length === 1
@@ -109,87 +125,140 @@ export function ChartRenderer({
         : chartData.length > 1
           ? "line"
           : "bar",
-    x: categoricalKey ?? null,
+    x: catKey ?? null,
     y: numericKeys[0] ?? null,
     title: "Query result",
     rationale: "",
   };
 
   const metricKey = spec.y && numericKeys.includes(spec.y) ? spec.y : numericKeys[0];
-  const xAxisKey = spec.x && spec.x in (rows[0] ?? {}) ? spec.x : (categoricalKey ?? metricKey);
+  const xAxisKey  = spec.x && spec.x in (rows[0] ?? {}) ? spec.x : (catKey ?? metricKey);
+
+  /* Metric card */
+  if (spec.chart_type === "metric") {
+    return (
+      <div className="rounded-2xl border border-white/8 bg-[rgba(12,17,32,0.9)]">
+        <HeadlineMetric label={spec.title} value={rows[0]?.[metricKey]} />
+      </div>
+    );
+  }
+
+  /* Table defer */
+  if (spec.chart_type === "table") {
+    return (
+      <div className="rounded-2xl border border-white/8 bg-[rgba(12,17,32,0.9)]">
+        {spec.title || spec.rationale ? <ChartCaption spec={spec} /> : null}
+        <div className="flex h-[120px] items-center justify-center text-sm text-muted-fg px-5">
+          Best viewed in the table below.
+        </div>
+      </div>
+    );
+  }
 
   let chart: React.ReactNode;
+
   switch (spec.chart_type) {
-    case "metric": {
-      const value = rows[0]?.[metricKey];
-      return (
-        <Card>
-          <MetricCard label={spec.title} value={value} />
-        </Card>
-      );
-    }
     case "scatter":
       chart = (
         <ScatterChart>
-          <CartesianGrid stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
+          <CartesianGrid stroke={GRID_LINE} strokeDasharray="3 3" />
           <XAxis type="number" dataKey={xAxisKey} tick={AXIS_TICK} />
           <YAxis type="number" dataKey={metricKey} tick={AXIS_TICK} />
-          <Tooltip contentStyle={TOOLTIP_STYLE} />
-          <Scatter data={chartData} fill="#65b7ff" />
+          <Tooltip contentStyle={TOOLTIP_STYLE} cursor={CURSOR_STYLE} />
+          <Scatter data={chartData} fill={BAR_COLOR} />
         </ScatterChart>
       );
       break;
+
     case "pie":
       chart = (
         <PieChart>
           <Tooltip contentStyle={TOOLTIP_STYLE} />
-          <Pie data={chartData} dataKey={metricKey} nameKey={xAxisKey} outerRadius={100}>
-            {chartData.map((_, index) => <Cell key={index} fill={PIE_COLORS[index % PIE_COLORS.length]} />)}
+          <Pie
+            data={chartData}
+            dataKey={metricKey}
+            nameKey={xAxisKey}
+            outerRadius={110}
+            innerRadius={50}
+            paddingAngle={2}
+          >
+            {chartData.map((_, i) => (
+              <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
+            ))}
           </Pie>
         </PieChart>
       );
       break;
+
     case "bar":
       chart = (
-        <BarChart data={chartData}>
-          <CartesianGrid stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
-          <XAxis dataKey={xAxisKey} tick={AXIS_TICK} />
-          <YAxis tick={AXIS_TICK} />
-          <Tooltip contentStyle={TOOLTIP_STYLE} />
-          <Bar dataKey={metricKey} fill="#65b7ff" radius={[8, 8, 0, 0]} />
+        <BarChart data={chartData} barCategoryGap="28%">
+          <CartesianGrid stroke={GRID_LINE} strokeDasharray="3 3" vertical={false} />
+          <XAxis dataKey={xAxisKey} tick={AXIS_TICK} axisLine={false} tickLine={false} />
+          <YAxis tick={AXIS_TICK} axisLine={false} tickLine={false} />
+          <Tooltip contentStyle={TOOLTIP_STYLE} cursor={CURSOR_STYLE} />
+          <Bar dataKey={metricKey} fill={BAR_COLOR} radius={[6, 6, 0, 0]} maxBarSize={56} />
         </BarChart>
       );
       break;
-    case "table":
-      return (
-        <Card>
-          <ChartCaption spec={spec} />
-          <CardContent className="flex h-[180px] items-center text-sm text-muted-fg">
-            This result is best inspected in the table below.
-          </CardContent>
-        </Card>
+
+    case "area":
+      chart = (
+        <AreaChart data={chartData}>
+          <defs>
+            <linearGradient id="areaGradient" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%"   stopColor={AREA_STROKE} stopOpacity={0.3} />
+              <stop offset="100%" stopColor={AREA_STROKE} stopOpacity={0.0} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid stroke={GRID_LINE} strokeDasharray="3 3" vertical={false} />
+          <XAxis dataKey={xAxisKey} tick={AXIS_TICK} axisLine={false} tickLine={false} />
+          <YAxis tick={AXIS_TICK} axisLine={false} tickLine={false} />
+          <Tooltip contentStyle={TOOLTIP_STYLE} cursor={CURSOR_STYLE} />
+          <Area
+            type="monotone"
+            dataKey={metricKey}
+            stroke={AREA_STROKE}
+            strokeWidth={2.5}
+            fill="url(#areaGradient)"
+            dot={false}
+          />
+        </AreaChart>
       );
+      break;
+
     case "line":
     default:
       chart = (
         <LineChart data={chartData}>
-          <CartesianGrid stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
-          <XAxis dataKey={xAxisKey} tick={AXIS_TICK} />
-          <YAxis tick={AXIS_TICK} />
-          <Tooltip contentStyle={TOOLTIP_STYLE} />
-          <Line type="monotone" dataKey={metricKey} stroke="#fcba49" strokeWidth={2.5} dot={false} />
+          <CartesianGrid stroke={GRID_LINE} strokeDasharray="3 3" vertical={false} />
+          <XAxis dataKey={xAxisKey} tick={AXIS_TICK} axisLine={false} tickLine={false} />
+          <YAxis tick={AXIS_TICK} axisLine={false} tickLine={false} />
+          <Tooltip contentStyle={TOOLTIP_STYLE} cursor={CURSOR_STYLE} />
+          <Line
+            type="monotone"
+            dataKey={metricKey}
+            stroke={LINE_COLOR}
+            strokeWidth={2.5}
+            dot={{ fill: LINE_COLOR, r: 3, strokeWidth: 0 }}
+            activeDot={{ r: 5, fill: LINE_COLOR, stroke: "rgba(252,185,60,0.4)", strokeWidth: 4 }}
+          />
         </LineChart>
       );
   }
 
   return (
-    <Card>
-      {spec.title || spec.rationale ? <ChartCaption spec={spec} /> : null}
-      <CardContent className="h-[320px] p-4 pt-0">
+    <div className="rounded-2xl border border-white/8 bg-[rgba(12,17,32,0.9)]">
+      {spec.title || spec.rationale ? (
+        <div className="pt-4">
+          <ChartCaption spec={spec} />
+        </div>
+      ) : null}
+      <div className="h-[280px] p-4">
         <ResponsiveContainer width="100%" height="100%">
-          {chart}
+          {chart as React.ReactElement}
         </ResponsiveContainer>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }

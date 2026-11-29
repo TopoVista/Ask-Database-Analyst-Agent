@@ -4,7 +4,12 @@ from __future__ import annotations
 import json
 import sys
 
-from metrictrace_sdk.local_replay import LocalReplayError, LocalReplayLimits, run_local_four_way_in_process
+from metrictrace_sdk.local_replay import (
+    LocalReplayError,
+    LocalReplayLimits,
+    execute_local_scalar_in_process,
+    run_local_four_way_in_process,
+)
 from metrictrace_sdk.regression import RegressionError
 
 
@@ -23,6 +28,13 @@ def main() -> int:
                 allowed_roots=tuple(payload["allowed_roots"]),
             )
             print(json.dumps({"ok": True, "regression": report}, sort_keys=True))
+            return 0
+        if payload.get("operation") == "scalar":
+            value = execute_local_scalar_in_process(
+                payload["datasets"], payload["sql"], limits,
+                payload.get("parameters"), tuple(payload["allowed_roots"]),
+            )
+            print(json.dumps({"ok": True, "value": str(value)}, sort_keys=True))
             return 0
         replay = run_local_four_way_in_process(
             payload["old_datasets"], payload["new_datasets"], payload["old_sql"], payload["new_sql"],

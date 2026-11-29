@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { BarChart3, Database, Eye, Loader2, Sparkles, Trash2, Upload } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAuth } from "@clerk/nextjs";
+import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import {
   deleteDataset,
   listDatasets,

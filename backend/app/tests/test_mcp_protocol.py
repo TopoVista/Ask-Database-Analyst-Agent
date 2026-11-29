@@ -37,22 +37,28 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
             tools = await session.list_tools()
             assert {tool.name for tool in tools.tools} == {
                 "compare_local_datasets",
+                "compare_dataset_versions",
                 "compare_metric_definitions",
                 "capture_snapshot",
                 "evaluate_local_contracts",
+                "evaluate_contracts",
                 "check_local_sql_regression",
+                "execute_historical_metric",
                 "audit_local_sql_joins",
                 "inspect_dataset",
+                "inspect_attribution",
                 "inspect_lineage",
                 "inspect_sql_lineage",
                 "list_data_sources",
                 "list_dataset_versions",
+                "list_metrics",
                 "generate_investigation_report",
                 "get_replay_status",
                 "validate_cdc_events",
                 "run_local_metric_replay",
                 "run_four_way_replay",
                 "validate_metric_sql",
+                "verify_decision_receipt",
                 "verify_replay_report",
             }
             valid_sql = await session.call_tool(
@@ -63,6 +69,11 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
                 "validate_metric_sql", {"sql": "SELECT * FROM read_csv_auto('secret.csv')"}
             )
             assert "invalid_sql" in _content(invalid_sql)
+            metric = await session.call_tool(
+                "execute_historical_metric",
+                {"datasets": {"source_data": str(data)}, "sql": "SELECT SUM(amount) FROM source_data"},
+            )
+            assert '"value":"10"' in _content(metric).replace(" ", "")
             lineage = await session.call_tool(
                 "inspect_sql_lineage",
                 {"sql": "SELECT SUM(amount) AS total FROM source_data", "allowed_tables": ["source_data"]},
@@ -82,10 +93,18 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
                 {"workspace_id": "workspace-id", "sql": "SELECT * FROM source_data", "allowed_tables": ["source_data"]},
             )
             assert "remote_configuration_required" in _content(remote_lineage)
+            attribution = await session.call_tool("inspect_attribution", {"replay_id": "replay-id"})
+            assert "remote_configuration_required" in _content(attribution)
             sources = await session.call_tool("list_data_sources", {"workspace_id": "workspace-id"})
             assert "remote_configuration_required" in _content(sources)
             versions = await session.call_tool("list_dataset_versions", {"workspace_id": "workspace-id"})
             assert "remote_configuration_required" in _content(versions)
+            temporal_versions = await session.call_tool(
+                "list_dataset_versions", {"workspace_id": "workspace-id", "known_at": "2026-01-01T00:00:00Z"}
+            )
+            assert "source_id_required" in _content(temporal_versions)
+            metrics = await session.call_tool("list_metrics", {"workspace_id": "workspace-id"})
+            assert "remote_configuration_required" in _content(metrics)
             capture = await session.call_tool(
                 "capture_snapshot", {"workspace_id": "workspace-id", "source_id": "source-id"}
             )
@@ -101,6 +120,18 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
                 },
             )
             assert "explicit_confirmation_required" in _content(remote_replay)
+            comparison = await session.call_tool(
+                "compare_dataset_versions",
+                {"workspace_id": "workspace-id", "old_version_id": "old", "new_version_id": "new"},
+            )
+            assert "remote_configuration_required" in _content(comparison)
+            contract = await session.call_tool(
+                "evaluate_contracts",
+                {"workspace_id": "workspace-id", "contract_id": "contract-id", "dataset_version_id": "version-id"},
+            )
+            assert "explicit_confirmation_required" in _content(contract)
+            receipt = await session.call_tool("verify_decision_receipt", {"receipt_id": "receipt-id"})
+            assert "remote_configuration_required" in _content(receipt)
             replay = await session.call_tool(
                 "run_local_metric_replay",
                 {
@@ -116,6 +147,12 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
             assert '"valid":true' in _content(verified).replace(" ", "")
             investigation = await session.call_tool("generate_investigation_report", {"report": report})
             assert '"status":"VERIFIED"' in _content(investigation).replace(" ", "")
+            remote_investigation = await session.call_tool(
+                "generate_investigation_report", {"receipt_id": "receipt-id"}
+            )
+            assert "remote_configuration_required" in _content(remote_investigation)
+            missing_evidence = await session.call_tool("generate_investigation_report", {})
+            assert "exactly_one_evidence_source_required" in _content(missing_evidence)
             cdc = await session.call_tool("validate_cdc_events", {"events": [{"event_id": "1", "operation": "INSERT", "commit_lsn": "0/A"}]})
             assert '"acknowledgement_lsn":"0/A"' in _content(cdc).replace(" ", "")
             rejected = await session.call_tool(

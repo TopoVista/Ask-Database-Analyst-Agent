@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useAuth } from "@clerk/nextjs";
+import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { useQuery } from "@tanstack/react-query";
 import { listConnections } from "@/lib/api";
 import { useChatStore } from "@/stores/chatStore";

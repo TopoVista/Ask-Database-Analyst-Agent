@@ -1,6 +1,6 @@
 # MetricTrace implementation state
 
-Last updated: 2026-11-28
+Last updated: 2026-11-29
 
 This file records observed, reproducible status. It is not a release claim.
 
@@ -24,21 +24,21 @@ licenses and notices remain unchanged.
 
 | Area | Status | Evidence / limitation |
 | --- | --- | --- |
-| Lite local replay, CLI, SDK and MCP | COMPLETE | Existing 0.1.0 artifacts were locally validated before this roadmap continuation. |
-| Agent-native remote interfaces | PARTIAL | The same typed SDK backs authenticated CLI and stdio MCP access. Remote MCP now exposes tenant-scoped `list_data_sources`, `list_dataset_versions`, replay-status retrieval, and static-lineage inspection only when explicit API URL/token configuration is present. Snapshot capture and four-way replay submission also require an explicit MCP `confirm=true` before an authenticated request is made. Unavailable configuration and remote rejections retain structured errors. Remaining platform capabilities are exposed only after their underlying service and authorization boundary exist. |
+| Lite local replay, CLI, SDK and MCP | COMPLETE | Existing 0.1.0 artifacts were locally validated before this roadmap continuation. The current SDK publishes `py.typed` plus response `TypedDict` contracts for source/version, metric, CDC checkpoint, lineage snapshot, and receipt-investigation reads. |
+| Agent-native remote interfaces | PARTIAL | The same typed SDK backs authenticated CLI and stdio MCP access. Remote MCP exposes tenant-scoped data-source/version/metric discovery, replay status/attribution, static-lineage inspection, persisted receipt verification/investigation, dataset comparison, and contract evaluation only when explicit API URL/token configuration is present. Snapshot capture and four-way replay submission also require an explicit MCP `confirm=true` before an authenticated request is made. A local `execute_historical_metric` tool executes one actual scalar only inside the constrained MCP worker against explicit authorized files. Unavailable configuration and remote rejections retain structured errors. Remaining platform capabilities are exposed only after their underlying service and authorization boundary exist. |
 | Four-way replay queue foundation and Replay Lab | PARTIAL | Durable jobs, lease fencing, independent heartbeats and queued replay-cell execution exist. Replay Lab now discovers the authenticated workspace without fixture creation; it selects authorized source/version/metric/definition pairs, enforces same-source and same-metric compatibility in both client and service layers, submits asynchronously, stores replay IDs in the URL, polls authoritative cell-level state through refreshes, represents queued/running/retryable/failed/cancelled states, supports authorized cancellation, and withholds attribution until all four cells complete. This was committed and pushed as `b9e951d`. PostgreSQL multi-worker experiments and browser E2E validation have not run. |
 | PostgreSQL source snapshot capture | PARTIAL | Authenticated source registration queues `SNAPSHOT_CAPTURE` work. Its worker path uses one read-only `REPEATABLE READ` PostgreSQL transaction, bounded cursors, typed Parquet batches and immutable verified objects without retaining the metadata transaction through source I/O. The Data Sources workspace now lists tenant-scoped source/version history, performs bounded catalog discovery on an authorized PostgreSQL connection, classifies each table with the same compatibility rules as capture, registers selected tables, explicitly queues captures, and polls durable capture status. Owner-configured bounded intervals enqueue idempotent capture jobs through a separate scheduler process. The real MVCC test and a live scheduler/worker run remain environment-gated because no authorized PostgreSQL service or Docker engine is available. |
 | Immutable object storage | PARTIAL | Local and S3-compatible stores now receive verified, unique attempt-scoped Parquet objects and a manifest published only after verification. The S3-compatible adapter has protocol-level coverage for MinIO-style endpoint configuration, workspace isolation, immutable duplicate rejection, streamed file metadata, hash verification, paginated attempt listing, and exact generated-attempt cleanup. An explicit, retention-bounded maintenance primitive can remove unreferenced stale attempt prefixes; it has no public API or scheduler, so state changes remain separately authorized. A live MinIO container/service run remains environment-gated. |
 | Docker infrastructure validation | BLOCKED | Docker CLI 28.1.1 is installed with `desktop-linux`, but its Linux engine pipe is absent: `open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.` `docker compose config --quiet` succeeded; no containers were started or validated. A local PostgreSQL 15 Windows service is listening on port 5432, but its default `postgres` account rejected the available passwordless connection; no credentials were requested or guessed. |
 | Dataset diff | PARTIAL | Shared Lite engine compares CSV/Parquet using DuckDB, with stable-key validation, schema changes, bounded evidence, keyless multiset mode, CLI JSON/Markdown and an MCP tool. The platform now adapts tenant-owned immutable version IDs—not user paths or storage keys—to that same engine, materializes one authorized Parquet object per version into bounded private temporary files, requires explicit table choice for multi-table captures, and exposes the Dataset Diff workspace. A locally validated Dataset Diff Inspector single-skill ZIP embeds the same engine and executes from extraction without a MetricTrace installation; it remains unsubmitted. Historical multi-table capture comparison remains untested against live PostgreSQL/MinIO infrastructure. |
-| Metric contracts | PARTIAL | Shared Lite engine evaluates declarative JSON contracts with PASS/FAIL/ERROR/NOT_EVALUATED states. It supports required columns, types, non-null/min/max/non-negative, key uniqueness, absolute/percentage change, referential integrity, freshness, bounded read-only SQL assertions and cross-metric reconciliation; CLI/MCP are wired. The platform now has tenant-scoped immutable contract-definition versions, explicit historical evaluation actions, durable evidence records bound to exact dataset content hashes and definition hashes, and a Contracts workspace to save/evaluate/view real outcomes. It delegates execution to the shared engine and accepts no user file paths. Shadow execution, transactional promotions, stale-approval fencing, and a release ZIP remain unimplemented. |
+| Metric contracts | PARTIAL | Shared Lite engine evaluates declarative JSON contracts with PASS/FAIL/ERROR/NOT_EVALUATED states. It supports required columns, types, non-null/min/max/non-negative, key uniqueness, absolute/percentage change, referential integrity, freshness, bounded read-only SQL assertions and cross-metric reconciliation; CLI/MCP are wired. The platform now has tenant-scoped immutable contract-definition versions, explicit historical evaluation actions, durable evidence records bound to exact dataset content hashes and definition hashes, and a Contracts workspace to save/evaluate/view real outcomes. A locally inspected Metric Contract Guardian single-skill ZIP embeds the same engine; it remains unsubmitted. Shadow execution and transactional promotion work remain platform concerns. |
 | SQL regression | PARTIAL | Shared Lite engine executes baseline and candidate read-only SQL against identical authorized local datasets, records values/duration/differences/fingerprints, and enforces explicit absolute or percentage gates. CLI and MCP are wired with stable CI failure exits. The platform exposes the same engine through a tenant-scoped immutable-version API with optional multi-table selection and typed parameters; client paths cannot be supplied. The SQL Regression workspace selects evidence, evaluates baseline/candidate SQL, and renders actual gate outcomes, timings, normalized SQL, and evidence fingerprints. Immutable named regression-policy versions and shadow executions bind the policy hash, exact baseline/candidate definition versions, immutable dataset content hash, gate report, and optional required contract report; a gate cannot pass when its required contract fails. A one-time PASS shadow record can atomically activate only its exact candidate, supersede the prior active definition, and produce a durable promotion receipt while rejecting consumed, FAIL, non-candidate, or stale policy/contract/dataset bindings. The Shadow Runs workspace creates policies, selects authenticated immutable inputs, runs gates, displays retained evidence, and makes the explicit one-time promotion action. A locally validated, deterministic single-skill SQL Regression Guardian package now embeds the shared engine instead of requiring an external MetricTrace install; it remains unsubmitted. |
 | Join audit | PARTIAL | Shared Lite engine profiles supported direct equality joins against actual CSV/Parquet data: key cardinality/duplicates/nulls, unmatched rows, joined rows, aggregate context and potential amplification. Every outcome, including explicit unsupported-shape uncertainty, has a deterministic fingerprint binding normalized SQL, exact file identity, execution limits, and observed evidence. CLI/MCP are wired. The platform exposes a tenant-scoped immutable-version API that materializes only manifest-declared tables under deterministic SQL names before delegating to the shared engine. The SQL Join Auditor workspace selects historical inputs and displays observed join/unmatched/duplicate evidence, aggregate-amplification warnings, and explicit uncertainty. A locally validated, deterministic SQL Join Auditor single-skill ZIP embeds that same engine and executes from extraction without a MetricTrace installation; it remains unsubmitted. |
-| Static SQL lineage | PARTIAL | Shared Lite engine now inspects authorized read-only SQL without data access, reporting source tables, CTE contexts, output expressions, transformation functions, explicit uncertainty and fingerprints. A comparison command reports static source/output surface changes. Tenant-scoped Platform API, CLI/MCP, and the `data-lineage-inspector` skill use that same implementation. The platform can persist an idempotent lineage snapshot bound to an exact metric-definition version and immutable dataset version; it derives the allowed tables from the snapshot manifest and records both definition and dataset content hashes. The Lineage workspace selects those authoritative inputs and presents a dependency graph, output evidence, transformations, and declared uncertainty. This is not catalog lineage, runtime-plan lineage, row-level lineage, or dynamic SQL support. |
-| Decision evidence | PARTIAL | Local reports retain canonical integrity digests and four-cell reconciliation. Each local report now includes a versioned decision receipt with exact file and SQL evidence, engine/compiler versions, explicit unavailable platform identifiers and limitations. The shared verifier also supports authorized deterministic re-execution after it checks exact data-file identities, SQL hashes, and parameters, returning explicit `REPRODUCED`, input-mismatch, result-mismatch, missing-evidence, or execution-failure outcomes. CLI and the `decision-evidence-verifier` skill are wired. The same verified receipt now produces a deterministic investigation brief with field-level evidence paths, numerical findings, and explicit non-causality/custody limitations; it is exposed through the local CLI and stdio MCP without an AI key or external call. The platform persists one receipt per completed replay with all four cell execution fingerprints, immutable dataset/definition identifiers and hashes, attribution, canonical SHA-256 integrity digest, and tenant-scoped retrieval/verification. It attaches the latest prior persisted contract evaluation for each replayed dataset, retaining contract hashes and explicit outcomes; the Decision Receipts workspace presents this evidence alongside integrity state and limitations. Receipt retrieval now reports per-cell dataset/definition availability, including missing or hash-mismatched retained metadata, without claiming source-system retention or custody. Verification explicitly does not claim authenticated authorship. Remote re-execution remains unimplemented. |
-| Bitemporal capture metadata | PARTIAL | PostgreSQL captures now retain the database MVCC snapshot timestamp as source knowledge time, Platform dataset versions retain source-snapshot and system-recorded times, and a source may explicitly declare date/timestamp business-valid-from/to columns. The bounds for declared valid-time columns are calculated inside the same read-only repeatable-read snapshot and recorded in the immutable manifest and version metadata. This is capture-time bitemporal evidence, not CDC, row-level temporal querying, or logical decoding; those remain unimplemented. |
-| CDC validation core | PARTIAL | The shared deterministic core now validates bounded PostgreSQL logical-decoding event metadata: `INSERT`/`UPDATE`/`DELETE` operations, PostgreSQL hexadecimal LSN format, nondecreasing commit ordering, transaction identifiers, duplicate event IDs, and durable-checkpoint acknowledgement values. It is exposed through the JSON-first Lite CLI and stdio MCP. Typed SDK and authenticated JSON-first CLI calls submit only bounded batches to the Platform's explicit per-source opt-in, tenant-scoped durable-checkpoint endpoint; remote failures retain a stable structured error and exit contract. It stores only validated event metadata/counts and does not create slots, consume WAL, or apply row changes. |
-| Incidents | PARTIAL | The Platform persists tenant-scoped incidents bound to an immutable evidence fingerprint, deduplicates repeated exact evidence, and supports `OPEN`, `ACKNOWLEDGED`, `INVESTIGATING`, `RESOLVED`, and `REOPENED` transitions with a fail-closed lifecycle. Each transition records durable prior/new status and timestamp evidence. Authenticated create, list, and transition APIs, typed remote-SDK list/transition calls, and a data-backed Incidents workspace are present. Failed historical contract evaluations and failed shadow regression gates automatically create or reopen their own deduplicated evidence-bound incidents. Automated observation scheduling, richer investigation links, and incident notifications remain unimplemented. |
+| Static SQL lineage | PARTIAL | Shared Lite engine now inspects authorized read-only SQL without data access, reporting source tables, CTE contexts, output expressions, transformation functions, explicit uncertainty and fingerprints. A comparison command reports static source/output surface changes. Tenant-scoped Platform API, CLI/MCP, and the `data-lineage-inspector` skill use that same implementation. A locally validated Data Lineage Inspector single-skill ZIP embeds that exact engine and runs from extraction without a MetricTrace installation; it remains unsubmitted. The platform can persist an idempotent lineage snapshot bound to an exact metric-definition version and immutable dataset version; it derives the allowed tables from the snapshot manifest and records both definition and dataset content hashes. Authenticated platform/SDK/CLI readers can list those stored snapshots with optional immutable definition/version filters. This is not catalog lineage, runtime-plan lineage, row-level lineage, or dynamic SQL support. |
+| Decision evidence | PARTIAL | Local reports retain canonical integrity digests and four-cell reconciliation. Each local report now includes a versioned decision receipt with exact file and SQL evidence, engine/compiler versions, explicit unavailable platform identifiers and limitations. The shared verifier also supports authorized deterministic re-execution after it checks exact data-file identities, SQL hashes, and parameters, returning explicit `REPRODUCED`, input-mismatch, result-mismatch, missing-evidence, or execution-failure outcomes. CLI and the `decision-evidence-verifier` skill are wired. The same verified receipt now produces a deterministic investigation brief with field-level evidence paths, numerical findings, and explicit non-causality/custody limitations; it is exposed through the local CLI and stdio MCP without an AI key or external call. The platform persists one receipt per completed replay with all four cell execution fingerprints, immutable dataset/definition identifiers and hashes, attribution, canonical SHA-256 integrity digest, and tenant-scoped retrieval/verification. It attaches the latest prior persisted contract evaluation for each replayed dataset, retaining contract hashes and explicit outcomes; the Decision Receipts workspace presents this evidence alongside integrity state and limitations. A tenant-scoped platform API/SDK/CLI also derives an evidence-cited investigation brief from a verified persisted receipt without an external model call. Receipt retrieval now reports per-cell dataset/definition availability, including missing or hash-mismatched retained metadata, without claiming source-system retention or custody. Verification explicitly does not claim authenticated authorship. Remote re-execution remains unimplemented. |
+| Bitemporal capture metadata | PARTIAL | PostgreSQL captures now retain the database MVCC snapshot timestamp as source knowledge time, Platform dataset versions retain source-snapshot and system-recorded times, and a source may explicitly declare date/timestamp business-valid-from/to columns. The bounds for declared valid-time columns are calculated inside the same read-only repeatable-read snapshot and recorded in the immutable manifest and version metadata. An authenticated tenant-scoped source-version history API, typed SDK call, and machine-readable remote CLI return immutable bitemporal evidence without revealing manifest URIs, schemas, or connection configuration. It supports explicit system knowledge-time (`known_at`) and source snapshot-time (`source_observed_at`) version filters; sources without snapshot-time evidence are excluded rather than guessed. This is version-level capture evidence, not row-level temporal querying, CDC application, or logical decoding. |
+| CDC validation core | PARTIAL | The shared deterministic core now validates bounded PostgreSQL logical-decoding event metadata: `INSERT`/`UPDATE`/`DELETE` operations, PostgreSQL hexadecimal LSN format, nondecreasing commit ordering, transaction identifiers, duplicate event IDs, and durable-checkpoint acknowledgement values. It is exposed through the JSON-first Lite CLI and stdio MCP. Typed SDK and authenticated JSON-first CLI calls submit only bounded batches to the Platform's explicit per-source opt-in, tenant-scoped durable-checkpoint endpoint; remote failures retain a stable structured error and exit contract. A tenant-scoped read-only checkpoint status API/SDK/CLI path exposes only opt-in state, acknowledged LSN, accepted-event count, and update time—never raw events, credentials, replication configuration, or WAL details. It stores only validated event metadata/counts and does not create slots, consume WAL, or apply row changes. |
+| Incidents | PARTIAL | The Platform persists tenant-scoped incidents bound to an immutable evidence fingerprint, deduplicates repeated exact evidence, and supports `OPEN`, `ACKNOWLEDGED`, `INVESTIGATING`, `RESOLVED`, and `REOPENED` transitions with a fail-closed lifecycle. Each transition records durable prior/new status and timestamp evidence. Authenticated create, list, transition, and incident-detail APIs, typed remote-SDK reads, and a data-backed Incidents workspace are present. Incident detail resolves retained contract-evaluation or shadow-gate evidence only within the incident's authorized workspace and explicitly reports unavailable links; it never follows client-provided URLs. Failed historical contract evaluations and failed shadow regression gates automatically create or reopen their own deduplicated evidence-bound incidents. Automated observation scheduling and incident notifications remain unimplemented. |
 
 ## Validation baseline
 
@@ -183,6 +183,12 @@ Validation after version-bound lineage snapshots:
 
 - Lineage snapshot plus shared lineage tests: `4 passed in 2.23s`.
 - Scoped Ruff: passed.
+
+Validation after lineage snapshot retrieval:
+
+- Persisted snapshot API, typed SDK, and remote CLI assertions: `3 passed in
+  1.48s` on Windows Python 3.11.
+- Scoped Ruff over changed Platform/SDK/test modules passed.
 - A fresh SQLite Alembic upgrade ran through
   `013_add_metric_lineage_snapshots`: passed.
 
@@ -221,6 +227,26 @@ Validation after deterministic investigation reporting:
   requires Windows symlink permission.
 - Scoped Ruff over the reporting core, CLI, MCP server, and tests: passed.
 
+Validation after platform receipt investigation:
+
+- Platform receipt investigation plus remote SDK tests: `18 passed in 1.76s`
+  on Windows Python 3.11.
+- Scoped Ruff over changed reporting, Platform, SDK, and test modules passed.
+
+Validation after MCP single-metric execution:
+
+- MCP protocol and Lite replay coverage: `12 passed, 1 skipped in 17.85s`
+  on Windows Python 3.11. The skip is the existing Windows symlink-permission
+  case.
+- Scoped Ruff over the local replay, worker, MCP server, and protocol test
+  modules passed.
+
+Validation after typed SDK contracts:
+
+- Typed remote-client suite: `17 passed in 0.26s`; scoped Ruff passed.
+- A fresh wheel build contains `metrictrace_sdk/py.typed`; it is a local
+  validation artifact only and was not published.
+
 Validation after S3-compatible storage and worker fencing coverage:
 
 - Snapshot storage, S3-compatible protocol adapter, durable queue, and replay
@@ -248,25 +274,92 @@ Validation after CDC batch validation core:
 - Scoped Ruff over the CDC core, CLI, and tests: passed.
 - MCP protocol validation including the CDC tool: `3 passed in 5.29s`.
 
+Validation after CDC checkpoint audit path:
+
+- CDC persistence, remote client/CLI, and MCP protocol coverage: `16 passed
+  in 7.66s` on Windows Python 3.11.
+- Scoped Ruff over changed Platform/SDK/test modules passed.
+
 Validation after incident persistence:
 
 - Incident deduplication and lifecycle test: `1 passed in 1.72s`.
 - A fresh SQLite Alembic upgrade completed through
   `016_add_metric_incidents`.
 
+Validation after bitemporal source-history interfaces:
+
+- The tenant-isolation source-history API, typed remote client, remote CLI,
+  and source-filtered MCP path were tested with `2 passed in 1.70s` for the
+  new API/client assertions; the MCP protocol check passed in `4.45s`.
+- Scoped Ruff over the service, API, SDK, CLI, MCP, and test modules passed.
+
+Validation after bitemporal version filtering:
+
+- Source-history API, typed SDK, and remote CLI assertions: `18 passed in
+  1.75s` on Windows Python 3.11.
+- Scoped Ruff over changed Platform/SDK/test modules passed.
+
+Commercial SQL Safety Auditor package update on 2026-11-29:
+
+- `release/sql-safety-auditor-0.2.0.zip` is a deterministic standalone runner
+  generated from the shared MIT-licensed SQL validation core. It accepts only
+  a query and explicit logical-table allow-list and requires no API key,
+  MetricTrace installation, network access, or credentials.
+- The package passed static archive inspection, standalone extraction checks
+  for acceptance and external-file-reader rejection (`1 passed in 1.11s`),
+  and `SKILL.md` validation. Its SHA-256 is recorded in
+  `release/SHA256SUMS-sql-safety-auditor-0.2.0.txt`.
+- The package remains unsubmitted, unpublished, and unapproved by Agensi.
+
+Commercial Metric Definition Reviewer package update on 2026-11-29:
+
+- `release/metric-definition-reviewer-0.2.0.zip` is a deterministic standalone
+  package generated from the same shared regression source as SQL Regression
+  Guardian. It validates and executes baseline/candidate definitions against
+  one explicitly authorized CSV or Parquet file, emitting structured gate
+  evidence and reproducibility fingerprints without an API key or network.
+- Its extracted runner correctly returned the defined gate-failure exit code
+  against a synthetic changed metric (`1 passed in 2.40s`). The ZIP inspector,
+  checksum verification, scoped Ruff, and `SKILL.md` validator all passed;
+  its checksum is recorded in
+  `release/SHA256SUMS-metric-definition-reviewer-0.2.0.txt`.
+- The package remains unsubmitted, unpublished, and unapproved by Agensi.
+
+Commercial Decision Evidence Verifier package update on 2026-11-29:
+
+- `release/decision-evidence-verifier-0.2.0.zip` provides a local standalone
+  verifier generated from the shared replay/reporting core. It checks report
+  structure, canonical digest, attribution reconciliation, and—only after
+  exact authorized input matching—deterministic re-execution. It makes no
+  authorship, custody, provenance, or signature claim.
+- A fresh extracted archive successfully verified a real, integrity-valid
+  replay receipt (`2 passed in 3.28s` including metadata coverage). Archive
+  inspection, scoped Ruff, and skill validation passed. Its SHA-256 is
+  recorded in `release/SHA256SUMS-decision-evidence-verifier-0.2.0.txt`.
+- The package remains unsubmitted, unpublished, and unapproved by Agensi.
+
+Validation after incident evidence drill-down:
+
+- Incident API/service and typed remote-client tests: `22 passed in 8.58s`
+  on Windows Python 3.11.
+- Scoped Ruff over the changed service, API, SDK, CLI, and test modules
+  passed. This covers retained contract-evaluation evidence resolution and
+  missing-incident handling; no frontend files were modified by this milestone.
+
 ## Delivery note
 
-The current branch is `codex/metrictrace-foundations`. Commit `387442d` is
-pushed. The subsequent validated `cc6c606` checkpoint is locally committed,
-but Git Credential Manager stalled before it could authenticate a push; the
-promotion checkpoint is also local pending that external authentication path.
+The current branch is `codex/metrictrace-foundations`. The remote branch is
+verified at `6b2138e`; subsequent local commits remain unpublished because
+every authenticated push stalls in Git Credential Manager.
+The stalled, explicitly identified push subprocess trees were stopped after
+their command lines were verified; read-only remote listing remains available.
 No work has been deployed, published, submitted, or monetized.
 
 ## Exact next executable task
 
-Run the environment-gated PostgreSQL MVCC test against a disposable instance
-(`METRICTRACE_TEST_POSTGRES_URL`) if authorized credentials or Docker become
-available. Meanwhile, add a platform CDC checkpoint persistence adapter with
-explicit operator-controlled ingestion (but no replication-slot creation), and
-add a real multi-session PostgreSQL worker-contention test when an authorized
-test database is available.
+Run the environment-gated PostgreSQL MVCC and multi-worker contention tests
+against a disposable instance (`METRICTRACE_TEST_POSTGRES_URL`) if authorized
+credentials or Docker become available. In parallel, retain deterministic
+platform work that does not require unavailable infrastructure; do not claim
+logical replication, live MinIO, or distributed-worker validation until those
+services are actually exercised.
