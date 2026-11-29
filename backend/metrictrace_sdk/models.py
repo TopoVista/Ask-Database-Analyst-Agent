@@ -62,6 +62,16 @@ class LineageSnapshotSummary(TypedDict):
     lineage: dict[str, Any]
 
 
+class LineageGraphResponse(TypedDict):
+    scope: str
+    status: str
+    nodes: list[dict[str, Any]]
+    edges: list[dict[str, str]]
+    cycles: list[list[str]]
+    snapshot_count: int
+    limitations: list[str]
+
+
 class ReceiptInvestigationResponse(TypedDict):
     receipt_id: str
     evidence_availability: dict[str, Any]

@@ -13,6 +13,7 @@ from metrictrace_sdk.models import (
     IncidentTransitionRequest,
     IncidentSummary,
     LineageSnapshotSummary,
+    LineageGraphResponse,
     MetricSummary,
     ReplayResult,
     ReceiptInvestigationResponse,
@@ -197,6 +198,27 @@ class MetricTraceClient:
             list[LineageSnapshotSummary],
             self._request("GET", f"/api/v1/metrictrace/lineage/snapshots?{query}")["snapshots"],
         )
+
+    def get_lineage_graph(
+        self,
+        workspace_id: str,
+        *,
+        definition_id: str | None = None,
+        dataset_version_id: str | None = None,
+    ) -> LineageGraphResponse:
+        """Traverse retained static lineage for exactly one authorized graph anchor."""
+        if bool(definition_id) == bool(dataset_version_id):
+            raise ValueError("Provide exactly one of definition_id or dataset_version_id.")
+        anchor = (
+            f"definition_id={quote(definition_id, safe='')}"
+            if definition_id
+            else f"dataset_version_id={quote(dataset_version_id, safe='')}"
+        )
+        return cast(LineageGraphResponse, self._request(
+            "GET",
+            "/api/v1/metrictrace/lineage/graph?"
+            f"workspace_id={quote(workspace_id, safe='')}&{anchor}",
+        ))
 
     def list_incidents(self, workspace_id: str) -> list[IncidentSummary]:
         return cast(list[IncidentSummary], self._request(

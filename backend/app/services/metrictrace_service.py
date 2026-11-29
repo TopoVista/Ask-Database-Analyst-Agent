@@ -282,6 +282,154 @@ class MetricTraceService:
         )
         return [self._lineage_snapshot_read(snapshot) for snapshot in snapshots]
 
+    async def lineage_graph_for_user(
+        self,
+        user: User,
+        workspace_id: UUID,
+        *,
+        definition_id: UUID | None = None,
+        dataset_version_id: UUID | None = None,
+    ) -> dict[str, Any]:
+        """Traverse persisted, version-bound static lineage for one tenant.
+
+        This intentionally derives only relationships backed by retained
+        snapshots and manifests. It does not imply runtime-plan, catalog, or
+        row-level lineage when such evidence has not been recorded.
+        """
+        workspace = await self._owned_workspace(user, workspace_id)
+        if (definition_id is None) == (dataset_version_id is None):
+            raise ValueError("Provide exactly one of definition_id or dataset_version_id.")
+        if definition_id is not None:
+            definition = (
+                await self.db.execute(
+                    select(MetricDefinition)
+                    .join(Metric)
+                    .where(MetricDefinition.id == definition_id, Metric.workspace_id == workspace.id)
+                )
+            ).scalars().first()
+            if definition is None:
+                raise LookupError("Metric definition is unavailable in this workspace")
+        if dataset_version_id is not None:
+            dataset = (
+                await self.db.execute(
+                    select(DatasetVersion)
+                    .join(MetricSource)
+                    .where(DatasetVersion.id == dataset_version_id, MetricSource.workspace_id == workspace.id)
+                )
+            ).scalars().first()
+            if dataset is None:
+                raise LookupError("Dataset version is unavailable in this workspace")
+
+        query = select(MetricLineageSnapshot).where(MetricLineageSnapshot.workspace_id == workspace.id)
+        if definition_id is not None:
+            query = query.where(MetricLineageSnapshot.definition_id == definition_id)
+        if dataset_version_id is not None:
+            query = query.where(MetricLineageSnapshot.dataset_version_id == dataset_version_id)
+        snapshots = list((await self.db.execute(query.order_by(MetricLineageSnapshot.created_at.desc()).limit(200))).scalars())
+        definition_ids = {snapshot.definition_id for snapshot in snapshots}
+        dataset_ids = {snapshot.dataset_version_id for snapshot in snapshots}
+        if definition_id is not None:
+            definition_ids.add(definition_id)
+        if dataset_version_id is not None:
+            dataset_ids.add(dataset_version_id)
+        definitions = {
+            item.id: item
+            for item in (
+                await self.db.execute(
+                    select(MetricDefinition)
+                    .join(Metric)
+                    .where(MetricDefinition.id.in_(definition_ids), Metric.workspace_id == workspace.id)
+                )
+            ).scalars()
+        } if definition_ids else {}
+        dataset_rows = list(
+            (
+                await self.db.execute(
+                    select(DatasetVersion, MetricSource)
+                    .join(MetricSource, DatasetVersion.source_id == MetricSource.id)
+                    .where(DatasetVersion.id.in_(dataset_ids), MetricSource.workspace_id == workspace.id)
+                )
+            ).all()
+        ) if dataset_ids else []
+        datasets = {version.id: (version, source) for version, source in dataset_rows}
+        nodes: dict[str, dict[str, Any]] = {}
+        edge_index: dict[tuple[str, str, str], dict[str, str]] = {}
+
+        def add_node(node_id: str, kind: str, **details: Any) -> None:
+            nodes.setdefault(node_id, {"id": node_id, "kind": kind, **details})
+
+        def add_edge(source: str, target: str, kind: str, state: str) -> None:
+            edge_index.setdefault(
+                (source, target, kind),
+                {"source": source, "target": target, "kind": kind, "state": state},
+            )
+
+        for item in definitions.values():
+            add_node(
+                f"definition:{item.id}", "metric_definition", version=item.version,
+                sql_hash=item.normalized_sql_hash,
+            )
+        for version, source in datasets.values():
+            source_node = f"source:{source.id}"
+            dataset_node = f"dataset_version:{version.id}"
+            add_node(source_node, "data_source", name=source.name, source_type=source.source_type)
+            add_node(
+                dataset_node, "dataset_version", content_hash=version.content_hash,
+                captured_at=version.captured_at.isoformat(),
+            )
+            add_edge(source_node, dataset_node, "captured_version", "VERIFIED")
+        for snapshot in snapshots:
+            dataset_node = f"dataset_version:{snapshot.dataset_version_id}"
+            definition_node = f"definition:{snapshot.definition_id}"
+            report = snapshot.report if isinstance(snapshot.report, dict) else {}
+            binding = report.get("binding") if isinstance(report.get("binding"), dict) else {}
+            authorized_tables = binding.get("authorized_tables") if isinstance(binding.get("authorized_tables"), list) else []
+            used_tables = report.get("source_tables") if isinstance(report.get("source_tables"), list) else []
+            for table in sorted({str(table) for table in authorized_tables if isinstance(table, str)}):
+                table_node = f"table:{snapshot.dataset_version_id}:{table.lower()}"
+                add_node(table_node, "snapshot_table", table=table.lower())
+                add_edge(dataset_node, table_node, "manifest_table", "VERIFIED")
+                if table.lower() in {str(item).lower() for item in used_tables}:
+                    add_edge(table_node, definition_node, "static_sql_dependency", "PARTIAL")
+            if not used_tables:
+                add_edge(dataset_node, definition_node, "snapshot_binding", "PARTIAL")
+
+        edges = sorted(edge_index.values(), key=lambda item: (item["source"], item["target"], item["kind"]))
+        adjacency: dict[str, list[str]] = {}
+        for edge in edges:
+            adjacency.setdefault(edge["source"], []).append(edge["target"])
+        cycles: list[list[str]] = []
+        visited: set[str] = set()
+        active: list[str] = []
+
+        def visit(node: str) -> None:
+            if node in active:
+                cycles.append(active[active.index(node):] + [node])
+                return
+            if node in visited:
+                return
+            visited.add(node)
+            active.append(node)
+            for target in adjacency.get(node, []):
+                visit(target)
+            active.pop()
+
+        for node_id in sorted(nodes):
+            visit(node_id)
+        return {
+            "scope": "persisted_version_bound_static_lineage",
+            "status": "PARTIAL" if not snapshots else "VERIFIED_STATIC",
+            "nodes": [nodes[node_id] for node_id in sorted(nodes)],
+            "edges": edges,
+            "cycles": cycles,
+            "snapshot_count": len(snapshots),
+            "limitations": [
+                "Static lineage is version-bound but is not runtime-plan, catalog, or row-level lineage.",
+                "A missing persisted snapshot is unknown evidence, not proof of no dependency.",
+                "Graph traversal is bounded to 200 retained snapshots per request.",
+            ],
+        }
+
     async def cleanup_stale_snapshot_attempts(
         self, workspace_id: UUID, retention_seconds: int
     ) -> dict[str, int]:

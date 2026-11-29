@@ -96,6 +96,29 @@ async def list_lineage_snapshots(
     return {"snapshots": snapshots}
 
 
+@router.get("/lineage/graph")
+async def get_lineage_graph(
+    workspace_id: UUID,
+    definition_id: UUID | None = None,
+    dataset_version_id: UUID | None = None,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Traverse retained version-bound static lineage without catalog access."""
+    user = await ensure_user(db, current_user)
+    try:
+        return await MetricTraceService(db).lineage_graph_for_user(
+            user,
+            workspace_id,
+            definition_id=definition_id,
+            dataset_version_id=dataset_version_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
 @router.post("/replays/{replay_id}/decision-receipt", status_code=status.HTTP_201_CREATED)
 async def create_decision_receipt(replay_id: UUID, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
     """Create or retrieve an integrity-checkable receipt for a completed replay."""

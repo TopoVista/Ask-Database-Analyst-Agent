@@ -53,6 +53,22 @@ async def test_metric_lineage_snapshot_binds_definition_and_dataset_versions(cli
     assert stored[0]["id"] == body["id"]
     assert stored[0]["fingerprint"] == body["fingerprint"]
     assert stored[0]["lineage"]["binding"] == body["lineage"]["binding"]
+    graph = await client.get(
+        f"/api/v1/metrictrace/lineage/graph?workspace_id={fixture['workspace_id']}"
+        f"&definition_id={fixture['inputs']['old_definition']}"
+    )
+    assert graph.status_code == 200, graph.text
+    graph_body = graph.json()
+    assert graph_body["status"] == "VERIFIED_STATIC"
+    assert graph_body["snapshot_count"] == 1
+    assert {node["kind"] for node in graph_body["nodes"]} >= {
+        "data_source", "dataset_version", "metric_definition", "snapshot_table"
+    }
+    assert any(edge["kind"] == "static_sql_dependency" for edge in graph_body["edges"])
+    invalid_graph = await client.get(
+        f"/api/v1/metrictrace/lineage/graph?workspace_id={fixture['workspace_id']}"
+    )
+    assert invalid_graph.status_code == 400
     denied = await client.get(
         "/api/v1/metrictrace/lineage/snapshots?"
         "workspace_id=00000000-0000-0000-0000-000000000000"

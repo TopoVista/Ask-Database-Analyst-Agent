@@ -94,6 +94,10 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
                 {"workspace_id": "workspace-id", "sql": "SELECT * FROM source_data", "allowed_tables": ["source_data"]},
             )
             assert "remote_configuration_required" in _content(remote_lineage)
+            persisted_lineage = await session.call_tool(
+                "inspect_lineage", {"workspace_id": "workspace-id", "definition_id": "definition-id"}
+            )
+            assert "remote_configuration_required" in _content(persisted_lineage)
             attribution = await session.call_tool("inspect_attribution", {"replay_id": "replay-id"})
             assert "remote_configuration_required" in _content(attribution)
             sources = await session.call_tool("list_data_sources", {"workspace_id": "workspace-id"})

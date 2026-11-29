@@ -59,6 +59,23 @@ def test_remote_client_lists_persisted_lineage_snapshots(monkeypatch):
     }
 
 
+def test_remote_client_reads_one_persisted_lineage_graph(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = {}
+
+    def request(method, path, json=None):
+        captured.update(method=method, path=path, json=json)
+        return {"scope": "persisted_version_bound_static_lineage", "nodes": [], "edges": []}
+
+    monkeypatch.setattr(client, "_request", request)
+    assert client.get_lineage_graph("workspace with space", definition_id="definition/1")["nodes"] == []
+    assert captured == {
+        "method": "GET",
+        "path": "/api/v1/metrictrace/lineage/graph?workspace_id=workspace%20with%20space&definition_id=definition%2F1",
+        "json": None,
+    }
+
+
 def test_remote_client_lists_workspace_scoped_sources_and_versions(monkeypatch):
     client = MetricTraceClient("https://metrictrace.example", "token")
     captured = []

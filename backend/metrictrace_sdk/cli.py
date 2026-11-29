@@ -306,6 +306,14 @@ def build_parser() -> argparse.ArgumentParser:
     remote_lineage_list.add_argument("--workspace-id", required=True)
     remote_lineage_list.add_argument("--definition-id")
     remote_lineage_list.add_argument("--dataset-version-id")
+    remote_lineage_graph = sub.add_parser(
+        "remote-lineage-graph", help="Traverse retained version-bound static lineage"
+    )
+    remote_lineage_graph.add_argument("--api-url", required=True)
+    remote_lineage_graph.add_argument("--token", default="")
+    remote_lineage_graph.add_argument("--workspace-id", required=True)
+    remote_lineage_graph.add_argument("--definition-id")
+    remote_lineage_graph.add_argument("--dataset-version-id")
     remote_cdc = sub.add_parser(
         "remote-cdc-ingest", help="Ingest a bounded CDC batch through an authenticated MetricTrace Platform"
     )
@@ -552,6 +560,17 @@ def main(argv: list[str] | None = None) -> int:
                         "ok": True,
                         "snapshots": client.list_lineage_snapshots(
                             args.workspace_id, args.definition_id, args.dataset_version_id
+                        ),
+                    }
+                )
+            if args.command == "remote-lineage-graph":
+                return _emit(
+                    {
+                        "ok": True,
+                        "lineage": client.get_lineage_graph(
+                            args.workspace_id,
+                            definition_id=args.definition_id,
+                            dataset_version_id=args.dataset_version_id,
                         ),
                     }
                 )
