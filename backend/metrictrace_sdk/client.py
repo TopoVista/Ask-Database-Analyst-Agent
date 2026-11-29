@@ -143,6 +143,20 @@ class MetricTraceClient:
         data = self._request("POST", "/api/v1/metrictrace/lineage/inspect", request.__dict__)
         return StaticLineageResult(lineage=data["lineage"])
 
+    def list_lineage_snapshots(
+        self,
+        workspace_id: str,
+        definition_id: str | None = None,
+        dataset_version_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Read persisted static lineage evidence scoped to one tenant workspace."""
+        query = f"workspace_id={quote(workspace_id, safe='')}"
+        if definition_id:
+            query += f"&definition_id={quote(definition_id, safe='')}"
+        if dataset_version_id:
+            query += f"&dataset_version_id={quote(dataset_version_id, safe='')}"
+        return self._request("GET", f"/api/v1/metrictrace/lineage/snapshots?{query}")["snapshots"]
+
     def list_incidents(self, workspace_id: str) -> list[dict[str, Any]]:
         return self._request("GET", f"/api/v1/metrictrace/incidents?workspace_id={quote(workspace_id, safe='')}")["incidents"]
 

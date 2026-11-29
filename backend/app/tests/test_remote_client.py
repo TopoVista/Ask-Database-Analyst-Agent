@@ -38,6 +38,25 @@ def test_remote_client_sends_typed_static_lineage_request(monkeypatch):
     }
 
 
+def test_remote_client_lists_persisted_lineage_snapshots(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = {}
+
+    def request(method, path, json=None):
+        captured.update(method=method, path=path, json=json)
+        return {"snapshots": [{"id": "snapshot-1"}]}
+
+    monkeypatch.setattr(client, "_request", request)
+    assert client.list_lineage_snapshots("workspace with space", "definition/1", "version/1") == [
+        {"id": "snapshot-1"}
+    ]
+    assert captured == {
+        "method": "GET",
+        "path": "/api/v1/metrictrace/lineage/snapshots?workspace_id=workspace%20with%20space&definition_id=definition%2F1&dataset_version_id=version%2F1",
+        "json": None,
+    }
+
+
 def test_remote_client_lists_workspace_scoped_sources_and_versions(monkeypatch):
     client = MetricTraceClient("https://metrictrace.example", "token")
     captured = []
@@ -217,6 +236,26 @@ def test_remote_lineage_cli_uses_typed_client(monkeypatch, capsys):
         "--workspace-id", "workspace-id", "--sql", "SELECT * FROM orders", "--tables", "orders",
     ]) == 0
     assert '"source_tables": ["orders"]' in capsys.readouterr().out
+
+
+def test_remote_lineage_list_cli_uses_typed_client(monkeypatch, capsys):
+    class FakeClient:
+        def __init__(self, base_url, token):
+            assert (base_url, token) == ("https://metrictrace.example", "token")
+
+        def list_lineage_snapshots(self, workspace_id, definition_id, dataset_version_id):
+            assert (workspace_id, definition_id, dataset_version_id) == (
+                "workspace-id", "definition-id", "version-id"
+            )
+            return [{"id": "snapshot-id"}]
+
+    monkeypatch.setattr("metrictrace_sdk.client.MetricTraceClient", FakeClient)
+    assert main([
+        "remote-lineage-list", "--api-url", "https://metrictrace.example", "--token", "token",
+        "--workspace-id", "workspace-id", "--definition-id", "definition-id",
+        "--dataset-version-id", "version-id",
+    ]) == 0
+    assert '"snapshots": [{"id": "snapshot-id"}]' in capsys.readouterr().out
 
 
 def test_remote_cdc_cli_uses_typed_client(monkeypatch, capsys, tmp_path):

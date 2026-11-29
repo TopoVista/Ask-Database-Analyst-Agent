@@ -66,6 +66,25 @@ async def snapshot_metric_lineage(definition_id: UUID, request: MetricLineageSna
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
+@router.get("/lineage/snapshots")
+async def list_lineage_snapshots(
+    workspace_id: UUID,
+    definition_id: UUID | None = None,
+    dataset_version_id: UUID | None = None,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """List tenant-owned version-bound static lineage evidence."""
+    user = await ensure_user(db, current_user)
+    try:
+        snapshots = await MetricTraceService(db).lineage_snapshots_for_user(
+            user, workspace_id, definition_id, dataset_version_id
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return {"snapshots": snapshots}
+
+
 @router.post("/replays/{replay_id}/decision-receipt", status_code=status.HTTP_201_CREATED)
 async def create_decision_receipt(replay_id: UUID, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
     """Create or retrieve an integrity-checkable receipt for a completed replay."""

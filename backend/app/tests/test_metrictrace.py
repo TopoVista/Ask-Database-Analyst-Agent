@@ -43,6 +43,21 @@ async def test_metric_lineage_snapshot_binds_definition_and_dataset_versions(cli
     )
     assert repeated.status_code == 201
     assert repeated.json()["id"] == body["id"]
+    snapshots = await client.get(
+        f"/api/v1/metrictrace/lineage/snapshots?workspace_id={fixture['workspace_id']}"
+        f"&definition_id={fixture['inputs']['old_definition']}"
+    )
+    assert snapshots.status_code == 200, snapshots.text
+    stored = snapshots.json()["snapshots"]
+    assert len(stored) == 1
+    assert stored[0]["id"] == body["id"]
+    assert stored[0]["fingerprint"] == body["fingerprint"]
+    assert stored[0]["lineage"]["binding"] == body["lineage"]["binding"]
+    denied = await client.get(
+        "/api/v1/metrictrace/lineage/snapshots?"
+        "workspace_id=00000000-0000-0000-0000-000000000000"
+    )
+    assert denied.status_code == 404
 
 
 @pytest.mark.asyncio

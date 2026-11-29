@@ -278,6 +278,14 @@ def build_parser() -> argparse.ArgumentParser:
     remote_lineage.add_argument("--sql")
     remote_lineage.add_argument("--sql-file")
     remote_lineage.add_argument("--tables", required=True, help="Comma-separated authorized logical tables")
+    remote_lineage_list = sub.add_parser(
+        "remote-lineage-list", help="List persisted authorized MetricTrace lineage evidence"
+    )
+    remote_lineage_list.add_argument("--api-url", required=True)
+    remote_lineage_list.add_argument("--token", default="")
+    remote_lineage_list.add_argument("--workspace-id", required=True)
+    remote_lineage_list.add_argument("--definition-id")
+    remote_lineage_list.add_argument("--dataset-version-id")
     remote_cdc = sub.add_parser(
         "remote-cdc-ingest", help="Ingest a bounded CDC batch through an authenticated MetricTrace Platform"
     )
@@ -480,6 +488,15 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 )
                 return _emit({"ok": True, "lineage": result.lineage})
+            if args.command == "remote-lineage-list":
+                return _emit(
+                    {
+                        "ok": True,
+                        "snapshots": client.list_lineage_snapshots(
+                            args.workspace_id, args.definition_id, args.dataset_version_id
+                        ),
+                    }
+                )
             result = client.run_four_way_replay(
                 FourWayReplayRequest(
                     args.workspace_id,

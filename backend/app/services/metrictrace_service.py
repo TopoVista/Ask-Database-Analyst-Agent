@@ -175,6 +175,31 @@ class MetricTraceService:
     def _lineage_snapshot_read(snapshot: MetricLineageSnapshot) -> dict[str, Any]:
         return {"id": str(snapshot.id), "definition_id": str(snapshot.definition_id), "dataset_version_id": str(snapshot.dataset_version_id), "fingerprint": snapshot.fingerprint, "created_at": snapshot.created_at.isoformat(), "lineage": snapshot.report}
 
+    async def lineage_snapshots_for_user(
+        self,
+        user: User,
+        workspace_id: UUID,
+        definition_id: UUID | None = None,
+        dataset_version_id: UUID | None = None,
+    ) -> list[dict[str, Any]]:
+        """List persisted immutable lineage evidence within one owned workspace."""
+        await self._owned_workspace(user, workspace_id)
+        query = select(MetricLineageSnapshot).where(
+            MetricLineageSnapshot.workspace_id == workspace_id
+        )
+        if definition_id is not None:
+            query = query.where(MetricLineageSnapshot.definition_id == definition_id)
+        if dataset_version_id is not None:
+            query = query.where(MetricLineageSnapshot.dataset_version_id == dataset_version_id)
+        snapshots = list(
+            (
+                await self.db.execute(
+                    query.order_by(MetricLineageSnapshot.created_at.desc())
+                )
+            ).scalars()
+        )
+        return [self._lineage_snapshot_read(snapshot) for snapshot in snapshots]
+
     async def cleanup_stale_snapshot_attempts(
         self, workspace_id: UUID, retention_seconds: int
     ) -> dict[str, int]:
