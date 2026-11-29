@@ -9,6 +9,7 @@ metrictrace_lite.egg-info/entry_points.txt
 metrictrace_lite.egg-info/requires.txt
 metrictrace_lite.egg-info/top_level.txt
 metrictrace_sdk/__init__.py
+metrictrace_sdk/cdc.py
 metrictrace_sdk/cli.py
 metrictrace_sdk/client.py
 metrictrace_sdk/contracts.py
@@ -20,6 +21,7 @@ metrictrace_sdk/local_replay.py
 metrictrace_sdk/mcp_server.py
 metrictrace_sdk/mcp_worker.py
 metrictrace_sdk/models.py
+metrictrace_sdk/py.typed
 metrictrace_sdk/regression.py
 metrictrace_sdk/reporting.py
 metrictrace_sdk/examples/local-new.csv

@@ -9,11 +9,13 @@ from metrictrace_sdk.models import CdcIngestRequest, IncidentTransitionRequest, 
 
 def test_public_sdk_exports_static_lineage_types():
     from metrictrace_sdk import CdcIngestRequest as PublicCdcRequest
+    from metrictrace_sdk import DataSourceSummary as PublicDataSourceSummary
     from metrictrace_sdk import StaticLineageRequest as PublicRequest
     from metrictrace_sdk import StaticLineageResult
 
     assert PublicRequest is StaticLineageRequest
     assert PublicCdcRequest is CdcIngestRequest
+    assert PublicDataSourceSummary.__name__ == "DataSourceSummary"
     assert StaticLineageResult(lineage={"source_tables": []}).lineage == {"source_tables": []}
 
 

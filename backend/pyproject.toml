@@ -21,7 +21,7 @@ mcp = ["mcp>=1"]
 include = ["metrictrace_sdk*"]
 
 [tool.setuptools.package-data]
-metrictrace_sdk = ["examples/*.csv", "examples/*.sql"]
+metrictrace_sdk = ["examples/*.csv", "examples/*.sql", "py.typed"]
 
 [project.scripts]
 metrictrace = "metrictrace_sdk.cli:main"
