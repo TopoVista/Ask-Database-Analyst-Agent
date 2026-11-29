@@ -230,6 +230,8 @@ def compare_sql_lineage(
     return report
 
 
+from pathlib import Path
+
 def _read(path: str) -> str:
     try:
         return Path(path).read_text(encoding="utf-8")

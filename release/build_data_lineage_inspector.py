@@ -11,6 +11,8 @@ LINEAGE = ROOT / "backend" / "metrictrace_sdk" / "lineage.py"
 
 WRAPPER = r'''
 
+from pathlib import Path
+
 def _read(path: str) -> str:
     try:
         return Path(path).read_text(encoding="utf-8")
