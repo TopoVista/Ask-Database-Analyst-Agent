@@ -27,24 +27,42 @@ _BACKEND_ROOT = Path(__file__).resolve().parent.parent
 _ALEMBIC_INI  = _BACKEND_ROOT / "alembic" / "alembic.ini"
 
 
+def synchronous_migration_url(database_url: str) -> str:
+    """Return a synchronous SQLAlchemy URL suitable for the startup guard.
+
+    Application connections use asyncpg, whose ``ssl`` URL option is not a
+    valid psycopg2 option.  The startup guard intentionally uses psycopg2 so
+    Alembic's synchronous migration context is available; translate the
+    provider-neutral SSL setting while changing drivers.
+    """
+    from sqlalchemy.engine import make_url
+
+    url = make_url(database_url)
+    if url.drivername == "postgresql+asyncpg":
+        query = dict(url.query)
+        ssl = query.pop("ssl", None)
+        if ssl is not None and "sslmode" not in query:
+            query["sslmode"] = "disable" if ssl.lower() in {"0", "false", "disable"} else "require"
+        return url.set(drivername="postgresql+psycopg2", query=query).render_as_string(hide_password=False)
+    if url.drivername == "sqlite+aiosqlite":
+        return url.set(drivername="sqlite").render_as_string(hide_password=False)
+    return database_url
+
+
 def _run_migrations_sync() -> bool:
     """Run alembic upgrade head synchronously.  Returns True if any
     migrations were applied, False if already at head."""
     from alembic import command
     from alembic.config import Config
     from alembic.runtime.migration import MigrationContext
-    from sqlalchemy import create_engine, text
+    from sqlalchemy import create_engine
 
     from app.config import get_settings
 
     settings = get_settings()
 
     # Alembic needs a synchronous URL; convert asyncpg / aiosqlite drivers.
-    sync_url = (
-        settings.database_url
-        .replace("postgresql+asyncpg://", "postgresql://")
-        .replace("sqlite+aiosqlite://", "sqlite://")
-    )
+    sync_url = synchronous_migration_url(settings.database_url)
 
     cfg = Config(str(_ALEMBIC_INI))
     # Override the URL in the ini with the one from settings so we always
