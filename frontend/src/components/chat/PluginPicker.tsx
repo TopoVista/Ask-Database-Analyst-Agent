@@ -47,7 +47,12 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
   const queryClient = useQueryClient();
   const { enabledPlugins, togglePlugin, setEnabledPlugins } = useChatStore();
 
-  const { data: plugins = [], isLoading } = useQuery({
+  const {
+    data: plugins = [],
+    isLoading,
+    isError: isPluginLoadError,
+    refetch: refetchPlugins,
+  } = useQuery({
     queryKey: ["plugins"],
     queryFn: async () => listPlugins(await getToken()),
     enabled: isLoaded && open,
@@ -194,6 +199,24 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
                 <div className="flex items-center justify-center py-10 text-[13px] text-muted-fg">
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   Loading plugins...
+                </div>
+              ) : isPluginLoadError ? (
+                <div className="flex flex-col items-start gap-3 rounded-[6px] border border-warning/40 bg-warning/10 px-4 py-3 text-[12px] text-fg-secondary" role="alert">
+                  <p className="font-medium text-fg">Connectors are unavailable</p>
+                  <p>
+                    The configured backend does not currently expose the connector API. Deploy the matching backend revision, then try again.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void refetchPlugins()}
+                    className="rounded-[4px] border border-border bg-panel px-2.5 py-1 text-[12px] font-medium text-fg-secondary hover:border-border-strong hover:text-fg"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : plugins.length === 0 ? (
+                <div className="rounded-[6px] border border-border bg-bg-nav px-4 py-6 text-center text-[12px] text-muted-fg" role="status">
+                  No connectors are configured for this workspace.
                 </div>
               ) : (
                 <div className="divide-y divide-border rounded-[6px] border border-border bg-bg-nav">

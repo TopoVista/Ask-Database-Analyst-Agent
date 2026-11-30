@@ -16,6 +16,15 @@ The core PDF upload endpoint (`POST /api/v1/documents/analyze`) is correctly reg
 
 Both root causes are fixed. All three boundary tests (direct backend, Next.js proxy, browser) now produce HTTP 200 SSE streams.
 
+> Production rollout note (2026-11-30): the deployed Vercel proxy was observed
+> reaching a Render backend that returned `404` for `GET /api/v1/plugins` and
+> `405 Allow: DELETE` for `POST /api/v1/documents/analyze`. Those responses prove
+> that the live Render service is running an older backend revision, before the
+> document and plugin routes. Deploy the current `main` revision of the existing
+> `ask-database-analyst` Render service; its startup migration guard will apply
+> migration 020. This is an operational rollout requirement, not a client-side
+> routing defect.
+
 ---
 
 ## Defect register

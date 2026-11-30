@@ -3,7 +3,9 @@ import type { NextRequest } from "next/server";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const BACKEND_API_URL = (process.env.BACKEND_API_URL ?? "http://127.0.0.1:8000").replace(/\/+$/, "");
+// Keep the fallback aligned with the documented local uvicorn port. Production
+// requires BACKEND_API_URL and returns 503 when it is omitted.
+const BACKEND_API_URL = (process.env.BACKEND_API_URL ?? "http://127.0.0.1:8011").replace(/\/+$/, "");
 
 type RouteContext = {
   params: {
