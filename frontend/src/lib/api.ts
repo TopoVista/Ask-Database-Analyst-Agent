@@ -780,3 +780,77 @@ export async function executeInvestigation(
   }
   return response;
 }
+
+// ─── Chat Plugins / Connectors ──────────────────────────────────────────────
+
+export interface PluginInfo {
+  id: "gmail" | "gcalendar" | "gsheets" | "gdrive" | "slack" | "notion" | string;
+  name: string;
+  description: string;
+  category: string;
+  auth_type: "oauth2" | "token";
+  oauth_configured: boolean;
+  connected: boolean;
+  status: string;
+  account_label: string | null;
+  capabilities: string[];
+  setup_hint: string;
+  token_label: string;
+  supports_webhook: boolean;
+  last_used_at: string | null;
+}
+
+export interface PluginActionResponse {
+  plugin_id: string;
+  action: string;
+  success: boolean;
+  summary: string;
+  items: Record<string, unknown>[];
+  data?: Record<string, unknown> | null;
+}
+
+export async function listPlugins(token?: string | null): Promise<PluginInfo[]> {
+  return apiFetch<PluginInfo[]>("/api/v1/plugins", token);
+}
+
+export async function connectPlugin(
+  pluginId: string,
+  payload: { token: string; auth_type?: "token" | "webhook"; account_label?: string },
+  token?: string | null,
+): Promise<PluginInfo> {
+  return apiFetch<PluginInfo>(`/api/v1/plugins/${pluginId}/connect`, token, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function disconnectPlugin(
+  pluginId: string,
+  token?: string | null,
+): Promise<{ disconnected: boolean; plugin_id: string }> {
+  return apiFetch<{ disconnected: boolean; plugin_id: string }>(`/api/v1/plugins/${pluginId}`, token, {
+    method: "DELETE",
+  });
+}
+
+export async function startGoogleOAuth(
+  pluginId: string,
+  token?: string | null,
+): Promise<{ auth_url: string; plugin_id: string }> {
+  return apiFetch<{ auth_url: string; plugin_id: string }>(
+    `/api/v1/plugins/oauth/google/start?plugin_id=${encodeURIComponent(pluginId)}`,
+    token,
+  );
+}
+
+export async function executePluginAction(
+  pluginId: string,
+  action: string,
+  params: Record<string, unknown> = {},
+  token?: string | null,
+): Promise<PluginActionResponse> {
+  return apiFetch<PluginActionResponse>(`/api/v1/plugins/${pluginId}/action`, token, {
+    method: "POST",
+    body: JSON.stringify({ action, params }),
+  });
+}

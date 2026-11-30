@@ -1,6 +1,21 @@
 from fastapi import APIRouter
 
-from app.api.v1 import auth, connections, datasets, documents, evaluation, investigations, metrictrace, queries, schema, sessions, simulate, specialists
+from app.api.v1 import (
+    auth,
+    connections,
+    datasets,
+    documents,
+    evaluation,
+    investigations,
+    metrictrace,
+    plugins,
+    queries,
+    schema,
+    sessions,
+    simulate,
+    specialists,
+    version,
+)
 
 api_router = APIRouter()
 api_router.include_router(auth.router, prefix="/v1")
@@ -10,9 +25,10 @@ api_router.include_router(documents.router, prefix="/v1")
 api_router.include_router(evaluation.router, prefix="/v1")
 api_router.include_router(investigations.router, prefix="/v1")
 api_router.include_router(metrictrace.router, prefix="/v1")
+api_router.include_router(plugins.router, prefix="/v1")
 api_router.include_router(queries.router, prefix="/v1")
 api_router.include_router(sessions.router, prefix="/v1")
 api_router.include_router(schema.router, prefix="/v1")
 api_router.include_router(simulate.router, prefix="/v1")
 api_router.include_router(specialists.router, prefix="/v1")
-
+api_router.include_router(version.router, prefix="/v1")

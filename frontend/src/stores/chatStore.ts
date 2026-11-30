@@ -15,9 +15,12 @@ interface ChatStore {
   messages: Message[];
   activeConnectionId: string | null;
   currentSessionId: string;
+  enabledPlugins: string[];
   addMessage: (msg: Omit<Message, "id" | "createdAt">) => void;
   updateLastMessage: (content: string, updates?: Partial<Message>) => void;
   setActiveConnection: (id: string | null) => void;
+  togglePlugin: (pluginId: string) => void;
+  setEnabledPlugins: (pluginIds: string[]) => void;
   clearMessages: () => void;
   newSession: () => void;
 }
@@ -28,6 +31,7 @@ export const useChatStore = create<ChatStore>((set) => ({
   messages: [],
   activeConnectionId: null,
   currentSessionId: createId(),
+  enabledPlugins: [],
 
   addMessage: (msg) =>
     set((state) => ({
@@ -45,6 +49,13 @@ export const useChatStore = create<ChatStore>((set) => ({
     }),
 
   setActiveConnection: (id) => set({ activeConnectionId: id }),
+  togglePlugin: (pluginId) =>
+    set((state) => ({
+      enabledPlugins: state.enabledPlugins.includes(pluginId)
+        ? state.enabledPlugins.filter((id) => id !== pluginId)
+        : [...state.enabledPlugins, pluginId],
+    })),
+  setEnabledPlugins: (pluginIds) => set({ enabledPlugins: pluginIds }),
   clearMessages: () => set({ messages: [] }),
   newSession: () => set({ messages: [], currentSessionId: createId() }),
 }));

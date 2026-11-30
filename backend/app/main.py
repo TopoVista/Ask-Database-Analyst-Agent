@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import api_router
 from app.config import get_settings
+from app.db_migrations import ensure_schema_current
 from app.middleware.rate_limiter import RateLimiterMiddleware
 from app.middleware.request_logger import RequestLoggerMiddleware
 from app.models.database import dispose_engine
@@ -18,6 +19,10 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # Run database migrations before accepting any traffic.
+    # Raises RuntimeError on failure so the process exits rather than
+    # serving requests against an incompatible schema.
+    await ensure_schema_current()
     yield
     await dispose_engine()
 

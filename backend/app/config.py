@@ -83,6 +83,12 @@ class Settings(BaseSettings):
     metrictrace_scheduler_poll_seconds: int = Field(default=30, ge=5, le=300)
     metrictrace_worker_id: str = ""
 
+    # External Chat Plugins (Google OAuth 2.0)
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = "http://localhost:3000/api/v1/plugins/oauth/google/callback"
+    frontend_url: str = "http://localhost:3000"
+
     @model_validator(mode="after")
     def parse_allowed_origins(self) -> "Settings":
         if isinstance(self.allowed_origins, str):
