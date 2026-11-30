@@ -47,7 +47,7 @@ async def get_schema(
     prompt_string = inspector.to_prompt_string(schema)
     if cached is None:
         cached = SchemaCache(
-            connection_id=connection_uuid,
+            connection_id=str(connection_uuid),
             schema_json=schema,
             table_count=len(schema.get("tables", {})),
             expires_at=now + timedelta(seconds=settings.cache_ttl_schema),

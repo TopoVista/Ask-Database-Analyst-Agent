@@ -52,7 +52,7 @@ MAX_TABLES_PER_DOC = 25
 MAX_CLAIMS_PER_DOC = 40
 PARSING_TIMEOUT_SECONDS = 15.0
 
-SUPPORTED_EXTENSIONS = {".pdf", ".csv", ".parquet", ".json", ".txt", ".md"}
+SUPPORTED_EXTENSIONS = {".pdf", ".csv", ".parquet", ".json", ".txt", ".md", ".sql"}
 
 _PROMPT_INJECTION_PATTERNS = [
     re.compile(r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions", re.IGNORECASE),
@@ -104,6 +104,7 @@ def detect_file_type(filename: str) -> str:
         ".json": "json",
         ".txt": "text",
         ".md": "text",
+        ".sql": "sql",
     }[ext]
 
 
@@ -116,7 +117,7 @@ def validate_magic_bytes(file_type: str, raw_bytes: bytes) -> None:
     elif file_type == "parquet":
         if not raw_bytes.startswith(b"PAR1"):
             raise DocumentValidationError("File signature does not match a valid Parquet file.")
-    elif file_type in {"csv", "json", "text"}:
+    elif file_type in {"csv", "json", "text", "sql"}:
         if b"\x00" in raw_bytes[:4096]:
             raise DocumentValidationError("Text/tabular file contains unexpected binary NUL bytes.")
         try:
@@ -367,6 +368,8 @@ def _detect_sections_and_tables(
 def _classify_document(filename: str, file_type: str, full_text: str) -> str:
     if file_type in {"csv", "parquet"}:
         return "dataset_file"
+    if file_type == "sql":
+        return "kpi_definition"
     lower = f"{filename} {filename} {full_text[:4000]}".lower()
     categories: list[tuple[str, tuple[str, ...]]] = [
         ("financial_report", ("financial", "revenue", "ebitda", "margin", "profit", "q1", "q2", "q3", "q4", "fiscal")),
@@ -384,6 +387,32 @@ def _classify_document(filename: str, file_type: str, full_text: str) -> str:
             best_score = score
             best_kind = kind
     return best_kind
+
+
+def _extract_sql_definitions(full_text: str) -> dict[str, str]:
+    """Deterministically extract labeled SELECT/WITH SQL blocks from document text."""
+    definitions: dict[str, str] = {}
+    sql_matches = list(
+        re.finditer(
+            r"(?is)(?:^|\n)(?P<label>[^\n]{0,80}?)\n\s*(?P<sql>(?:WITH|SELECT)\b[\s\S]{10,1200}?;)",
+            full_text,
+        )
+    )
+    for idx, match in enumerate(sql_matches[:6], start=1):
+        raw_label = " ".join((match.group("label") or "").split())
+        sql_text = " ".join(match.group("sql").split())
+        label_lower = raw_label.lower()
+        if "v1" in label_lower or "old" in label_lower or "baseline" in label_lower or "original" in label_lower:
+            key = "v1"
+        elif "v2" in label_lower or "new" in label_lower or "candidate" in label_lower and "join" not in label_lower:
+            key = "v2"
+        elif "join" in label_lower:
+            key = "candidate_join"
+        else:
+            key = f"sql_{idx}"
+        if key not in definitions:
+            definitions[key] = sql_text
+    return definitions
 
 
 def _extract_deterministic_context(
@@ -520,9 +549,9 @@ def _extract_deterministic_context(
 
     recommended_caps = ["document_intelligence"]
     if document_kind in {"financial_report", "kpi_definition"}:
-        recommended_caps.extend(["sql_execution", "historical_replay", "sql_regression", "metric_contracts"])
+        recommended_caps.extend(["sql_execution", "historical_replay", "dataset_diff", "sql_regression", "metric_contracts"])
     elif document_kind == "settlement_statement":
-        recommended_caps.extend(["reconciliation", "dataset_diff", "sql_execution"])
+        recommended_caps.extend(["reconciliation", "join_audit", "dataset_diff", "sql_execution"])
     elif document_kind in {"data_quality_report", "incident_report"}:
         recommended_caps.extend(["incident_investigation", "metric_contracts", "join_audit"])
     elif document_kind == "dataset_file":
@@ -530,13 +559,22 @@ def _extract_deterministic_context(
     else:
         recommended_caps.append("sql_execution")
 
+    if "settlement" in lower or "reconcil" in lower:
+        for cap in ("reconciliation", "join_audit"):
+            if cap not in recommended_caps:
+                recommended_caps.append(cap)
+    if "forecast" in lower or "weekly" in lower or "trend" in lower:
+        recommended_caps.append("timeseries_analysis")
+
+    extracted_defs = _extract_sql_definitions(full_text)
+
     return BusinessContextSchema(
         business_objective=objective[:400],
         primary_questions=primary_questions[:4],
         secondary_questions=explicit_questions[3:6],
         relevant_entities=[t.table_id for t in tables[:10]],
         relevant_metrics=metrics_found[:12],
-        metric_definitions={},
+        metric_definitions=extracted_defs,
         time_periods=periods_found[:6],
         comparison_periods=periods_found[1:4] if len(periods_found) > 1 else [],
         currency_and_units=currencies,

@@ -16,6 +16,9 @@ import { analyzePdf, type PdfContextEvent, type DocumentParsedEvent, type Busine
 import { consumeEventStream } from "@/lib/streaming";
 import { useChatStore } from "@/stores/chatStore";
 import type { AgentStep, DashboardResult, QueryResult } from "@/types/agent";
+import type { CapabilityStatus } from "@/components/investigation/CapabilityStatusPanel";
+import type { ArtifactData } from "@/components/investigation/ArtifactViewer";
+import type { InvestigationReportData } from "@/components/investigation/InvestigationReport";
 
 export function usePdfQuery() {
   const [isStreaming, setIsStreaming]             = useState(false);
@@ -25,6 +28,9 @@ export function usePdfQuery() {
   const [pdfContext, setPdfContext]                = useState<PdfContextEvent | null>(null);
   const [documentParsed, setDocumentParsed]       = useState<DocumentParsedEvent | null>(null);
   const [businessContext, setBusinessContext]     = useState<BusinessContext | null>(null);
+  const [capabilities, setCapabilities]           = useState<CapabilityStatus[]>([]);
+  const [artifacts, setArtifacts]                 = useState<ArtifactData[]>([]);
+  const [investigationReport, setInvestigationReport] = useState<InvestigationReportData | null>(null);
 
   const { addMessage, updateLastMessage, currentSessionId } = useChatStore();
   const { getToken } = useAuth();
@@ -38,6 +44,9 @@ export function usePdfQuery() {
       setPdfContext(null);
       setDocumentParsed(null);
       setBusinessContext(null);
+      setCapabilities([]);
+      setArtifacts([]);
+      setInvestigationReport(null);
 
       const token = await getToken();
       let insightBuffer = "";
@@ -133,6 +142,45 @@ export function usePdfQuery() {
                 setCurrentDashboard(event.data.result as DashboardResult);
               }
               break;
+            case "capability.plan": {
+              const caps = (event.data?.capabilities ?? []) as CapabilityStatus[];
+              setCapabilities(caps);
+              setCurrentSteps((prev) => [
+                ...prev,
+                {
+                  step: "capability_plan",
+                  message: `Capability plan ready — ${caps.length} capabilities evaluated`,
+                  timestamp: Date.now(),
+                },
+              ]);
+              break;
+            }
+            case "artifact": {
+              const art = event.data as ArtifactData;
+              setArtifacts((prev) => [...prev, art]);
+              setCurrentSteps((prev) => [
+                ...prev,
+                {
+                  step: "artifact",
+                  message: `Artifact ready: ${art.kind}`,
+                  timestamp: Date.now(),
+                },
+              ]);
+              break;
+            }
+            case "report.ready": {
+              const rpt = event.data as InvestigationReportData;
+              setInvestigationReport(rpt);
+              setCurrentSteps((prev) => [
+                ...prev,
+                {
+                  step: "report_ready",
+                  message: `Investigation report ready — evidence: ${rpt.evidence_status ?? "unknown"}`,
+                  timestamp: Date.now(),
+                },
+              ]);
+              break;
+            }
             case "insight_token":
               insightBuffer += event.data.token;
               updateLastMessage(insightBuffer);
@@ -181,5 +229,8 @@ export function usePdfQuery() {
     pdfContext,
     documentParsed,
     businessContext,
+    capabilities,
+    artifacts,
+    investigationReport,
   };
 }

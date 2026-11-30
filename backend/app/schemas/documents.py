@@ -129,3 +129,14 @@ class DocumentDetailRead(DocumentSummaryRead):
     sections: list[DocumentSectionSchema] = Field(default_factory=list)
     tables: list[DocumentTableSchema] = Field(default_factory=list)
     evidence: list[DocumentEvidenceRead] = Field(default_factory=list)
+
+
+class CapabilityStatusSchema(BaseModel):
+    capability_id: str
+    title: str
+    status: Literal["completed", "running", "available", "unavailable", "skipped", "failed"]
+    reason: str = ""
+    missing_prerequisites: list[str] = Field(default_factory=list)
+    duration_ms: int | None = None
+    summary: str | None = None
+

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -15,6 +15,9 @@ import { ThinkingSteps } from "./ThinkingSteps";
 import { ResultsPanel } from "@/components/results/ResultsPanel";
 import { DocumentEvidencePanel } from "@/components/results/DocumentEvidencePanel";
 import { PdfUploadButton } from "./PdfUploadButton";
+import { CapabilityStatusPanel } from "@/components/investigation/CapabilityStatusPanel";
+import { ArtifactViewer } from "@/components/investigation/ArtifactViewer";
+import { InvestigationReport } from "@/components/investigation/InvestigationReport";
 import { formatDate } from "@/lib/utils";
 
 const STARTER_WORKFLOWS = [
@@ -85,6 +88,9 @@ export function ChatInterface() {
     currentDashboard: pdfDashboard,
     documentParsed,
     businessContext,
+    capabilities,
+    artifacts,
+    investigationReport,
   } = usePdfQuery();
 
   const isStreaming = isQueryStreaming || isPdfStreaming;
@@ -95,7 +101,7 @@ export function ChatInterface() {
   useEffect(() => {
     if (!autoScroll || !shouldStickRef.current) return;
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, currentSteps, currentResults, currentDashboard, autoScroll]);
+  }, [messages, currentSteps, currentResults, currentDashboard, capabilities, artifacts, investigationReport, autoScroll]);
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -154,6 +160,7 @@ export function ChatInterface() {
   const isEmpty = messages.length === 0;
   const recentItems = (recentInvestigations.data ?? []).slice(0, 4);
   const hasInspectorContent = Boolean(businessContext || documentParsed);
+  const hasInvestigationArtifacts = capabilities.length > 0 || artifacts.length > 0 || Boolean(investigationReport);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -264,7 +271,7 @@ export function ChatInterface() {
                     >
                       <span className="truncate font-medium text-fg">{inv.title}</span>
                       <span className="shrink-0 font-mono text-[11px] text-muted-fg">
-                        {inv.status} · {formatDate(inv.created_at)}
+                        {inv.status} Â· {formatDate(inv.created_at)}
                       </span>
                     </Link>
                   ))}
@@ -311,6 +318,32 @@ export function ChatInterface() {
                 </div>
 
                 {isStreaming && <ThinkingSteps steps={currentSteps} />}
+
+                {/* Investigation workspace: capability plan + artifacts + report */}
+                {hasInvestigationArtifacts && (
+                  <div className="space-y-4">
+                    {/* Capability Status Panel */}
+                    {capabilities.length > 0 && (
+                      <CapabilityStatusPanel capabilities={capabilities} />
+                    )}
+
+                    {/* Analytical Artifact Viewers */}
+                    {artifacts.length > 0 && (
+                      <div className="space-y-3">
+                        {artifacts.map((artifact, i) => (
+                          <ArtifactViewer key={`${artifact.kind}-${i}`} artifact={artifact} index={i} />
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Investigation Report */}
+                    {investigationReport && (
+                      <div className="rounded-[6px] border border-border bg-panel p-4">
+                        <InvestigationReport report={investigationReport} />
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {hasInspectorContent && inspectorOpen && businessContext && (
                   <div className="xl:hidden">

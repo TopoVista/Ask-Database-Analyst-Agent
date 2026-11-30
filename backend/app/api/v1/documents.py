@@ -22,8 +22,13 @@ from app.services.document_intelligence import (
     DocumentIntelligenceService,
     DocumentValidationError,
 )
+from app.services.document_investigation import (
+    check_schema_relevance,
+    execute_document_and_companion_investigation,
+)
 from app.services.metrictrace_service import MetricTraceService
 from app.services.user_service import ensure_user
+from app.tools.schema_inspector import SchemaInspector
 
 logger = structlog.get_logger(__name__)
 
@@ -61,6 +66,22 @@ async def _resolve_workspace(db, user, workspace_id: UUID | None):
     return await mt._owned_workspace(user, workspace_id)
 
 
+def _sse(event_type: str, data: object) -> str:
+    return f"data: {json.dumps({'type': event_type, 'data': data}, default=str)}\n\n"
+
+
+def _parse_role_map(raw: str | None) -> dict[str, str]:
+    if not raw or not raw.strip():
+        return {}
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            return {str(k): str(v) for k, v in parsed.items() if isinstance(v, str)}
+    except json.JSONDecodeError:
+        pass
+    return {}
+
+
 @router.post("/ingest", response_model=DocumentDetailRead, status_code=status.HTTP_201_CREATED)
 async def ingest_document(
     file: UploadFile = File(...),
@@ -70,7 +91,7 @@ async def ingest_document(
     current_user: AuthenticatedUser = Depends(get_current_user),
     db=Depends(get_db),
 ):
-    """Ingest and index a PDF, CSV, Parquet, JSON, or text document with page-aware evidence."""
+    """Ingest and index a PDF, CSV, Parquet, JSON, SQL, or text document with page-aware evidence."""
     settings = get_settings()
     raw_bytes = await _read_upload_with_limit(file, settings.max_upload_bytes)
     user = await ensure_user(db, current_user)
@@ -111,6 +132,279 @@ async def list_documents(
     return await DocumentIntelligenceService(db).list_for_workspace(workspace.id)
 
 
+@router.post("/analyze", summary="Ingest document(s) and stream structured investigation insights")
+@router.post("/analyze/", include_in_schema=False)
+async def analyze_pdf(
+    file: UploadFile | None = File(default=None, description="Primary document or dataset file"),
+    files: list[UploadFile] = File(default_factory=list, description="Additional companion documents, datasets, or SQL files"),
+    connection_id: str | None = Form(default=None, description="Optional database connection UUID"),
+    question: str | None = Form(default=None, description="Optional explicit business question"),
+    mode: str = Form(default="auto", description="Interaction mode (auto, guided, expert)"),
+    session_id: str | None = Form(default=None, description="Existing session ID (optional)"),
+    workspace_id: UUID | None = Form(default=None),
+    attachment_roles: str | None = Form(default=None, description="JSON mapping filename -> role"),
+    old_sql: str | None = Form(default=None),
+    new_sql: str | None = Form(default=None),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Ingest uploaded files into page-aware evidence and stream structured SSE investigation events."""
+    settings = get_settings()
+    uploads: list[UploadFile] = []
+    if file is not None:
+        uploads.append(file)
+    for item in files:
+        if item is not None:
+            uploads.append(item)
+    if not uploads:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="At least one document or dataset file is required.",
+        )
+
+    user = await ensure_user(db, current_user)
+    try:
+        workspace = await _resolve_workspace(db, user, workspace_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+    normalized_conn_id = connection_id.strip() if connection_id and connection_id.strip() else None
+    connection_string: str | None = None
+    connection_uuid: UUID | None = None
+    if normalized_conn_id:
+        try:
+            connection_uuid = UUID(str(normalized_conn_id))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="connection_id must be a UUID") from exc
+        connection_string = await ConnectionService(db).get_decrypted_connection_string(
+            normalized_conn_id, user.id
+        )
+        if not connection_string:
+            raise HTTPException(status_code=404, detail="Connection not found.")
+
+    role_map = _parse_role_map(attachment_roles)
+    doc_svc = DocumentIntelligenceService(db)
+    ingested: list[tuple[DocumentDetailRead, bytes, str | None]] = []
+    has_tabular_files = False
+
+    for upload in uploads:
+        raw_bytes = await _read_upload_with_limit(upload, settings.max_upload_bytes)
+        fname = upload.filename or "upload.pdf"
+        if fname.lower().endswith((".csv", ".parquet")):
+            has_tabular_files = True
+        try:
+            _, det = await doc_svc.ingest(
+                user=user,
+                workspace_id=workspace.id,
+                filename=fname,
+                mime_type=upload.content_type or "application/octet-stream",
+                raw_bytes=raw_bytes,
+                user_question=question,
+                has_connection=bool(connection_string),
+                has_datasets=has_tabular_files or len(uploads) > 1,
+            )
+        except DocumentValidationError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
+        if det.file_type == "pdf" and det.readiness_status in {"ocr_required", "rejected"}:
+            await db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=det.warnings[0] if det.warnings else "Document requires OCR or could not be parsed.",
+            )
+        ingested.append((det, raw_bytes, role_map.get(det.filename) or role_map.get(fname)))
+
+    # Pick PDF as primary document when available, else first file
+    primary_detail = next((det for det, _, _ in ingested if det.file_type == "pdf"), ingested[0][0])
+
+    resolved_session_id = session_id or str(uuid4())
+    try:
+        session_uuid = UUID(str(resolved_session_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="session_id must be a UUID") from exc
+
+    if connection_uuid is not None:
+        existing_session = await db.get(QuerySession, session_uuid)
+        if existing_session is None:
+            db.add(
+                QuerySession(
+                    id=session_uuid,
+                    user_id=user.id,
+                    connection_id=connection_uuid,
+                    title=f"Doc: {primary_detail.filename[:80]}",
+                )
+            )
+    await db.commit()
+
+    active_question = (
+        question.strip()
+        if question and question.strip()
+        else (
+            primary_detail.business_context.primary_questions[0]
+            if primary_detail.business_context.primary_questions
+            else f"Analyze {primary_detail.filename}"
+        )
+    )
+    pipeline = AgentPipeline()
+    sessionmaker = get_sessionmaker()
+
+    async def event_generator():
+        yield _sse("stage", {"stage": "PARSING", "message": f"Parsed {len(ingested)} attachment{'s' if len(ingested) != 1 else ''} ({primary_detail.page_count} page{'s' if primary_detail.page_count != 1 else ''})."})
+        yield _sse("document.parsed", {
+            "document_id": primary_detail.id,
+            "filename": primary_detail.filename,
+            "page_count": primary_detail.page_count,
+            "document_kind": primary_detail.document_kind,
+            "extraction_status": primary_detail.extraction_status,
+            "readiness_status": primary_detail.readiness_status,
+            "warnings": primary_detail.warnings,
+        })
+        yield _sse("attachments.parsed", [
+            {
+                "document_id": det.id,
+                "filename": det.filename,
+                "file_type": det.file_type,
+                "byte_size": det.byte_size,
+                "page_count": det.page_count,
+                "role": explicit_r or det.document_kind,
+                "extraction_status": det.extraction_status,
+                "readiness_status": det.readiness_status,
+                "warnings": det.warnings,
+            }
+            for det, _, explicit_r in ingested
+        ])
+        yield _sse("context.ready", primary_detail.business_context.model_dump())
+
+        db_relevance: dict | None = None
+        if connection_string:
+            yield _sse("step", {"step": "schema_inspection", "message": "Checking whether connected database schema matches document domain…"})
+            try:
+                schema = await SchemaInspector().get_schema(connection_string)
+                db_relevance = check_schema_relevance(schema, primary_detail)
+            except Exception as exc:
+                db_relevance = {
+                    "relevant": False,
+                    "reason": f"Connected database unavailable or uninspectable ({ConnectionService.describe_connection_error(str(exc))}). Proceeding with attached files/document.",
+                    "matched_tables": [],
+                    "matched_columns": [],
+                    "checked_table_count": 0,
+                }
+
+        has_datasets = any(det.file_type in {"csv", "parquet"} for det, _, _ in ingested)
+        effective_mode = (
+            "dataset_backed"
+            if has_datasets
+            else ("connected_database" if (connection_string and db_relevance and db_relevance.get("relevant")) else "document_only")
+        )
+
+        yield _sse("pdf_context", {
+            "document_id": primary_detail.id,
+            "filename": primary_detail.filename,
+            "question": active_question,
+            "context_summary": primary_detail.business_context.business_objective,
+            "page_count": primary_detail.page_count,
+            "operating_mode": effective_mode,
+            "interaction_mode": mode,
+            "claim_count": len(primary_detail.business_context.reported_claims),
+        })
+
+        # When datasets are supplied OR DB is absent/irrelevant, run deterministic document + dataset engine
+        if has_datasets or not connection_string or not (db_relevance and db_relevance.get("relevant")):
+            yield _sse("stage", {"stage": "PLANNING", "message": "Selecting feasible analytical capabilities from supplied evidence…"})
+            if has_datasets:
+                yield _sse("step", {"step": "task_planning", "message": "Executing deterministic replay, dataset diff, regression, and reconciliation checks…"})
+            else:
+                yield _sse("step", {"step": "document_analysis", "message": "Verifying document arithmetic & compiling evidence-cited report…"})
+
+            result_bundle = await asyncio.to_thread(
+                execute_document_and_companion_investigation,
+                primary_detail=primary_detail,
+                attachments=ingested,
+                role_map=role_map,
+                question=active_question,
+                explicit_old_sql=old_sql,
+                explicit_new_sql=new_sql,
+                db_relevance=db_relevance,
+                has_connection=bool(connection_string),
+            )
+
+            yield _sse("capability.plan", result_bundle["capabilities"])
+            yield _sse("stage", {"stage": "VERIFYING", "message": "Validating calculation reconciliation & evidence citations…"})
+            for art in result_bundle["artifacts"]:
+                yield _sse("artifact", art)
+
+            yield _sse("report.ready", result_bundle["report"])
+            yield _sse("insight_token", {"token": result_bundle["narrative"]})
+            yield _sse("done", {
+                "execution_time_ms": result_bundle["execution_time_ms"],
+                "final_insight": result_bundle["narrative"],
+                "operating_mode": result_bundle["operating_mode"],
+                "document_id": primary_detail.id,
+                "report": result_bundle["report"],
+                "artifacts": result_bundle["artifacts"],
+                "capabilities": result_bundle["capabilities"],
+            })
+            return
+
+        # Connected relevant DB without separate companion datasets: stream AgentPipeline
+        yield _sse("stage", {"stage": "EXECUTING", "message": "Running SQL investigation pipeline against matching connected database…"})
+        final_data = None
+        error_message = None
+        try:
+            async with _get_doc_semaphore():
+                async with asyncio.timeout(settings.agent_timeout_seconds):
+                    async for event in pipeline.run(
+                        user_question=active_question,
+                        connection_string=connection_string,
+                        session_id=resolved_session_id,
+                        user_id=str(user.id),
+                        connection_id=normalized_conn_id,
+                    ):
+                        if event["type"] == "done":
+                            final_data = event["data"]
+                        yield f"data: {json.dumps(event, default=str)}\n\n"
+        except TimeoutError:
+            error_message = "Analysis timed out. The document may have generated a very complex query plan."
+            yield _sse("error", {"message": error_message, "code": "TIMEOUT"})
+        except Exception as exc:
+            error_message = ConnectionService.describe_connection_error(str(exc))
+            yield _sse("error", {"message": error_message, "code": "INTERNAL_ERROR"})
+
+        async with sessionmaker() as history_db:
+            history = QueryHistory(
+                session_id=session_uuid,
+                user_id=user.id,
+                user_question=f"[Doc: {primary_detail.filename}] {active_question}",
+                intent_type=(
+                    final_data.get("intent", {}).get("intent")
+                    if isinstance(final_data, dict) and isinstance(final_data.get("intent"), dict)
+                    else None
+                ),
+                task_plan=final_data.get("plan") if final_data else None,
+                generated_queries=final_data.get("query_results") if final_data else None,
+                analysis_result=final_data.get("analysis") if final_data else None,
+                hypotheses=final_data.get("hypotheses") if final_data else None,
+                final_insight=final_data.get("final_insight") if final_data else None,
+                anomalies_detected=(
+                    final_data.get("analysis", {}).get("statistical_anomalies", [])
+                    if final_data else []
+                ),
+                execution_time_ms=final_data.get("execution_time_ms") if final_data else None,
+                total_tokens_used=(
+                    len(final_data.get("final_insight", "").split()) if final_data else 0
+                ),
+                error=error_message,
+            )
+            history_db.add(history)
+            await history_db.commit()
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store, no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @router.get("/{document_id}", response_model=DocumentDetailRead)
 async def get_document_detail(
     document_id: UUID,
@@ -146,181 +440,3 @@ async def delete_document(
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
     await db.commit()
-
-
-def _format_document_only_report(detail: DocumentDetailRead, active_question: str) -> str:
-    ctx = detail.business_context
-    claims_lines = [
-        f"- **[{c.claim_id}]** (p.{c.citation.page_number}, `{c.validation_status}`): {c.claim_text}"
-        for c in ctx.reported_claims[:12]
-    ]
-    claims_block = "\n".join(claims_lines) if claims_lines else "- No quantitative claims detected."
-    missing_block = "\n".join(f"- {m}" for m in ctx.missing_inputs) or "- None"
-    warnings_block = "\n".join(f"- {w}" for w in detail.warnings)
-    caps_block = ", ".join(detail.recommended_capabilities) or "document_intelligence"
-
-    parts = [
-        f"### Document-Only Investigation: {detail.filename}",
-        f"**Document Type:** `{detail.document_kind}` · **Pages:** {detail.page_count} · **Extraction:** `{detail.extraction_status}`",
-        f"**Business Objective / Question:** {active_question}",
-        f"**Reported Claims (Unverified Document Evidence):**\n{claims_block}",
-        f"**Recommended Capabilities:** {caps_block}",
-        f"**Missing Inputs for External Verification:**\n{missing_block}",
-    ]
-    if warnings_block:
-        parts.append(f"**Parsing & Security Warnings:**\n{warnings_block}")
-    return "\n\n".join(parts)
-
-
-@router.post("/analyze", summary="Ingest a document and stream structured investigation insights")
-async def analyze_pdf(
-    file: UploadFile = File(..., description="Document file to analyze"),
-    connection_id: str | None = Form(default=None, description="Optional database connection UUID"),
-    question: str | None = Form(default=None, description="Optional explicit business question"),
-    mode: str = Form(default="auto", description="Interaction mode (auto, guided, expert)"),
-    session_id: str | None = Form(default=None, description="Existing session ID (optional)"),
-    workspace_id: UUID | None = Form(default=None),
-    current_user: AuthenticatedUser = Depends(get_current_user),
-    db=Depends(get_db),
-):
-    """Ingest document into page-aware evidence and stream investigation SSE events."""
-    settings = get_settings()
-    raw_bytes = await _read_upload_with_limit(file, settings.max_upload_bytes)
-    user = await ensure_user(db, current_user)
-    try:
-        workspace = await _resolve_workspace(db, user, workspace_id)
-    except LookupError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-
-    normalized_conn_id = connection_id.strip() if connection_id and connection_id.strip() else None
-    connection_string: str | None = None
-    connection_uuid: UUID | None = None
-    if normalized_conn_id:
-        try:
-            connection_uuid = UUID(str(normalized_conn_id))
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail="connection_id must be a UUID") from exc
-        connection_string = await ConnectionService(db).get_decrypted_connection_string(
-            normalized_conn_id, user.id
-        )
-        if not connection_string:
-            raise HTTPException(status_code=404, detail="Connection not found.")
-
-    try:
-        _, detail = await DocumentIntelligenceService(db).ingest(
-            user=user,
-            workspace_id=workspace.id,
-            filename=file.filename or "upload.pdf",
-            mime_type=file.content_type or "application/octet-stream",
-            raw_bytes=raw_bytes,
-            user_question=question,
-            has_connection=bool(connection_string),
-        )
-    except DocumentValidationError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
-
-    if detail.readiness_status in {"ocr_required", "rejected"}:
-        await db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=detail.warnings[0] if detail.warnings else "Document requires OCR or could not be parsed.",
-        )
-
-    resolved_session_id = session_id or str(uuid4())
-    try:
-        session_uuid = UUID(str(resolved_session_id))
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="session_id must be a UUID") from exc
-
-    if connection_uuid is not None:
-        existing_session = await db.get(QuerySession, session_uuid)
-        if existing_session is None:
-            db.add(
-                QuerySession(
-                    id=session_uuid,
-                    user_id=user.id,
-                    connection_id=connection_uuid,
-                    title=f"Doc: {detail.filename[:80]}",
-                )
-            )
-    await db.commit()
-
-    active_question = (
-        question.strip()
-        if question and question.strip()
-        else (
-            detail.business_context.primary_questions[0]
-            if detail.business_context.primary_questions
-            else f"Analyze {detail.filename}"
-        )
-    )
-    pipeline = AgentPipeline()
-    sessionmaker = get_sessionmaker()
-
-    async def event_generator():
-        yield f"data: {json.dumps({'type': 'document.parsed', 'data': {'document_id': detail.id, 'filename': detail.filename, 'page_count': detail.page_count, 'document_kind': detail.document_kind, 'extraction_status': detail.extraction_status, 'readiness_status': detail.readiness_status, 'warnings': detail.warnings}})}\n\n"
-        yield f"data: {json.dumps({'type': 'context.ready', 'data': detail.business_context.model_dump()})}\n\n"
-        yield f"data: {json.dumps({'type': 'pdf_context', 'data': {'document_id': detail.id, 'filename': detail.filename, 'question': active_question, 'context_summary': detail.business_context.business_objective, 'page_count': detail.page_count, 'operating_mode': 'connected_database' if connection_string else 'document_only', 'interaction_mode': mode, 'claim_count': len(detail.business_context.reported_claims)}})}\n\n"
-
-        if not connection_string:
-            yield f"data: {json.dumps({'type': 'step', 'data': {'step': 'document_analysis', 'message': 'Composing evidence-cited document-only investigation report…'}})}\n\n"
-            doc_report = _format_document_only_report(detail, active_question)
-            yield f"data: {json.dumps({'type': 'insight_token', 'data': {'token': doc_report}})}\n\n"
-            yield f"data: {json.dumps({'type': 'done', 'data': {'execution_time_ms': 0, 'final_insight': doc_report, 'operating_mode': 'document_only', 'document_id': detail.id}})}\n\n"
-            return
-
-        final_data = None
-        error_message = None
-        try:
-            async with _get_doc_semaphore():
-                async with asyncio.timeout(settings.agent_timeout_seconds):
-                    async for event in pipeline.run(
-                        user_question=active_question,
-                        connection_string=connection_string,
-                        session_id=resolved_session_id,
-                        user_id=str(user.id),
-                        connection_id=normalized_conn_id,
-                    ):
-                        if event["type"] == "done":
-                            final_data = event["data"]
-                        yield f"data: {json.dumps(event, default=str)}\n\n"
-        except TimeoutError:
-            error_message = "Analysis timed out. The document may have generated a very complex query plan."
-            yield f"data: {json.dumps({'type': 'error', 'data': {'message': error_message}})}\n\n"
-        except Exception as exc:
-            error_message = ConnectionService.describe_connection_error(str(exc))
-            yield f"data: {json.dumps({'type': 'error', 'data': {'message': error_message}})}\n\n"
-
-        async with sessionmaker() as history_db:
-            history = QueryHistory(
-                session_id=session_uuid,
-                user_id=user.id,
-                user_question=f"[Doc: {detail.filename}] {active_question}",
-                intent_type=(
-                    final_data.get("intent", {}).get("intent")
-                    if isinstance(final_data, dict) and isinstance(final_data.get("intent"), dict)
-                    else None
-                ),
-                task_plan=final_data.get("plan") if final_data else None,
-                generated_queries=final_data.get("query_results") if final_data else None,
-                analysis_result=final_data.get("analysis") if final_data else None,
-                hypotheses=final_data.get("hypotheses") if final_data else None,
-                final_insight=final_data.get("final_insight") if final_data else None,
-                anomalies_detected=(
-                    final_data.get("analysis", {}).get("statistical_anomalies", [])
-                    if final_data else []
-                ),
-                execution_time_ms=final_data.get("execution_time_ms") if final_data else None,
-                total_tokens_used=(
-                    len(final_data.get("final_insight", "").split()) if final_data else 0
-                ),
-                error=error_message,
-            )
-            history_db.add(history)
-            await history_db.commit()
-
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
