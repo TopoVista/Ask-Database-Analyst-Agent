@@ -46,6 +46,15 @@ DATABASE_URL = settings.database_url
 target_metadata = Base.metadata
 
 
+def migration_database_url(database_url: str) -> str:
+    """Avoid asyncpg prepared-statement invalidation while applying DDL."""
+    if not database_url.startswith("postgresql+asyncpg:"):
+        return database_url
+
+    separator = "&" if "?" in database_url else "?"
+    return f"{database_url}{separator}prepared_statement_cache_size=0"
+
+
 def run_migrations_offline() -> None:
     context.configure(
         url=DATABASE_URL,
@@ -67,7 +76,7 @@ def do_run_migrations(connection) -> None:
 
 async def run_migrations_online() -> None:
     connectable = create_async_engine(
-        DATABASE_URL,
+        migration_database_url(DATABASE_URL),
         poolclass=pool.NullPool,
         future=True,
     )
