@@ -88,6 +88,12 @@ async def run_migrations_online() -> None:
     connectable = create_async_engine(migration_database_url(DATABASE_URL), **engine_kwargs)
 
     async with connectable.connect() as connection:
+        if DATABASE_URL.startswith("postgresql+asyncpg:"):
+            # This runs through asyncpg's simple-query path before Alembic
+            # prepares its version-table query. It clears stale statements
+            # left by a managed PostgreSQL proxy after schema DDL.
+            raw_connection = await connection.get_raw_connection()
+            await raw_connection.driver_connection.execute("DISCARD ALL")
         await connection.run_sync(do_run_migrations)
 
     await connectable.dispose()

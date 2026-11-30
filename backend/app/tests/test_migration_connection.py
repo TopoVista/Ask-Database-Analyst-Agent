@@ -10,3 +10,4 @@ def test_migrations_disable_asyncpg_prepared_statement_cache() -> None:
     assert "migration_database_url(DATABASE_URL)" in migration_environment
     assert "prepared_statement_name_func" in migration_environment
     assert "__alembic_{uuid4()}__" in migration_environment
+    assert 'driver_connection.execute("DISCARD ALL")' in migration_environment
