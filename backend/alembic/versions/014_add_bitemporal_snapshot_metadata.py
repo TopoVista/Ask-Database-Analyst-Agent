@@ -1,7 +1,7 @@
 """add source and knowledge time metadata for historical versions
 
 Revision ID: 014_add_bitemporal_snapshot_metadata
-Revises: 013_add_metric_lineage_snapshots
+Revises: 013a_expand_alembic_version
 """
 
 from alembic import op
@@ -9,7 +9,7 @@ import sqlalchemy as sa
 
 
 revision = "014_add_bitemporal_snapshot_metadata"
-down_revision = "013_add_metric_lineage_snapshots"
+down_revision = "013a_expand_alembic_version"
 branch_labels = None
 depends_on = None
 

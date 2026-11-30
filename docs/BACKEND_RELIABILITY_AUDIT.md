@@ -53,6 +53,7 @@ Both root causes are fixed. All three boundary tests (direct backend, Next.js pr
 | P2-003 | `report.ready` operating_mode cast could throw on missing key | `useStreamingAnalysis` | `(event.data as Record<…>).operating_mode` — non-null assertion on potentially absent key. | Changed to optional chaining `?.operating_mode ?? prev.operatingMode`. | **FIXED** |
 | P2-004 | `plugins` router silently absent from earlier session's router.py | Backend router | Previous session wrote router.py without the `plugins` import that was added in commit 86b4683. | Rewritten router.py preserves `plugins` module alongside new `version` module. | **FIXED** |
 | P2-005 | Plugin catalog returned HTTP 500 on migrated runtime databases | Plugin persistence | `PluginConnection` was introduced without an Alembic migration, so `GET /plugins` queried a table absent from databases already at migration 019. | Added migration `020_add_plugin_connections`; a clean upgrade regression test asserts the table and essential columns exist. Applied migration 020 to the active local development database. | **FIXED** |
+| P2-006 | Render deployment stopped before binding a port during migration 014 | PostgreSQL Alembic version tracking | Alembic's default `alembic_version.version_num` is `VARCHAR(32)`, while revision 014 is 36 characters. The update from revision 013 failed with `StringDataRightTruncationError`. | Added short bridge migration `013a_expand_alembic_version`, which widens the PostgreSQL version column to `VARCHAR(255)` before revision 014 and all later descriptive IDs. | **FIXED IN CODE — AWAITING DEPLOYMENT** |
 
 ### P3 — Engineering improvements
 
@@ -111,6 +112,7 @@ Frontend dev server confirmed serving at `localhost:3000`. Proxy routes `POST /a
 | 004_remove_rag_document_chunks | Removed RAG chunks | ✅ Applied |
 | 005_add_metrictrace_foundations | workspaces, replay foundations | ✅ Applied |
 | 006–018 | Workers, jobs, sources, contracts, incidents, schedules | ✅ Applied |
+| 013a_expand_alembic_version | expands PostgreSQL Alembic revision storage before long IDs | Fresh upgrade verified; production deploy pending |
 | 019_add_document_and_investigation_models | documents, investigations | ✅ Applied |
 | 020_add_plugin_connections | encrypted per-user plugin credentials | ✅ Applied |
 
