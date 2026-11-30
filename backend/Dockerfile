@@ -19,6 +19,7 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 # Copy application code
 COPY app ./app
+COPY metrictrace_sdk ./metrictrace_sdk
 COPY alembic ./alembic
 COPY pyproject.toml ./
 
