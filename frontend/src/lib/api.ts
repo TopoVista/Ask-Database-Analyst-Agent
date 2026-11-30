@@ -603,15 +603,25 @@ export async function snapshotMetricLineage(definitionId: string, input: { works
  * extracted question and document summary.
  */
 export async function analyzePdf(
-  file: File,
+  file: File | File[],
   connectionId?: string | null,
   sessionId?: string | null,
   token?: string | null,
   question?: string | null,
   mode: string = "auto",
 ): Promise<Response> {
+  const files = Array.isArray(file) ? file : [file];
+  if (files.length === 0) {
+    throw new Error("Attach at least one document or dataset file.");
+  }
   const formData = new FormData();
-  formData.append("file", file);
+  // The backend treats `file` as the primary document and `files` as ordered
+  // companions. This preserves the chat attachment list instead of silently
+  // dropping every file after the first.
+  formData.append("file", files[0]);
+  for (const companion of files.slice(1)) {
+    formData.append("files", companion);
+  }
   if (connectionId) formData.append("connection_id", connectionId);
   if (sessionId) formData.append("session_id", sessionId);
   if (question && question.trim()) formData.append("question", question.trim());

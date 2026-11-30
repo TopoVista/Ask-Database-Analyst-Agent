@@ -36,7 +36,10 @@ export function usePdfQuery() {
   const { getToken } = useAuth();
 
   const runPdfQuery = useCallback(
-    async (file: File, connectionId?: string | null, question?: string | null, mode: string = "auto") => {
+    async (file: File | File[], connectionId?: string | null, question?: string | null, mode: string = "auto") => {
+      const files = Array.isArray(file) ? file : [file];
+      if (files.length === 0) return;
+      const primaryFile = files[0];
       setIsStreaming(true);
       setCurrentSteps([]);
       setCurrentResults(null);
@@ -59,14 +62,14 @@ export function usePdfQuery() {
       addMessage({
         role: "user",
         content: question?.trim()
-          ? `📄 **${file.name}**\n\n${question.trim()}`
-          : `📄 Uploaded: **${file.name}**`,
+          ? `📄 **${files.map((item) => item.name).join(", ")}**\n\n${question.trim()}`
+          : `📄 Uploaded: **${files.map((item) => item.name).join(", ")}**`,
       });
       // Placeholder assistant message while streaming
       addMessage({ role: "assistant", content: "", isStreaming: true });
 
       try {
-        const response = await analyzePdf(file, connectionId, currentSessionId, token, question, mode);
+        const response = await analyzePdf(files, connectionId, currentSessionId, token, question, mode);
 
         await consumeEventStream(response, (event) => {
           switch (event.type) {
@@ -77,7 +80,7 @@ export function usePdfQuery() {
                 ...prev,
                 {
                   step: "document_parsed",
-                  message: `Parsed ${parsed.filename} — ${parsed.page_count} page${parsed.page_count !== 1 ? "s" : ""} · ${parsed.document_kind} · ${parsed.extraction_status}`,
+                  message: `Parsed ${parsed.filename || primaryFile.name} — ${parsed.page_count} page${parsed.page_count !== 1 ? "s" : ""} · ${parsed.document_kind} · ${parsed.extraction_status}`,
                   timestamp: Date.now(),
                 },
               ]);
