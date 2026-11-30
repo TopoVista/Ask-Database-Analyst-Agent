@@ -138,9 +138,8 @@ export function ChatInterface() {
     selectedMode: InvestigationMode,
   ) => {
     if (submittedFiles.length > 0) {
-      const primaryFile = submittedFiles[0];
       setAttachments([]);
-      await runPdfQuery(primaryFile, activeConnectionId, question || null, selectedMode);
+      await runPdfQuery(submittedFiles, activeConnectionId, question || null, selectedMode);
       return;
     }
 

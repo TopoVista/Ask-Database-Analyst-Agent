@@ -43,6 +43,7 @@ Both root causes are fixed. All three boundary tests (direct backend, Next.js pr
 | P2-002 | Startup against unmigrated DB gives cryptic 500, not actionable error | Backend lifespan | No migration check on startup. | Added `db_migrations.py` → `ensure_schema_current()` in `main.py` lifespan. Logs clearly, raises `RuntimeError` on failure. | **FIXED** |
 | P2-003 | `report.ready` operating_mode cast could throw on missing key | `useStreamingAnalysis` | `(event.data as Record<…>).operating_mode` — non-null assertion on potentially absent key. | Changed to optional chaining `?.operating_mode ?? prev.operatingMode`. | **FIXED** |
 | P2-004 | `plugins` router silently absent from earlier session's router.py | Backend router | Previous session wrote router.py without the `plugins` import that was added in commit 86b4683. | Rewritten router.py preserves `plugins` module alongside new `version` module. | **FIXED** |
+| P2-005 | Plugin catalog returned HTTP 500 on migrated runtime databases | Plugin persistence | `PluginConnection` was introduced without an Alembic migration, so `GET /plugins` queried a table absent from databases already at migration 019. | Added migration `020_add_plugin_connections`; a clean upgrade regression test asserts the table and essential columns exist. Applied migration 020 to the active local development database. | **FIXED** |
 
 ### P3 — Engineering improvements
 
@@ -102,8 +103,9 @@ Frontend dev server confirmed serving at `localhost:3000`. Proxy routes `POST /a
 | 005_add_metrictrace_foundations | workspaces, replay foundations | ✅ Applied |
 | 006–018 | Workers, jobs, sources, contracts, incidents, schedules | ✅ Applied |
 | 019_add_document_and_investigation_models | documents, investigations | ✅ Applied |
+| 020_add_plugin_connections | encrypted per-user plugin credentials | ✅ Applied |
 
-**Current head:** `019_add_document_and_investigation_models`  
+**Current head:** `020_add_plugin_connections`
 **DB at head:** Yes
 
 ---
