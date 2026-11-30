@@ -8,3 +8,5 @@ def test_migrations_disable_asyncpg_prepared_statement_cache() -> None:
 
     assert "prepared_statement_cache_size=0" in migration_environment
     assert "migration_database_url(DATABASE_URL)" in migration_environment
+    assert "prepared_statement_name_func" in migration_environment
+    assert "__alembic_{uuid4()}__" in migration_environment

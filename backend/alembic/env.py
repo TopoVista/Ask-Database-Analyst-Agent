@@ -4,6 +4,7 @@ import asyncio
 from logging.config import fileConfig
 from pathlib import Path
 import sys
+from uuid import uuid4
 
 from alembic import context
 from sqlalchemy import pool
@@ -75,11 +76,16 @@ def do_run_migrations(connection) -> None:
 
 
 async def run_migrations_online() -> None:
-    connectable = create_async_engine(
-        migration_database_url(DATABASE_URL),
-        poolclass=pool.NullPool,
-        future=True,
-    )
+    engine_kwargs = {
+        "poolclass": pool.NullPool,
+        "future": True,
+    }
+    if DATABASE_URL.startswith("postgresql+asyncpg:"):
+        engine_kwargs["connect_args"] = {
+            "prepared_statement_name_func": lambda: f"__alembic_{uuid4()}__",
+        }
+
+    connectable = create_async_engine(migration_database_url(DATABASE_URL), **engine_kwargs)
 
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)
