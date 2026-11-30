@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useAuth } from "@clerk/nextjs";
+import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { API_URL } from "@/lib/constants";
 import { consumeEventStream } from "@/lib/streaming";
 import { useChatStore } from "@/stores/chatStore";
@@ -12,7 +12,7 @@ export function useStreamingQuery() {
   const [currentSteps, setCurrentSteps] = useState<AgentStep[]>([]);
   const [currentResults, setCurrentResults] = useState<QueryResult[] | null>(null);
   const [currentDashboard, setCurrentDashboard] = useState<DashboardResult | null>(null);
-  const { addMessage, updateLastMessage, currentSessionId } = useChatStore();
+  const { addMessage, updateLastMessage, currentSessionId, enabledPlugins } = useChatStore();
   const { getToken } = useAuth();
 
   const runQuery = useCallback(
@@ -42,6 +42,7 @@ export function useStreamingQuery() {
             question,
             connection_id: connectionId,
             session_id: currentSessionId,
+            enabled_plugins: enabledPlugins,
           }),
         });
 
@@ -52,6 +53,20 @@ export function useStreamingQuery() {
 
         await consumeEventStream(response, (event) => {
           switch (event.type) {
+            case "plugin_context": {
+              const plugins = (event.data?.plugins ?? []) as { name: string; summary: string }[];
+              for (const p of plugins) {
+                setCurrentSteps((prev) => [
+                  ...prev,
+                  {
+                    step: "plugin_context",
+                    message: `${p.name}: ${p.summary}`,
+                    timestamp: Date.now(),
+                  },
+                ]);
+              }
+              break;
+            }
             case "step":
               setCurrentSteps((prev) => [
                 ...prev,
@@ -120,7 +135,7 @@ export function useStreamingQuery() {
         setIsStreaming(false);
       }
     },
-    [addMessage, updateLastMessage, currentSessionId, getToken]
+    [addMessage, updateLastMessage, currentSessionId, enabledPlugins, getToken]
   );
 
   return { runQuery, isStreaming, currentSteps, currentResults, currentDashboard };

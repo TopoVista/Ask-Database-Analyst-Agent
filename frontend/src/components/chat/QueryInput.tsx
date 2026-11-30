@@ -4,6 +4,7 @@ import { useState, useRef } from "react";
 import { ArrowUp, FileText, Loader2, Paperclip, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatFileBytes, validateAttachment } from "./PdfUploadButton";
+import { PluginPicker } from "./PluginPicker";
 
 export type InvestigationMode = "auto" | "guided" | "expert";
 
@@ -218,26 +219,30 @@ export function QueryInput({
         </div>
       </div>
 
-      {/* Footer: mode selector + operating mode */}
+      {/* Footer: mode selector + plugins + operating mode */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3.5 py-2">
-        <div className="flex items-center gap-1">
-          <span className="mr-1.5 text-[11px] font-medium text-muted-fg">Mode</span>
-          {MODE_LABELS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              title={item.hint}
-              onClick={() => onModeChange?.(item.id)}
-              className={cn(
-                "rounded-[4px] px-2 py-0.5 text-[12px] font-medium transition-colors",
-                mode === item.id
-                  ? "border border-accent/50 bg-accent/12 text-accent"
-                  : "border border-transparent text-muted-fg hover:bg-panel-secondary hover:text-fg",
-              )}
-            >
-              {item.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1">
+            <span className="mr-1.5 text-[11px] font-medium text-muted-fg">Mode</span>
+            {MODE_LABELS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                title={item.hint}
+                onClick={() => onModeChange?.(item.id)}
+                className={cn(
+                  "rounded-[4px] px-2 py-0.5 text-[12px] font-medium transition-colors",
+                  mode === item.id
+                    ? "border border-accent/50 bg-accent/12 text-accent"
+                    : "border border-transparent text-muted-fg hover:bg-panel-secondary hover:text-fg",
+                )}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <span className="h-3.5 w-px bg-border" aria-hidden="true" />
+          <PluginPicker disabled={disabled} />
         </div>
 
         <div className="flex items-center gap-2 text-[12px] text-muted-fg">

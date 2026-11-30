@@ -14,6 +14,7 @@ from app.models.session import QuerySession
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.query import QueryRequest
 from app.services.connection_service import ConnectionService
+from app.services.plugin_service import PluginService
 from app.config import get_settings
 from app.services.user_service import ensure_user
 
@@ -56,14 +57,39 @@ async def run_query(
     pipeline = AgentPipeline()
     sessionmaker = get_sessionmaker()
 
+    plugin_contexts: list[dict] = []
+    if request.enabled_plugins:
+        plugin_service = PluginService(db)
+        plugin_contexts = await plugin_service.fetch_chat_context(
+            user_id=user.id,
+            plugin_ids=request.enabled_plugins,
+            question=request.question,
+        )
+
+    effective_question = request.question
+    if plugin_contexts:
+        context_lines = []
+        for ctx in plugin_contexts:
+            if ctx.get("items"):
+                preview = "; ".join(
+                    str(item.get("subject") or item.get("summary") or item.get("title") or item.get("name") or item)[:100]
+                    for item in ctx["items"][:3]
+                )
+                context_lines.append(f"[{ctx['name']}] {ctx['summary']} ({preview})")
+            else:
+                context_lines.append(f"[{ctx['name']}] {ctx['summary']}")
+        effective_question = f"{request.question}\n\nExternal Plugin Context:\n" + "\n".join(context_lines)
+
     async def event_generator():
         final_data = None
         error_message = None
         try:
+            if plugin_contexts:
+                yield f"data: {json.dumps({'type': 'plugin_context', 'data': {'plugins': plugin_contexts}}, default=str)}\n\n"
             async with _get_agent_semaphore():
                 async with asyncio.timeout(get_settings().agent_timeout_seconds):
                     async for event in pipeline.run(
-                        user_question=request.question,
+                        user_question=effective_question,
                         connection_string=connection_string,
                         session_id=session_id,
                         user_id=str(user.id),

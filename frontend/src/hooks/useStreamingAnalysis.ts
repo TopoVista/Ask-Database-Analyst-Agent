@@ -97,7 +97,9 @@ export function useStreamingAnalysis() {
         roleMap[att.file.name] = att.role;
       }
       form.append("attachment_roles", JSON.stringify(roleMap));
-      if (activeConnectionId) form.append("workspace_id", activeConnectionId);
+      // FIX: activeConnectionId is a database connection UUID, not a workspace ID.
+      // The backend /documents/analyze endpoint reads connection_id from the form.
+      if (activeConnectionId) form.append("connection_id", activeConnectionId);
       if (question.trim()) form.append("question", question.trim());
       form.append("mode", mode);
 
@@ -157,15 +159,40 @@ export function useStreamingAnalysis() {
                 setState((prev) => ({ ...prev, progressMessage: event.data?.message ?? event.data?.stage ?? "" }));
                 break;
 
-              case "document.parsed":
-              case "attachments.parsed": {
-                const d = event.data;
+              case "document.parsed": {
+                // Single document object: { filename, page_count, document_kind, … }
+                const d = event.data as Record<string, unknown>;
                 setState((prev) => ({
                   ...prev,
                   phase: "planning",
                   progressMessage: `Parsed: ${d.filename ?? "document"} — ${d.page_count ?? "?"} pages`,
-                  documentParsed: d,
+                  documentParsed: {
+                    filename: String(d.filename ?? ""),
+                    page_count: Number(d.page_count ?? 0),
+                    document_kind: String(d.document_kind ?? ""),
+                  },
                 }));
+                break;
+              }
+
+              case "attachments.parsed": {
+                // Array of attachment objects — use the first PDF or the first entry
+                const list = Array.isArray(event.data)
+                  ? (event.data as Array<Record<string, unknown>>)
+                  : [event.data as Record<string, unknown>];
+                const primary = list.find((a) => a.file_type === "pdf") ?? list[0];
+                if (primary) {
+                  setState((prev) => ({
+                    ...prev,
+                    phase: "planning",
+                    progressMessage: `Parsed ${list.length} attachment${list.length !== 1 ? "s" : ""}`,
+                    documentParsed: {
+                      filename: String(primary.filename ?? ""),
+                      page_count: Number(primary.page_count ?? 0),
+                      document_kind: String(primary.document_kind ?? ""),
+                    },
+                  }));
+                }
                 break;
               }
 
@@ -174,12 +201,19 @@ export function useStreamingAnalysis() {
                 break;
 
               case "capability.plan": {
-                const caps = (event.data?.capabilities ?? []) as CapabilityStatus[];
+                // Backend emits a bare array of capability objects.
+                // Guard against both shapes to stay forward-compatible.
+                const rawCaps = Array.isArray(event.data)
+                  ? (event.data as CapabilityStatus[])
+                  : ((event.data as Record<string, unknown>)?.capabilities as CapabilityStatus[] ?? []);
+                const runnable = rawCaps.filter(
+                  (c) => c.status !== "unavailable" && c.status !== "skipped",
+                );
                 setState((prev) => ({
                   ...prev,
                   phase: "executing",
-                  progressMessage: `Running ${caps.filter((c) => c.status !== "unavailable" && c.status !== "skipped").length} capabilities…`,
-                  capabilities: caps,
+                  progressMessage: `Running ${runnable.length} ${runnable.length === 1 ? "capability" : "capabilities"}…`,
+                  capabilities: rawCaps,
                 }));
                 break;
               }
@@ -192,12 +226,13 @@ export function useStreamingAnalysis() {
 
               case "report.ready": {
                 const rpt = event.data as InvestigationReportData;
+                const opMode = (event.data as Record<string, unknown>)?.operating_mode as string | undefined;
                 setState((prev) => ({
                   ...prev,
                   phase: "done",
                   progressMessage: "Investigation complete.",
                   report: rpt,
-                  operatingMode: (event.data as Record<string, unknown>).operating_mode as string ?? prev.operatingMode,
+                  operatingMode: opMode ?? prev.operatingMode,
                 }));
                 break;
               }

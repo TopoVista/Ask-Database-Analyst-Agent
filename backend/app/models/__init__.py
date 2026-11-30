@@ -1,6 +1,7 @@
 from app.models.connection import DBConnection
 from app.models.database import Base, get_db, get_engine, get_sessionmaker
 from app.models.dataset import Dataset
+from app.models.plugin import PluginConnection
 from app.models.investigation import (
     Document,
     DocumentEvidence,

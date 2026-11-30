@@ -10,6 +10,7 @@ class QueryRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2_000)
     connection_id: str
     session_id: str | None = None
+    enabled_plugins: list[str] = Field(default_factory=list)
 
 
 class QueryHistoryRead(BaseModel):
