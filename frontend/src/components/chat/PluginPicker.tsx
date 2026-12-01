@@ -51,6 +51,7 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
     data: plugins = [],
     isLoading,
     isError: isPluginLoadError,
+    error: pluginLoadError,
     refetch: refetchPlugins,
   } = useQuery({
     queryKey: ["plugins"],
@@ -58,6 +59,10 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
     enabled: isLoaded && open,
     retry: false,
   });
+  const isAuthenticationError =
+    pluginLoadError instanceof Error &&
+    /not authenticated|authentication required|unauthenticated/i.test(pluginLoadError.message);
+  const requiresSignIn = isAuthenticationError;
 
   // Handle OAuth callback query params (?plugin_connected=gmail or ?plugin_error=...)
   useEffect(() => {
@@ -199,6 +204,13 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
                 <div className="flex items-center justify-center py-10 text-[13px] text-muted-fg">
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   Loading plugins...
+                </div>
+              ) : requiresSignIn ? (
+                <div className="rounded-[6px] border border-warning/40 bg-warning/10 px-4 py-3 text-[12px] text-fg-secondary" role="status">
+                  <p className="font-medium text-fg">Sign in to manage connectors</p>
+                  <p className="mt-1">
+                    The connector service is available, but your session is not authenticated. Sign in again, then reopen this panel.
+                  </p>
                 </div>
               ) : isPluginLoadError ? (
                 <div className="flex flex-col items-start gap-3 rounded-[6px] border border-warning/40 bg-warning/10 px-4 py-3 text-[12px] text-fg-secondary" role="alert">
