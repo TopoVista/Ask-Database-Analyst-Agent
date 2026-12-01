@@ -1,6 +1,6 @@
 # MetricTrace implementation state
 
-Last updated: 2026-11-29
+Last updated: 2026-12-02
 
 This file records observed, reproducible status. It is not a release claim.
 
@@ -529,20 +529,32 @@ lineage, replay, schema, shadow-runs, simulation, sources, specialists, sql-regr
 - `npm run build`: **passed** (exit code 0, all 25 routes built, landing page `/`
   now 176B static).
 
-## Exact next executable task
+## Validation after Render deployment stabilization (2026-12-01/02)
 
-Run `npx playwright test --reporter=list` on port 3100 (production build) to
-validate the 14 visual and integration tests pass. Then push the branch:
-`git push origin codex/metrictrace-foundations`.
+- The active Render web service, `Autonomous-Decision-Intelligence-Engine`,
+  was configured to probe `/health` rather than the application root. Render
+  created deployment `dep-dc7533h5efls73f9sjig`, received repeated `200 OK`
+  responses from `/health`, and reported `Deploy succeeded | Live`.
+- The deployment log recorded current migrations, embedded durable-runtime
+  startup, application startup, and Uvicorn on port `10000`. This is the
+  supported single-service worker model for the bounded Render instance.
+- Focused connector, document-intelligence, and embedded-worker tests passed:
+  `6 passed in 8.22s`.
+- The full backend test suite passed: `307 passed, 2 skipped in 152.57s` on
+  Windows Python 3.11. The skips remain the existing Windows
+  symlink-permission and environment-gated PostgreSQL MVCC cases.
+- Release validation now normalizes CRLF front matter before checking the
+  required `name` and `description` fields. This fixes Windows-authored skill
+  archives without weakening any secret, binary, external-link, or file-set
+  checks. The associated archive-generator and validator suite passed:
+  `12 passed in 9.65s`.
+- The release-gate correction and its regression test were pushed to GitHub
+  `main` as `be04442682def92728b0e62249edba84ba99ff05`
+  (`fix(release): accept Windows skill front matter`). It changes no runtime
+  feature or deployment credential.
 
-
-
-The current branch is `codex/metrictrace-foundations`; its latest verified
-GitHub push before this uncommitted replay-storage milestone is `f70b128`
-(`docs(skills): remove superseded Agensi recheck`). Intermittent Git Credential
-Manager stalls were observed and stopped only after their command lines were
-verified; the later bounded push completed and no work has been discarded.
-No work has been deployed, published, submitted, or monetized.
+No marketplace listing was submitted, no billing/infrastructure was purchased,
+and no credentials were inspected or copied.
 
 ## Exact next executable task
 
@@ -552,3 +564,8 @@ credentials or Docker become available. In parallel, continue deterministic
 platform work that does not require unavailable infrastructure; do not claim
 logical replication, live MinIO, or distributed-worker validation until those
 services are actually exercised.
+
+The current active Render service is live. Five older `di-*` Render services
+are failed, obsolete duplicates that are not referenced by the current source
+configuration; removal requires explicit authorization because it is a cloud
+data-deletion action.
