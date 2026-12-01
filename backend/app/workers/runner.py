@@ -44,7 +44,8 @@ class Worker:
                 await db.commit()
             return True
 
-    async def run_forever(self, idle_seconds: float = 1.0) -> None:
+    async def run_forever(self, idle_seconds: float | None = None) -> None:
+        idle_seconds = idle_seconds or get_settings().metrictrace_worker_idle_seconds
         while True:
             claimed = await self.run_once()
             if not claimed:

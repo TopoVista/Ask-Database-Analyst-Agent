@@ -82,6 +82,7 @@ class Settings(BaseSettings):
     metrictrace_job_lease_seconds: int = Field(default=30, ge=5, le=300)
     metrictrace_scheduler_poll_seconds: int = Field(default=30, ge=5, le=300)
     metrictrace_worker_id: str = ""
+    metrictrace_worker_idle_seconds: float = Field(default=5.0, ge=1.0, le=60.0)
     # The Render free-tier deployment uses one bounded process.  Running the
     # durable queue loops in that process is intentional; a separate worker is
     # still available for larger installations that disable this setting.
