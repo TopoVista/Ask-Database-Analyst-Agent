@@ -4,16 +4,18 @@
 
 The deployed application is one Render web service plus its managed PostgreSQL
 database. `render.yaml` keeps agent concurrency at one and bounds query,
-schema and specialist workloads for a 512 MB instance. No worker,
-Redis, Chroma, MCP, or additional Render service is required.
+schema and specialist workloads for a 512 MB instance. The durable queue
+worker and scheduler run as bounded background tasks in this same API process;
+no extra Render specialist service, Redis, Chroma, or MCP service is required.
 
 ## Removed unreachable code
 
 - `backend/app/mcp/`: no API route, agent, or runtime module imported it.
 - `backend/app/dashboard/`: duplicate dashboard models and assembler; the live
   pipeline already uses `specialists/dashboard_specialist.py`.
-- `backend/app/workers/`, `worker_client.py`, and `render.workers.yaml`: an
-  optional multi-service design that conflicts with the single-service target.
+- The historical five specialist Render services: they are superseded by the
+  in-process specialist registry and are not referenced by the current
+  blueprint. They should not be redeployed as duplicate API containers.
 - `core/planning.py` and `services/embedding_service.py`: re-export-only code
   with no runtime consumers.
 - Chroma and Redis fallback paths: dependencies were not installed and neither

@@ -13,14 +13,20 @@ old worker publish → rejected as stale
 ```
 
 Claims are short metadata transactions; no long execution runs while a claim
-transaction is open. The worker loop is in `app/workers/runner.py` and must
-be run as a separate process in deployed environments.
+transaction is open. The worker loop is in `app/workers/runner.py`.
+
+The supported Render free-tier blueprint enables
+`METRICTRACE_EMBEDDED_WORKER_ENABLED=true`, starting the worker and scheduler
+as bounded background tasks in the single API process. This is the deployment
+mode for MetricTrace's one-service architecture. Larger installations can
+disable that setting and run `python -m app.workers` plus
+`python -m app.workers.scheduler` as independent processes.
 
 ## Guarantees and limits
 
 - At-least-once delivery with idempotent enqueue keys.
 - A stale worker cannot use its old lease token to publish through the queue.
 - Retryable categories use bounded exponential backoff with jitter.
-- The current Phase 2 increment does **not yet** dispatch Replay Lab cells to
-  this queue. Queue-to-replay wiring and worker recovery integration are the
-  next implementation step, so replay remains synchronous today.
+- Replay Lab cells, PostgreSQL snapshot captures, and scheduled metric
+  observations are dispatched through this queue. Their status remains durable
+  across HTTP requests and worker restarts.

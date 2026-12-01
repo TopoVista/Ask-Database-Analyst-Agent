@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 
 import structlog
@@ -13,6 +14,8 @@ from app.db_migrations import ensure_schema_current
 from app.middleware.rate_limiter import RateLimiterMiddleware
 from app.middleware.request_logger import RequestLoggerMiddleware
 from app.models.database import dispose_engine
+from app.workers.metrictrace import MetricTraceWorker
+from app.workers.scheduler import MetricTraceScheduler
 
 settings = get_settings()
 
@@ -23,8 +26,23 @@ async def lifespan(_: FastAPI):
     # Raises RuntimeError on failure so the process exits rather than
     # serving requests against an incompatible schema.
     await ensure_schema_current()
-    yield
-    await dispose_engine()
+    background_tasks: list[asyncio.Task[None]] = []
+    if settings.metrictrace_embedded_worker_enabled:
+        # The deployment intentionally has one process on Render's 512 MB
+        # plan.  These loops claim one durable job at a time and yield between
+        # polls, so HTTP handlers remain on the same bounded event loop.
+        background_tasks = [
+            asyncio.create_task(MetricTraceWorker().run_forever(), name="metrictrace-worker"),
+            asyncio.create_task(MetricTraceScheduler().run_forever(), name="metrictrace-scheduler"),
+        ]
+    try:
+        yield
+    finally:
+        for task in background_tasks:
+            task.cancel()
+        if background_tasks:
+            await asyncio.gather(*background_tasks, return_exceptions=True)
+        await dispose_engine()
 
 if settings.sentry_dsn:
     sentry_sdk.init(dsn=settings.sentry_dsn, traces_sample_rate=0.1)

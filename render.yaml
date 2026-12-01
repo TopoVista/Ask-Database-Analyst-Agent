@@ -71,6 +71,12 @@ services:
       - key: MAX_SPECIALIST_COLUMNS
         value: "5"
 
+      # Replay, snapshot, and scheduled-observation jobs use the same bounded
+      # service process on the free tier; no legacy specialist services are
+      # required to consume the durable queue.
+      - key: METRICTRACE_EMBEDDED_WORKER_ENABLED
+        value: "true"
+
       - key: LOG_LEVEL
         value: warning       # reduce noise / memory overhead in prod
 
