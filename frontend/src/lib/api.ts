@@ -9,8 +9,7 @@ async function readJsonResponse<T>(response: Response): Promise<T> {
 
   try {
     return JSON.parse(text) as T;
-  } catch (error) {
-    console.error("INVALID JSON RESPONSE:", text);
+  } catch {
     throw new Error("Invalid response from server.");
   }
 }
@@ -18,7 +17,6 @@ async function readJsonResponse<T>(response: Response): Promise<T> {
 async function apiFetch<T>(path: string, token?: string | null, init: RequestInit = {}): Promise<T> {
   try {
     const url = `${API_URL}${path}`;
-    console.log("CALLING:", url);
     const headers = new Headers(init.headers);
 
     if (token) {
@@ -36,11 +34,8 @@ async function apiFetch<T>(path: string, token?: string | null, init: RequestIni
       cache: "no-store",
     });
 
-    console.log("STATUS:", response.status);
-
     if (!response.ok) {
       const text = await response.text();
-      console.error("ERROR RESPONSE:", text);
       try {
         const parsed = JSON.parse(text);
         const message =
@@ -60,9 +55,8 @@ async function apiFetch<T>(path: string, token?: string | null, init: RequestIni
     }
 
     return await readJsonResponse<T>(response);
-  } catch (err) {
-    console.error("FETCH FAILED:", err);
-    throw err;
+  } catch (error) {
+    throw error;
   }
 }
 
