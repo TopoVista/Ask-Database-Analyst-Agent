@@ -40,6 +40,16 @@ def test_release_archive_validator_accepts_reviewable_single_skill_zip(tmp_path:
     assert result.issues == ()
 
 
+def test_release_archive_validator_accepts_windows_frontmatter(tmp_path: Path):
+    archive = tmp_path / "candidate.zip"
+    _write_archive(archive, "---\r\nname: candidate\r\ndescription: deterministic replay\r\n---\r\n")
+
+    result = release_validation.validate_archive(archive)
+
+    assert result.status == "pass"
+    assert result.issues == ()
+
+
 def test_release_archive_validator_blocks_routing_and_unapproved_files(tmp_path: Path):
     archive = tmp_path / "candidate.zip"
     _write_archive(

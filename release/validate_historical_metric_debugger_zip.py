@@ -65,6 +65,9 @@ class ValidationResult:
 
 
 def _frontmatter_is_valid(skill: str) -> bool:
+    # Archive members preserve their original line endings. Accept the same
+    # UTF-8 front matter from Windows-authored skills as from LF-only sources.
+    skill = skill.replace("\r\n", "\n").replace("\r", "\n")
     if not skill.startswith("---\n"):
         return False
     frontmatter, separator, _ = skill[4:].partition("\n---\n")
