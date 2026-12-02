@@ -49,6 +49,7 @@ licenses and notices remain unchanged.
 | API rate-limit isolation | PARTIAL | The in-process rate limiter uses a one-way digest of an authenticated bearer credential rather than only the proxy-visible client IP, preventing different signed-in users from sharing the Render reverse proxy bucket. Anonymous traffic remains IP-keyed. Per-minute tracking is bounded with a shared overflow bucket to prevent memory growth from a stream of distinct credentials. This is intentionally lightweight and process-local; multi-instance/global enforcement still requires a shared store. |
 | Gateway response consistency | PARTIAL | Middleware order ensures rate-limited responses retain CORS, browser security headers, and the caller-supplied or generated request ID. The `429` body preserves the existing `detail` field and adds a stable `error.code` (`rate_limited`) plus retry duration. Other application error families still retain their existing endpoint contracts. |
 | API error contracts | PARTIAL | HTTP errors, validation failures, and unexpected server errors preserve FastAPI's existing `detail` field and add a stable `error.code` plus the request ID generated or accepted by the gateway. Generic failures return a non-leaking support message; the production log records only error type and request ID rather than arbitrary exception text. Individual endpoint detail strings remain compatible while gradual endpoint-specific error-code enrichment can continue. |
+| Deployment observability | PARTIAL | The unauthenticated liveness endpoint reports product, version, and a sanitized build revision when Render or Vercel exposes a commit environment variable. This allows direct verification of a running deployment against GitHub without exposing environment settings, credentials, or internal topology. It does not substitute for readiness probes, release promotion controls, or external monitoring. |
 
 ## Validation baseline
 
@@ -93,6 +94,11 @@ Validation after stable API error contracts:
 
 - Gateway, connection API, and query API tests: `14 passed in 9.30s`.
 - Scoped Ruff over application exception handlers and gateway tests: passed.
+
+Validation after build-revision health reporting:
+
+- Health and query API tests: `13 passed in 9.40s`.
+- Scoped Ruff over application health handling and tests: passed.
 
 Initial baseline before this capture change:
 
