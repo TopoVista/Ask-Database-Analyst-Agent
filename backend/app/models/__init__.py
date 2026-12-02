@@ -27,6 +27,7 @@ from app.models.metrictrace import (
     MetricSource,
     ReplayCell,
     ReplayJob,
+    RuntimeHeartbeat,
     Workspace,
     WorkspaceAuditEvent,
     WorkspaceMember,
