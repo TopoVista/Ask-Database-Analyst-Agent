@@ -356,6 +356,11 @@ def build_parser() -> argparse.ArgumentParser:
     notification_disable.add_argument("--token", default="")
     notification_disable.add_argument("--workspace-id", required=True)
     notification_disable.add_argument("--target-id", required=True)
+    audit_events = sub.add_parser("audit-events-list", help="List owner-authorized workspace audit events")
+    audit_events.add_argument("--api-url", required=True)
+    audit_events.add_argument("--token", default="")
+    audit_events.add_argument("--workspace-id", required=True)
+    audit_events.add_argument("--limit", type=int, default=100)
     observations = sub.add_parser(
         "observations-list", help="List recorded executions for an authenticated metric definition"
     )
@@ -602,6 +607,10 @@ def main(argv: list[str] | None = None) -> int:
                             args.workspace_id, args.target_id
                         ),
                     }
+                )
+            if args.command == "audit-events-list":
+                return _emit(
+                    {"ok": True, "events": client.list_workspace_audit_events(args.workspace_id, args.limit)}
                 )
             if args.command == "observations-list":
                 return _emit(
