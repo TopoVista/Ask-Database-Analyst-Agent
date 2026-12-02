@@ -10,6 +10,7 @@ from metrictrace_sdk.models import (
     DatasetVersionSummary,
     FourWayReplayRequest,
     IncidentDetail,
+    IncidentNotificationTargetSummary,
     IncidentTransitionRequest,
     IncidentSummary,
     LineageSnapshotSummary,
@@ -297,6 +298,37 @@ class MetricTraceClient:
             request.__dict__,
         )
 
+    def list_incident_notification_targets(
+        self, workspace_id: str
+    ) -> list[IncidentNotificationTargetSummary]:
+        """List owner-authorized Slack incident destinations for one workspace."""
+        return cast(list[IncidentNotificationTargetSummary], self._request(
+            "GET",
+            "/api/v1/metrictrace/incident-notification-targets?"
+            f"workspace_id={quote(workspace_id, safe='')}",
+        )["targets"])
+
+    def create_incident_notification_target(
+        self, workspace_id: str, channel: str | None = None
+    ) -> IncidentNotificationTargetSummary:
+        """Explicitly enable the caller's connected Slack destination as an owner."""
+        payload: dict[str, str] = {"workspace_id": workspace_id}
+        if channel:
+            payload["channel"] = channel
+        return cast(IncidentNotificationTargetSummary, self._request(
+            "POST", "/api/v1/metrictrace/incident-notification-targets", payload
+        ))
+
+    def deactivate_incident_notification_target(
+        self, workspace_id: str, target_id: str
+    ) -> IncidentNotificationTargetSummary:
+        """Disable a destination without deleting the operational evidence record."""
+        return cast(IncidentNotificationTargetSummary, self._request(
+            "DELETE",
+            "/api/v1/metrictrace/incident-notification-targets/"
+            f"{quote(target_id, safe='')}?workspace_id={quote(workspace_id, safe='')}",
+        ))
+
     def ingest_cdc_events(self, source_id: str, request: CdcIngestRequest) -> dict[str, Any]:
         """Submit a bounded event batch to an explicitly CDC-enabled remote source."""
         return self._request(
@@ -312,3 +344,4 @@ class MetricTraceClient:
             "/api/v1/metrictrace/sources/"
             f"{quote(source_id, safe='')}/cdc-checkpoint?workspace_id={quote(workspace_id, safe='')}",
         ))
+
