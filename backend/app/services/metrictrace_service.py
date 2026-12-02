@@ -1,5 +1,5 @@
-Warning: truncated output (original token count: 31514)
-Total output lines: 2439
+Warning: truncated output (original token count: 31683)
+Total output lines: 2455
 
 """Deterministic capture and replay service.
 
@@ -94,7 +94,7 @@ class MetricTraceService:
         return workspace
 
     async def create_incident(self, user: User, workspace_id: UUID, title: str, evidence: dict) -> MetricIncident:
-        await self._owned_workspace(user, workspace_id)
+        await self._workspace_writer(user, workspace_id)
         fingerprint = hashlib.sha256(json.dumps(evidence, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         existing = (await self.db.execute(select(MetricIncident).where(MetricIncident.workspace_id == workspace_id, MetricIncident.evidence_fingerprint == fingerprint))).scalars().first()
         if existing:
@@ -110,7 +110,7 @@ class MetricTraceService:
         incident = await self.db.get(MetricIncident, incident_id)
         if incident is None:
             raise LookupError("Incident not found")
-        await self._owned_workspace(user, incident.workspace_id)
+        await self._workspace_writer(user, incident.workspace_id)
         allowed = {"OPEN": {"ACKNOWLEDGED", "RESOLVED"}, "ACKNOWLEDGED": {"INVESTIGATING", "RESOLVED"}, "INVESTIGATING": {"RESOLVED"}, "RESOLVED": {"REOPENED"}, "REOPENED": {"ACKNOWLEDGED", "INVESTIGATING", "RESOLVED"}}
         if status not in allowed.get(incident.status, set()):
             raise ValueError("Incident transition is not allowed from its current status.")
@@ -418,6 +418,22 @@ class MetricTraceService:
             raise LookupError("Workspace owner access is required")
         return workspace
 
+    async def _workspace_writer(self, user: User, workspace_id: UUID) -> Workspace:
+        """Authorize a state change without granting workspace administration."""
+        result = await self.db.execute(
+            select(Workspace)
+            .join(WorkspaceMember)
+            .where(
+                Workspace.id == workspace_id,
+                WorkspaceMember.user_id == user.id,
+                WorkspaceMember.role.in_(("owner", "editor")),
+            )
+        )
+        workspace = result.scalars().first()
+        if not workspace:
+            raise LookupError("Workspace write access is required")
+        return workspace
+
     async def inspect_static_lineage(
         self, user: User, workspace_id: UUID, sql: str, allowed_tables: list[str]
     ) -> dict[str, Any]:
@@ -433,7 +449,7 @@ class MetricTraceService:
         self, user: User, workspace_id: UUID, definition_id: UUID, dataset_version_id: UUID
     ) -> dict[str, Any]:
         """Persist static lineage only after binding it to owned immutable inputs."""
-        workspace = await self._owned_workspace(user, workspace_id)
+        workspace = await self._workspace_writer(user, workspace_id)
         definition = (await self.db.execute(
             select(MetricDefinition).join(Metric).where(
                 MetricDefinition.id == definition_id, Metric.workspace_id == workspace.id
@@ -710,7 +726,7 @@ class MetricTraceService:
         cdc_ingestion_enabled: bool = False,
     ) -> MetricSource:
         """Register a source without copying its credentials into MetricTrace metadata."""
-        workspace = await self._owned_workspace(user, workspace_id)
+        workspace = await self._workspace_writer(user, workspace_id)
         connection = await ConnectionService(self.db).get_connection(connection_id, user.id)
         if connection is None or connection.db_type.lower() not in {"postgres", "postgresql"}:
             raise LookupError("A readable PostgreSQL connection is required.")
@@ -734,7 +750,7 @@ class MetricTraceService:
         return source
 
     async def ingest_cdc_events(self, user: User, workspace_id: UUID, source_id: UUID, events: list[dict]) -> dict:
-        await self._owned_workspace(user, workspace_id)
+        await self._workspace_writer(user, workspace_id)
         source = await self.db.get(MetricSource, source_id)
         if source is None or source.workspace_id != workspace_id or source.source_type != "postgresql":
             raise LookupError("PostgreSQL source not found")
@@ -978,7 +994,7 @@ class MetricTraceService:
         parameters: dict[str, object] | None = None,
     ) -> dict[str, Any]:
         """Run the shared SQL regression engine against one owned snapshot."""
-        workspace = await self._owned_workspace(user, workspace_id)
+        workspace = await self._workspace_writer(user, workspace_id)
         version_result = await self.db.execute(
             select(DatasetVersion)
             .join(MetricSource, DatasetVersion.source_id == MetricSource.id)
@@ -1016,7 +1032,7 @@ class MetricTraceService:
         self, user: User, workspace_id: UUID, dataset_version_id: UUID, sql: str
     ) -> dict[str, Any]:
         """Profile supported joins over one tenant-owned immutable snapshot."""
-        workspace = await self._owned_workspace(user, workspace_id)
+        workspace = await self._workspace_writer(user, workspace_id)
         version_result = await self.db.execute(
             select(DatasetVersion)
             .join(MetricSource, DatasetVersion.source_id == MetricSource.id)
@@ -1044,7 +1060,7 @@ class MetricTraceService:
         self, user: User, workspace_id: UUID, name: str, contracts: list[dict[str, Any]]
     ) -> MetricContract:
         """Create a new immutable definition version for a tenant-owned contract."""
-        workspace = await self._owned_workspace(user, workspace_id)
+        workspace = await self._workspace_writer(user, workspace_id)
         if not contracts or any(not isinstance(contract, dict) for contract in contracts):
             raise ContractError("A contract definition must contain one or more objects.")
         canonical = json.dumps(contracts, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -1101,7 +1117,7 @@ class MetricTraceService:
         self, user: User, workspace_id: UUID, contract_id: UUID, dataset_version_id: UUID
     ) -> dict[str, Any]:
         """Persist shared-engine evaluation evidence for one authorized snapshot."""
-        workspace = await self._owned_workspace(user, workspace_id)
+        workspace = await self._workspace_writer(user, workspace_id)
         contract = await self.db.get(MetricContract, contract_id)
         if contract is None or contract.workspace_id != workspace.id:
             raise LookupError("Contract definition is unavailable in this workspace")
@@ -1174,7 +1190,7 @@ class MetricTraceService:
         max_percent_difference: str | None, required_contract_id: UUID | None,
     ) -> RegressionPolicy:
         """Version a gate policy before it can approve any shadow execution."""
-        workspace = await self._owned_workspace(user, workspace_id)
+        workspace = await self._workspace_writer(user, workspace_id)
         if max_absolute_difference is None and max_percent_difference is None:
             raise ValueError("A regression policy requires an absolute or percentage gate.")
         contract = None
@@ -1205,7 +1221,7 @@ class MetricTraceService:
         candidate_definition_id: UUID, dataset_version_id: UUID, table: CaptureTable | None = None,
     ) -> dict[str, Any]:
         """Run and persist one candidate gate against exact tenant-owned evidence."""
-        workspace = await self._owned_workspace(user, workspace_id)
+        workspace = await self._workspace_writer(user, workspace_id)
         policy = await self.db.get(RegressionPolicy, policy_id)
         if policy is None or policy.workspace_id != workspace.id:
             raise LookupError("Regression policy is unavailable in this workspace")
@@ -1222,15 +1238,7 @@ class MetricTraceService:
             DatasetVersion.id == dataset_version_id, DatasetVersion.status == "ready", MetricSource.workspace_id == workspace.id
         ))).scalars().first()
         if dataset is None:
-            raise LookupError("Dataset version is unavailable in this workspace")
-        store = snapshot_store_from_settings(get_settings())
-        with tempfile.TemporaryDirectory(prefix="metrictrace-shadow-") as raw_temp:
-            temp_dir = Path(raw_temp)
-            path, identity = self._materialize_diff_object(store, workspace.id, dataset, table, temp_dir, "dataset")
-            regression = check_sql_regression(
-                str(path), definitions[baseline_definition_id].sql, definitions[candidate_definition_id].sql,
-                max_absolute_difference=policy.max_absolute_difference,
-                max_percent_difference=policy.max_percent_difference, allowed_roots=…1514 tokens truncated…report"]["summary"]["mandatory_passed"]:
+            raise LookupError("Data…1683 tokens truncated…]["summary"]["mandatory_passed"]:
                 raise ValueError("Promotion evidence does not satisfy the required contract.")
         elif required_contract is not None:
             raise ValueError("Promotion evidence is stale because its contract policy binding changed.")
@@ -1265,7 +1273,7 @@ class MetricTraceService:
         replay = await self.db.get(ReplayJob, replay_id)
         if replay is None:
             raise LookupError("Replay not found")
-        await self._owned_workspace(user, replay.workspace_id)
+        await self._workspace_writer(user, replay.workspace_id)
         existing = (await self.db.execute(select(DecisionReceipt).where(DecisionReceipt.replay_job_id == replay.id))).scalars().first()
         if existing:
             return await self._receipt_read(existing)
@@ -1595,7 +1603,7 @@ class MetricTraceService:
         """Enable one bounded cadence for a definition against one owned source."""
         if interval_seconds < 300 or interval_seconds > 2_592_000:
             raise ValueError("Observation interval must be between 300 seconds and 30 days.")
-        workspace = await self._owned_workspace(user, workspace_id)
+        workspace = await self._workspace_writer(user, workspace_id)
         definition = (
             await self.db.execute(
                 select(MetricDefinition)
@@ -1645,7 +1653,7 @@ class MetricTraceService:
     async def deactivate_observation_schedule(
         self, user: User, workspace_id: UUID, schedule_id: UUID
     ) -> MetricObservationSchedule:
-        await self._owned_workspace(user, workspace_id)
+        await self._workspace_writer(user, workspace_id)
         schedule = await self.db.get(MetricObservationSchedule, schedule_id, with_for_update=True)
         if schedule is None or schedule.workspace_id != workspace_id:
             raise LookupError("Metric observation schedule is unavailable in this workspace")
@@ -1716,7 +1724,7 @@ class MetricTraceService:
 
     async def enqueue_postgres_capture(self, user: User, workspace_id: UUID, source_id: UUID):
         """Queue a user-authorized capture; credentials never enter the job payload."""
-        await self._owned_workspace(user, workspace_id)
+        await self._workspace_writer(user, workspace_id)
         result = await self.db.execute(
             select(MetricSource).where(
                 MetricSource.id == source_id,
@@ -2131,7 +2139,7 @@ class MetricTraceService:
         old_definition_id: UUID,
         new_definition_id: UUID,
     ) -> ReplayJob:
-        workspace = await self._owned_workspace(user, workspace_id)
+        workspace = await self._workspace_writer(user, workspace_id)
         versions = await self.db.execute(
             select(DatasetVersion, MetricSource)
             .join(MetricSource, DatasetVersion.source_id == MetricSource.id)
@@ -2200,7 +2208,7 @@ class MetricTraceService:
 
     async def submit_replay(self, user: User, workspace_id: UUID, old_version_id: UUID, new_version_id: UUID, old_definition_id: UUID, new_definition_id: UUID) -> ReplayJob:
         """Persist four immutable replay cells and enqueue independent workers."""
-        workspace = await self._owned_workspace(user, workspace_id)
+        workspace = await self._workspace_writer(user, workspace_id)
         versions = await self.db.execute(select(DatasetVersion, MetricSource).join(MetricSource, DatasetVersion.source_id == MetricSource.id).where(DatasetVersion.id.in_([old_version_id, new_version_id]), MetricSource.workspace_id == workspace.id, DatasetVersion.status == "ready"))
         owned_versions = {version.id: version for version, _ in versions.all()}
         definitions = await self.db.execute(select(MetricDefinition).join(Metric).where(MetricDefinition.id.in_([old_definition_id, new_definition_id]), Metric.workspace_id == workspace.id))
@@ -2231,7 +2239,7 @@ class MetricTraceService:
         replay = await self.db.get(ReplayJob, replay_id, with_for_update=True)
         if replay is None:
             raise LookupError("Replay not found")
-        await self._owned_workspace(user, replay.workspace_id)
+        await self._workspace_writer(user, replay.workspace_id)
         if replay.status in {"completed", "failed", "cancelled"}:
             return replay
 
