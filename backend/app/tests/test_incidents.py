@@ -86,6 +86,25 @@ async def test_missing_incident_detail_returns_not_found(client):
     assert missing.status_code == 404
 
 
+async def test_owner_audit_log_records_incident_lifecycle_without_evidence_payload(client):
+    fixture = (await client.post("/api/v1/metrictrace/demo")).json()
+    created = await client.post("/api/v1/metrictrace/incidents", json={
+        "workspace_id": fixture["workspace_id"], "title": "Audit me", "evidence": {"private_value": "never-in-audit"},
+    })
+    assert created.status_code == 201, created.text
+    transitioned = await client.post(
+        f"/api/v1/metrictrace/incidents/{created.json()['id']}/transition",
+        json={"status": "ACKNOWLEDGED"},
+    )
+    assert transitioned.status_code == 200, transitioned.text
+    response = await client.get(f"/api/v1/metrictrace/audit-events?workspace_id={fixture['workspace_id']}")
+    assert response.status_code == 200, response.text
+    events = response.json()["events"]
+    assert [event["event_type"] for event in events[:2]] == ["incident.transitioned", "incident.created"]
+    assert events[0]["metadata"] == {"status": "ACKNOWLEDGED"}
+    assert "private_value" not in str(events)
+
+
 @pytest.mark.asyncio
 async def test_owner_can_explicitly_enable_notification_and_incident_enqueues_delivery(client):
     async with get_sessionmaker()() as db:
@@ -119,6 +138,12 @@ async def test_owner_can_explicitly_enable_notification_and_incident_enqueues_de
         }
         await service.deactivate_incident_notification_target(user, workspace.id, target.id)
         assert not (await db.get(IncidentNotificationTarget, target.id)).is_active
+        events = await service.workspace_audit_events_for_user(user, workspace.id, 10)
+        assert [event.event_type for event in events] == [
+            "incident_notification.disabled",
+            "incident.created",
+            "incident_notification.enabled",
+        ]
 
 
 @pytest.mark.asyncio
