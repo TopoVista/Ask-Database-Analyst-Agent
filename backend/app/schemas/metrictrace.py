@@ -51,6 +51,11 @@ class IncidentTransitionRequest(BaseModel):
     status: str = Field(pattern="^(ACKNOWLEDGED|INVESTIGATING|RESOLVED|REOPENED)$")
 
 
+class IncidentNotificationTargetCreateRequest(BaseModel):
+    workspace_id: str
+    channel: str | None = Field(default=None, min_length=1, max_length=255)
+
+
 class MetricObservationScheduleCreateRequest(BaseModel):
     workspace_id: str
     definition_id: str
@@ -147,3 +152,4 @@ class StaticLineageRequest(BaseModel):
     workspace_id: str
     sql: str = Field(min_length=1, max_length=100_000)
     tables: list[str] = Field(min_length=1, max_length=64)
+
