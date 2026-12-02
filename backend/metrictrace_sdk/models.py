@@ -130,6 +130,15 @@ class IncidentDetail(TypedDict):
     linked_evidence: dict[str, Any]
 
 
+class IncidentNotificationTargetSummary(TypedDict):
+    id: str
+    plugin_id: str
+    channel: str | None
+    is_active: bool
+    created_at: str
+    updated_at: str
+
+
 @dataclass(frozen=True)
 class FourWayReplayRequest:
     workspace_id: str
@@ -167,3 +176,4 @@ class IncidentTransitionRequest:
 class CdcIngestRequest:
     workspace_id: str
     events: list[dict[str, Any]]
+
