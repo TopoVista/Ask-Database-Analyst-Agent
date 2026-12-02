@@ -1,5 +1,5 @@
-Warning: truncated output (original token count: 30934)
-Total output lines: 2390
+Warning: truncated output (original token count: 31514)
+Total output lines: 2439
 
 """Deterministic capture and replay service.
 
@@ -47,6 +47,7 @@ from app.models.metrictrace import (
     MetricSource,
     ReplayCell,
     ReplayJob,
+    RuntimeHeartbeat,
     RegressionPolicy,
     ShadowExecution,
     Workspace,
@@ -1229,36 +1230,7 @@ class MetricTraceService:
             regression = check_sql_regression(
                 str(path), definitions[baseline_definition_id].sql, definitions[candidate_definition_id].sql,
                 max_absolute_difference=policy.max_absolute_difference,
-                max_percent_difference=policy.max_percent_difference, allowed_roots=(str(temp_dir),),
-    …934 tokens truncated…raise LookupError("Shadow execution is unavailable in this workspace")
-        if shadow.status != PASS or shadow.candidate_definition_id != candidate_definition_id:
-            raise ValueError("A matching PASS shadow execution is required for promotion.")
-        existing = (
-            await self.db.execute(select(MetricPromotion.id).where(MetricPromotion.shadow_execution_id == shadow.id))
-        ).scalar_one_or_none()
-        if existing:
-            raise ValueError("This shadow execution has already authorized a promotion.")
-        policy = await self.db.get(RegressionPolicy, shadow.policy_id)
-        candidate = await self.db.get(MetricDefinition, candidate_definition_id, with_for_update=True)
-        dataset = await self.db.get(DatasetVersion, shadow.dataset_version_id)
-        if policy is None or candidate is None or dataset is None:
-            raise ValueError("Promotion evidence is stale because a required binding is unavailable.")
-        if candidate.lifecycle_state != "candidate":
-            raise ValueError("Promotion evidence is stale because the definition is no longer a candidate.")
-        metric = await self.db.get(Metric, candidate.metric_id)
-        if metric is None or metric.workspace_id != workspace.id:
-            raise LookupError("Candidate definition is unavailable in this workspace")
-        report = shadow.report
-        if report.get("policy_hash") != policy.definition_hash or report.get("regression", {}).get("status") != PASS:
-            raise ValueError("Promotion evidence is stale because the regression policy binding changed.")
-        if dataset.content_hash != report.get("dataset_content_hash"):
-            raise ValueError("Promotion evidence is stale because the dataset binding changed.")
-        required_contract = report.get("required_contract")
-        if policy.required_contract_id:
-            contract = await self.db.get(MetricContract, policy.required_contract_id)
-            if not contract or not required_contract or required_contract.get("id") != str(contract.id) or required_contract.get("definition_hash") != contract.definition_hash:
-                raise ValueError("Promotion evidence is stale because the contract binding changed.")
-            if not required_contract["report"]["summary"]["mandatory_passed"]:
+                max_percent_difference=policy.max_percent_difference, allowed_roots=…1514 tokens truncated…report"]["summary"]["mandatory_passed"]:
                 raise ValueError("Promotion evidence does not satisfy the required contract.")
         elif required_contract is not None:
             raise ValueError("Promotion evidence is stale because its contract policy binding changed.")
@@ -1937,7 +1909,7 @@ class MetricTraceService:
         ]
 
     async def queue_health_for_user(self, user: User, workspace_id: UUID) -> dict[str, Any]:
-        """Return bounded aggregate queue health without worker or payload disclosure."""
+        """Return bounded queue and component liveness metadata without identities."""
         await self._owned_workspace(user, workspace_id)
         rows = list(
             (
@@ -1957,6 +1929,34 @@ class MetricTraceService:
                 )
             )
         ).scalar_one_or_none()
+        now = datetime.now(timezone.utc)
+        settings = get_settings()
+        windows = {
+            "worker": max(15, int(settings.metrictrace_worker_idle_seconds * 3)),
+            "scheduler": max(60, settings.metrictrace_scheduler_poll_seconds * 3),
+        }
+        heartbeat_rows = list(
+            (
+                await self.db.execute(
+                    select(RuntimeHeartbeat.component, func.max(RuntimeHeartbeat.updated_at))
+                    .where(RuntimeHeartbeat.component.in_(tuple(windows)))
+                    .group_by(RuntimeHeartbeat.component)
+                )
+            ).all()
+        )
+        latest = {str(component): timestamp for component, timestamp in heartbeat_rows}
+        components = []
+        for component, window_seconds in windows.items():
+            seen_at = latest.get(component)
+            if seen_at is not None and seen_at.tzinfo is None:
+                seen_at = seen_at.replace(tzinfo=timezone.utc)
+            components.append(
+                {
+                    "component": component,
+                    "status": "healthy" if seen_at and (now - seen_at).total_seconds() <= window_seconds else ("stale" if seen_at else "not_observed"),
+                    "last_heartbeat_at": seen_at.isoformat() if seen_at else None,
+                }
+            )
         return {
             "queue": {
                 "status_counts": dict(sorted(counts.items())),
@@ -1965,11 +1965,31 @@ class MetricTraceService:
                 "failed_count": counts.get("FAILED", 0),
                 "oldest_pending_at": oldest_queued.isoformat() if oldest_queued else None,
             },
+            "components": components,
             "limitations": [
-                "Queue health is workspace-scoped aggregate metadata, not a worker liveness guarantee.",
+                "Component status is an aggregate heartbeat signal, not an execution or delivery guarantee.",
                 "Job payloads, worker identities, credentials, and error details are intentionally excluded.",
             ],
         }
+
+    async def record_runtime_heartbeat(self, component: str, instance_id: str) -> None:
+        """Upsert an internal component heartbeat; callers commit with their normal loop cycle."""
+        if component not in {"worker", "scheduler"}:
+            raise ValueError("Unknown runtime component")
+        instance_key = hashlib.sha256(instance_id.encode("utf-8")).hexdigest()
+        row = (
+            await self.db.execute(
+                select(RuntimeHeartbeat).where(
+                    RuntimeHeartbeat.component == component,
+                    RuntimeHeartbeat.instance_key == instance_key,
+                )
+            )
+        ).scalars().first()
+        if row is None:
+            self.db.add(RuntimeHeartbeat(component=component, instance_key=instance_key))
+        else:
+            row.updated_at = datetime.now(timezone.utc)
+        await self.db.flush()
 
     @staticmethod
     def _sql_hash(sql: str) -> str:
