@@ -98,6 +98,7 @@ class MetricObservationScheduleSummary(TypedDict):
 
 class QueueHealthResponse(TypedDict):
     queue: dict[str, Any]
+    components: list[dict[str, Any]]
     limitations: list[str]
 
 
