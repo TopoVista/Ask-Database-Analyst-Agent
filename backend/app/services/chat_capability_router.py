@@ -111,3 +111,86 @@ def plan_chat_capabilities(
             )
         )
     return [asdict(route) for route in routes]
+
+
+def resolve_chat_capabilities(
+    question: str,
+    *,
+    connection_id: str,
+    replay_options: dict[str, list[dict[str, str]]],
+) -> list[dict[str, object]]:
+    """Resolve conversational capability routes against authorized evidence.
+
+    The generic planner intentionally knows nothing about a tenant's catalog.
+    This adapter is still deterministic and framework-independent, but adds
+    only evidence that belongs to the selected connection.  A replay is
+    proposed only when its exact source, version pair, metric, and definition
+    pair are unambiguous.  It never submits a durable replay job itself.
+    """
+    selected_connection_id = str(connection_id)
+    versions = [
+        version
+        for version in replay_options.get("dataset_versions", [])
+        if version.get("connection_id") == selected_connection_id
+    ]
+    definitions = list(replay_options.get("metric_definitions", []))
+    routes = plan_chat_capabilities(
+        question,
+        has_connection=True,
+        immutable_version_count=len(versions),
+        metric_definition_count=len(definitions),
+    )
+
+    grouped_versions: dict[str, list[dict[str, str]]] = {}
+    for version in versions:
+        grouped_versions.setdefault(version["source_id"], []).append(version)
+    viable_sources = [
+        sorted(source_versions, key=lambda item: item["captured_at"])
+        for source_versions in grouped_versions.values()
+        if len(source_versions) >= 2
+    ]
+
+    grouped_definitions: dict[str, list[dict[str, str]]] = {}
+    for definition in definitions:
+        grouped_definitions.setdefault(definition["metric_id"], []).append(definition)
+    viable_metrics = [
+        sorted(metric_definitions, key=lambda item: int(item["version"]))
+        for metric_definitions in grouped_definitions.values()
+        if len(metric_definitions) >= 2
+    ]
+
+    for route in routes:
+        if route["capability_id"] != "historical_replay":
+            continue
+        if len(viable_sources) != 1 or len(viable_metrics) != 1:
+            route["status"] = "needs_evidence_selection"
+            route["reason"] = (
+                "Historical replay requires exactly one authorized source with two "
+                "immutable versions and one metric with two definitions for the "
+                "selected connection. Chat will not guess among alternatives."
+            )
+            continue
+
+        source_versions = viable_sources[0]
+        metric_definitions = viable_metrics[0]
+        old_version, new_version = source_versions[-2:]
+        old_definition, new_definition = metric_definitions[-2:]
+        route["status"] = "ready_for_confirmation"
+        route["reason"] = (
+            "Resolved an exact, connection-scoped replay candidate from immutable "
+            "evidence. Confirm before creating the durable replay job."
+        )
+        route["requires_confirmation"] = True
+        route["resolved_inputs"] = {
+            "source_id": old_version["source_id"],
+            "source_name": old_version["source_name"],
+            "old_version_id": old_version["id"],
+            "new_version_id": new_version["id"],
+            "old_definition_id": old_definition["id"],
+            "new_definition_id": new_definition["id"],
+            "metric_id": old_definition["metric_id"],
+            "metric_name": old_definition["metric_name"],
+        }
+
+    return routes
+
