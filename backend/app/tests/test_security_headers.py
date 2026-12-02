@@ -4,7 +4,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from httpx import ASGITransport, AsyncClient
+from starlette.requests import Request
 
+from app.main import unhandled_exception_handler
 from app.middleware.rate_limiter import RateLimiterMiddleware, _COUNTS
 from app.middleware.request_logger import RequestLoggerMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
@@ -24,6 +26,37 @@ async def test_request_id_is_propagated_when_client_supplies_valid_value(client)
     response = await client.get("/health", headers={"X-Request-ID": "support-case-2026.12"})
 
     assert response.headers["x-request-id"] == "support-case-2026.12"
+
+
+async def test_http_errors_have_stable_code_and_request_id(client):
+    response = await client.get("/api/v1/not-a-real-route", headers={"X-Request-ID": "support-not-found"})
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Not Found"
+    assert response.json()["error"] == {"code": "not_found", "request_id": "support-not-found"}
+    assert response.headers["x-request-id"] == "support-not-found"
+
+
+async def test_validation_errors_have_stable_code_and_request_id(client):
+    response = await client.get(
+        "/api/v1/investigations/not-a-uuid",
+        headers={"X-Request-ID": "support-validation"},
+    )
+
+    assert response.status_code == 422
+    assert isinstance(response.json()["detail"], list)
+    assert response.json()["error"] == {"code": "validation_failed", "request_id": "support-validation"}
+
+
+async def test_unhandled_error_contract_does_not_expose_exception_text():
+    request = Request({"type": "http", "method": "GET", "path": "/test", "headers": []})
+    request.state.request_id = "support-internal"
+
+    response = await unhandled_exception_handler(request, RuntimeError("database password=secret"))
+
+    assert response.status_code == 500
+    assert b"password=secret" not in response.body
+    assert b"support-internal" in response.body
 
 
 def test_rate_limiter_uses_a_non_reversible_bearer_identity():
