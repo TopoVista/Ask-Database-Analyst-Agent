@@ -685,3 +685,21 @@ Next: push the restoration to `main`, observe all five Render auto-deploys,
 and verify `/health` plus the main-service-to-worker paths with the existing
 private configuration. No worker service will be deleted.
 
+## Read-only deployed-route observation (2026-12-03)
+
+- `POST https://autonomous-decision-intelligence-en.vercel.app/api/v1/documents/analyze`
+  reached the Vercel catch-all route and Render Uvicorn backend, returning the
+  expected unauthenticated `401 {"detail":"Not authenticated"}`. The deployed
+  browser route therefore does not currently reproduce the historical `405`
+  for a POST; a real document upload still requires an authenticated test
+  session and an authorized test file.
+- The deployed plugin picker likewise loaded and disclosed an unauthenticated
+  connector state rather than an empty/failed panel. Connected-provider flow
+  needs an authenticated account and provider credentials, neither of which
+  were exercised or copied.
+- `GET /api/v1/version` on the deployed path reported
+  `commit_sha: 182b7b458d1c`, `environment: staging`. This predates the
+  subsequently pushed source changes, including migrations `021`–`023`.
+  Source validation is not deployment validation; no manual Render/Vercel
+  deployment was triggered in this observation.
+
