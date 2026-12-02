@@ -228,6 +228,54 @@ async def test_run_sql_task_without_connection_returns_skipped():
 
 
 @pytest.mark.asyncio
+async def test_run_document_sql_executes_only_explicit_metric_definition(monkeypatch):
+    from app.services.investigation_planner import _run_task, PlannedTask
+
+    async def fake_execute(self, connection_string: str, sql: str, timeout=None):
+        assert connection_string == "postgresql+asyncpg://authorized"
+        assert sql == "SELECT 42 AS revenue;"
+        return {
+            "success": True,
+            "rows": [{"revenue": 42, "customer_name": "not-retained"}],
+            "columns": ["revenue", "customer_name"],
+            "row_count": 1,
+            "error": None,
+            "execution_time_ms": 4,
+        }
+
+    monkeypatch.setattr("app.services.investigation_planner.SQLExecutor.execute", fake_execute)
+    task = PlannedTask(task_key="task-2-sql", capability_id="sql_execution", title="Execute SQL")
+    context = _make_context()
+    context.metric_definitions = {"v1": "SELECT 42 AS revenue;"}
+
+    output = await _run_task(
+        task,
+        context=context,
+        dep_outputs={},
+        connection_string="postgresql+asyncpg://authorized",
+    )
+
+    assert output["status"] == "completed"
+    assert output["numeric_values"] == {"revenue": 42}
+    assert output["evidence_refs"][0]["kind"] == "document_metric_definition"
+
+
+@pytest.mark.asyncio
+async def test_run_historical_replay_without_immutable_evidence_is_skipped():
+    from app.services.investigation_planner import _run_task, PlannedTask
+
+    output = await _run_task(
+        PlannedTask(task_key="task-3-replay", capability_id="historical_replay", title="Replay"),
+        context=_make_context(),
+        dep_outputs={},
+        connection_string="postgresql+asyncpg://authorized",
+    )
+
+    assert output["status"] == "skipped"
+    assert "immutable dataset versions" in output["reason"]
+
+
+@pytest.mark.asyncio
 async def test_run_unknown_capability_returns_unsupported():
     from app.services.investigation_planner import _run_task, PlannedTask
 
@@ -239,3 +287,4 @@ async def test_run_unknown_capability_returns_unsupported():
     ctx = _make_context()
     output = await _run_task(task, context=ctx, dep_outputs={}, connection_string=None)
     assert output["status"] == "unsupported"
+
