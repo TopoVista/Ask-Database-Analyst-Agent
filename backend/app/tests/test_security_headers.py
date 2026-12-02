@@ -1,3 +1,12 @@
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+
+from app.middleware.rate_limiter import RateLimiterMiddleware, _COUNTS
+
+
 async def test_health_response_has_browser_security_headers(client):
     response = await client.get("/health")
     assert response.status_code == 200
@@ -12,6 +21,50 @@ async def test_request_id_is_propagated_when_client_supplies_valid_value(client)
     response = await client.get("/health", headers={"X-Request-ID": "support-case-2026.12"})
 
     assert response.headers["x-request-id"] == "support-case-2026.12"
+
+
+def test_rate_limiter_uses_a_non_reversible_bearer_identity():
+    app = FastAPI()
+    middleware = RateLimiterMiddleware(app)
+    token = "sensitive-session-token"
+    request = type("Request", (), {"headers": {"authorization": f"Bearer {token}"}, "client": None})()
+
+    identity = middleware._client_identity(request)
+
+    assert identity.startswith("bearer:")
+    assert token not in identity
+    assert identity == middleware._client_identity(request)
+
+
+@pytest.mark.asyncio
+async def test_rate_limiter_keeps_distinct_client_tracking_bounded(monkeypatch):
+    app = FastAPI()
+    app.add_middleware(RateLimiterMiddleware)
+
+    @app.get("/limited")
+    async def limited():
+        return {"ok": True}
+
+    monkeypatch.setattr(
+        "app.middleware.rate_limiter.get_settings",
+        lambda: SimpleNamespace(
+            environment="development",
+            rate_limit_requests=10,
+            rate_limit_tracked_clients=2,
+        ),
+    )
+    _COUNTS.clear()
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            for token in ("one", "two", "three", "four"):
+                response = await client.get("/limited", headers={"Authorization": f"Bearer {token}"})
+                assert response.status_code == 200
+        # Two identified callers plus one shared overflow bucket is the
+        # maximum retained state for this configured cap.
+        assert len(_COUNTS) <= 3
+        assert any(key.startswith("overflow:") for key in _COUNTS)
+    finally:
+        _COUNTS.clear()
 
 
 async def test_ready_checks_metadata_database(client):
