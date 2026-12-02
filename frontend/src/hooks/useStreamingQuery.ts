@@ -18,6 +18,14 @@ export interface ChatReplayCandidate {
   new_definition_id: string;
 }
 
+export interface ChatCapabilityRoute {
+  capability_id: string;
+  title: string;
+  status: string;
+  reason: string;
+  requires_confirmation?: boolean;
+}
+
 function isReplayCandidate(value: unknown): value is ChatReplayCandidate {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
@@ -37,6 +45,7 @@ export function useStreamingQuery() {
   const [currentSteps, setCurrentSteps] = useState<AgentStep[]>([]);
   const [currentResults, setCurrentResults] = useState<QueryResult[] | null>(null);
   const [currentDashboard, setCurrentDashboard] = useState<DashboardResult | null>(null);
+  const [capabilityRoutes, setCapabilityRoutes] = useState<ChatCapabilityRoute[]>([]);
   const [replayCandidate, setReplayCandidate] = useState<ChatReplayCandidate | null>(null);
   const [isSubmittingReplay, setIsSubmittingReplay] = useState(false);
   const [replaySubmissionError, setReplaySubmissionError] = useState<string | null>(null);
@@ -49,6 +58,7 @@ export function useStreamingQuery() {
       setCurrentSteps([]);
       setCurrentResults(null);
       setCurrentDashboard(null);
+      setCapabilityRoutes([]);
       setReplayCandidate(null);
       setReplaySubmissionError(null);
 
@@ -84,12 +94,8 @@ export function useStreamingQuery() {
         await consumeEventStream(response, (event) => {
           switch (event.type) {
             case "capability.plan": {
-              const routes = (event.data?.routes ?? []) as Array<{
-                title?: string;
-                status?: string;
-                reason?: string;
-                resolved_inputs?: unknown;
-              }>;
+              const routes = (event.data?.routes ?? []) as Array<ChatCapabilityRoute & { resolved_inputs?: unknown }>;
+              setCapabilityRoutes(routes);
               for (const route of routes) {
                 if (route.status === "ready_for_confirmation" && isReplayCandidate(route.resolved_inputs)) {
                   setReplayCandidate(route.resolved_inputs);
@@ -213,6 +219,7 @@ export function useStreamingQuery() {
     currentSteps,
     currentResults,
     currentDashboard,
+    capabilityRoutes,
     replayCandidate,
     isSubmittingReplay,
     replaySubmissionError,
