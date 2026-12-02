@@ -7,6 +7,7 @@ from fastapi.responses import RedirectResponse
 
 from app.config import get_settings
 from app.dependencies import get_current_user, get_db
+from app.core.log_safety import safe_error
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.plugins import (
     PluginActionRequest,
@@ -105,7 +106,7 @@ async def google_oauth_callback(
         plugin_id, _label = await service.handle_google_callback(code=code, state=state)
         return RedirectResponse(f"{frontend_base}/dashboard?plugin_connected={quote(plugin_id)}")
     except Exception as exc:
-        return RedirectResponse(f"{frontend_base}/dashboard?plugin_error={quote(str(exc)[:120])}")
+        return RedirectResponse(f"{frontend_base}/dashboard?plugin_error={quote(safe_error(exc, limit=120))}")
 
 
 @router.post("/{plugin_id}/action", response_model=PluginActionResponse)
@@ -129,4 +130,5 @@ async def execute_plugin_action(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Plugin action failed: {str(exc)[:200]}") from exc
+        raise HTTPException(status_code=502, detail=f"Plugin action failed: {safe_error(exc, limit=200)}") from exc
+
