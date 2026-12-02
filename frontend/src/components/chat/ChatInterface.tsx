@@ -1,7 +1,8 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowRight, ChevronDown, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
@@ -18,6 +19,7 @@ import { PdfUploadButton } from "./PdfUploadButton";
 import { CapabilityStatusPanel } from "@/components/investigation/CapabilityStatusPanel";
 import { ArtifactViewer } from "@/components/investigation/ArtifactViewer";
 import { InvestigationReport } from "@/components/investigation/InvestigationReport";
+import { ReplayConfirmationCard } from "./ReplayConfirmationCard";
 import { formatDate } from "@/lib/utils";
 
 const STARTER_WORKFLOWS = [
@@ -54,6 +56,7 @@ const STARTER_WORKFLOWS = [
 ];
 
 export function ChatInterface() {
+  const router = useRouter();
   const { messages, addMessage, activeConnectionId } = useChatStore();
   const { getToken, isLoaded, userId } = useAuth();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -79,6 +82,10 @@ export function ChatInterface() {
     currentSteps: querySteps,
     currentResults: queryResults,
     currentDashboard: queryDashboard,
+    replayCandidate,
+    isSubmittingReplay,
+    replaySubmissionError,
+    confirmReplayCandidate,
   } = useStreamingQuery();
   const {
     runPdfQuery,
@@ -160,6 +167,12 @@ export function ChatInterface() {
   const recentItems = (recentInvestigations.data ?? []).slice(0, 4);
   const hasInspectorContent = Boolean(businessContext || documentParsed);
   const hasInvestigationArtifacts = capabilities.length > 0 || artifacts.length > 0 || Boolean(investigationReport);
+  const handleConfirmReplay = async () => {
+    const replay = await confirmReplayCandidate();
+    if (replay?.replay_id) {
+      router.push(`/replay?replay=${encodeURIComponent(replay.replay_id)}`);
+    }
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -318,6 +331,15 @@ export function ChatInterface() {
 
                 {isStreaming && <ThinkingSteps steps={currentSteps} />}
 
+                {replayCandidate && (
+                  <ReplayConfirmationCard
+                    candidate={replayCandidate}
+                    isSubmitting={isSubmittingReplay}
+                    error={replaySubmissionError}
+                    onConfirm={handleConfirmReplay}
+                  />
+                )}
+
                 {/* Investigation workspace: capability plan + artifacts + report */}
                 {hasInvestigationArtifacts && (
                   <div className="space-y-4">
@@ -430,3 +452,4 @@ export function ChatInterface() {
     </div>
   );
 }
+
