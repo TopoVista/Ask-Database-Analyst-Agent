@@ -8,6 +8,7 @@ GET  /api/v1/investigations/{id}/report  — rendered evidence-cited report
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from uuid import UUID, uuid4
 
@@ -407,21 +408,47 @@ async def execute_investigation(
 
     async def event_generator():
         yield f"data: {json.dumps({'type': 'investigation.started', 'data': {'investigation_id': str(investigation_id), 'task_count': len(planned_tasks)}})}\n\n"
-        try:
-            from app.models.database import get_sessionmaker
-            sessionmaker = get_sessionmaker()
-            async with sessionmaker() as exec_db:
-                report = await InvestigationPlanner().execute_dag(
-                    investigation_id,
-                    planned_tasks,
-                    exec_db,
-                    context=context,
-                    connection_string=connection_string,
+        events: asyncio.Queue[dict] = asyncio.Queue()
+
+        async def emit(event: dict) -> None:
+            await events.put(event)
+
+        async def run_execution() -> None:
+            try:
+                from app.models.database import get_sessionmaker
+
+                sessionmaker = get_sessionmaker()
+                async with sessionmaker() as exec_db:
+                    report = await InvestigationPlanner().execute_dag(
+                        investigation_id,
+                        planned_tasks,
+                        exec_db,
+                        context=context,
+                        connection_string=connection_string,
+                        event_sink=emit,
+                    )
+                await events.put({"type": "investigation.done", "data": report})
+            except Exception:
+                logger.exception("investigation_execute_error", investigation_id=str(investigation_id))
+                await events.put(
+                    {
+                        "type": "error",
+                        "data": {"message": "Investigation execution failed. Retry the investigation or contact support with the request ID."},
+                    }
                 )
-            yield f"data: {json.dumps({'type': 'investigation.done', 'data': report}, default=str)}\n\n"
-        except Exception as exc:
-            logger.error("investigation_execute_error", investigation_id=str(investigation_id), error=str(exc))
-            yield f"data: {json.dumps({'type': 'error', 'data': {'message': str(exc)}})}\n\n"
+
+        execution = asyncio.create_task(run_execution(), name=f"investigation-{investigation_id}")
+        try:
+            while True:
+                event = await events.get()
+                yield f"data: {json.dumps(event, default=str)}\n\n"
+                if event["type"] in {"investigation.done", "error"}:
+                    break
+            await execution
+        finally:
+            if not execution.done():
+                execution.cancel()
+                await asyncio.gather(execution, return_exceptions=True)
 
     return StreamingResponse(
         event_generator(),
