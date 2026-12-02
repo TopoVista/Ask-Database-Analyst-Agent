@@ -17,8 +17,11 @@ Design constraints (single 512 MB Render service):
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import math
 import time
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -27,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.investigation import Investigation, InvestigationTask
 from app.schemas.documents import BusinessContextSchema
+from app.tools.sql_executor import SQLExecutor
 
 logger = structlog.get_logger(__name__)
 
@@ -304,7 +308,18 @@ class InvestigationPlanner:
                     _run_task(pt, context=context, dep_outputs=dep_outputs, connection_string=connection_string),
                     timeout=TASK_TIMEOUT_SECONDS,
                 )
-                row.status = "completed"
+                execution_status = output.get("status")
+                if execution_status == "failed":
+                    row.status = "failed"
+                    row.warnings_json = [str(output.get("reason", "Task execution failed."))[:256]]
+                    all_warnings.append(f"{pt.title}: {output.get('reason', 'task execution failed.')}")
+                elif execution_status in {"skipped", "unavailable"}:
+                    row.status = "skipped"
+                    row.warnings_json = [str(output.get("reason", "Prerequisites unavailable."))[:256]]
+                    all_warnings.append(f"{pt.title}: {output.get('reason', 'prerequisites unavailable.')}")
+                else:
+                    row.status = "completed"
+                    row.warnings_json = list(output.get("warnings", []))
                 row.output_json = output
                 row.evidence_refs_json = output.get("evidence_refs", [])
                 insight = output.get("insight")
@@ -331,13 +346,15 @@ class InvestigationPlanner:
 
         # Compose report
         completed_count = sum(1 for r in task_rows if r.status == "completed")
-        failed_count = len(task_rows) - completed_count
-        investigation.status = "completed" if failed_count == 0 else "partial"
+        failed_count = sum(1 for r in task_rows if r.status == "failed")
+        skipped_count = sum(1 for r in task_rows if r.status == "skipped")
+        investigation.status = "completed" if failed_count == 0 and skipped_count == 0 else "partial"
         investigation.completed_at = _utcnow()
         investigation.insights_json = [{"text": ins} for ins in all_insights]
         report = {
             "tasks_completed": completed_count,
             "tasks_failed": failed_count,
+            "tasks_skipped": skipped_count,
             "insights": all_insights,
             "warnings": all_warnings,
             "reported_claims": [c.model_dump() for c in context.reported_claims[:10]],
@@ -345,13 +362,18 @@ class InvestigationPlanner:
             "recommended_next": context.potentially_relevant_capabilities,
         }
         investigation.report_json = report
-        investigation.resource_usage_json = {"task_count": len(task_rows), "tasks_completed": completed_count}
+        investigation.resource_usage_json = {
+            "task_count": len(task_rows),
+            "tasks_completed": completed_count,
+            "tasks_failed": failed_count,
+            "tasks_skipped": skipped_count,
+        }
         await db.commit()
         return report
 
 
 # ------------------------------------------------------------------
-# Task runner stubs — deterministic implementations per capability
+# Deterministic task runners
 # ------------------------------------------------------------------
 
 async def _run_task(
@@ -372,15 +394,17 @@ async def _run_task(
         return await asyncio.to_thread(_handle_reconciliation, task, context)
     if cap == "dataset_diff":
         return await asyncio.to_thread(_handle_dataset_diff, task, context)
-    if cap in {"sql_execution", "sql_regression", "historical_replay", "metric_contracts", "join_audit", "incident_investigation"}:
+    if cap == "sql_execution":
         if connection_string:
-            return await asyncio.to_thread(_handle_sql_capability, task, context, connection_string)
+            return await _handle_document_sql_execution(task, context, connection_string)
         return {
             "status": "skipped",
             "reason": "No authorized database connection provided.",
-            "insight": f"Capability `{cap}` requires an authorized database connection and was skipped.",
+            "insight": "SQL verification requires an authorized database connection and was skipped.",
             "evidence_refs": [],
         }
+    if cap in {"sql_regression", "historical_replay", "metric_contracts", "join_audit", "incident_investigation"}:
+        return _unavailable_capability(task)
     return {
         "status": "unsupported",
         "reason": f"No handler for capability '{cap}'.",
@@ -413,46 +437,111 @@ def _handle_document_intelligence(task: PlannedTask, context: BusinessContextSch
 
 
 def _handle_dataset_profiling(task: PlannedTask, context: BusinessContextSchema) -> dict[str, Any]:
-    """Stub — real implementation calls DuckDB profiling on uploaded datasets."""
     return {
-        "status": "stub",
+        "status": "skipped",
         "insight": (
-            "Dataset profiling capability is registered. "
-            "Connect a CSV or Parquet dataset to execute structural analysis."
+            "Dataset profiling needs an immutable CSV or Parquet input selected for this investigation."
         ),
+        "reason": "No immutable dataset version is attached to this investigation.",
         "evidence_refs": [],
     }
 
 
 def _handle_reconciliation(task: PlannedTask, context: BusinessContextSchema) -> dict[str, Any]:
     return {
-        "status": "stub",
+        "status": "skipped",
         "insight": "Reconciliation requires two datasets (e.g., ledger and settlement). Upload source and target files.",
+        "reason": "No pair of immutable dataset versions is attached to this investigation.",
         "evidence_refs": [],
     }
 
 
 def _handle_dataset_diff(task: PlannedTask, context: BusinessContextSchema) -> dict[str, Any]:
     return {
-        "status": "stub",
+        "status": "skipped",
         "insight": "Dataset diff requires two dataset versions. Upload baseline and comparison files.",
+        "reason": "No pair of immutable dataset versions is attached to this investigation.",
         "evidence_refs": [],
     }
 
 
-def _handle_sql_capability(
+async def _handle_document_sql_execution(
     task: PlannedTask,
     context: BusinessContextSchema,
     connection_string: str,
 ) -> dict[str, Any]:
-    """Stub — real execution delegates to AgentPipeline / MetricTraceService."""
+    """Execute one explicitly document-provided, read-only SQL definition.
+
+    The planner never invents SQL from the user's question. SQLExecutor performs
+    its existing read-only validation, timeout, row and byte bounds. Persisted
+    task evidence intentionally retains only numeric scalar cells rather than
+    arbitrary rows from the connected database.
+    """
+    definitions = context.metric_definitions
+    if not definitions:
+        return {
+            "status": "skipped",
+            "reason": "The document does not contain a labeled read-only SQL definition.",
+            "insight": "No SQL was generated or executed because the supplied document has no explicit metric SQL.",
+            "evidence_refs": [],
+        }
+
+    preferred_keys = [key for key in ("v1", "v2") if key in definitions]
+    definition_key = preferred_keys[0] if preferred_keys else sorted(definitions)[0]
+    sql = definitions[definition_key]
+    result = await SQLExecutor().execute(connection_string, sql)
+    sql_hash = hashlib.sha256(sql.encode("utf-8")).hexdigest()
+    evidence_ref = {"kind": "document_metric_definition", "key": definition_key, "sql_sha256": sql_hash}
+    if not result["success"]:
+        return {
+            "status": "failed",
+            "reason": str(result["error"]),
+            "insight": f"Document SQL definition `{definition_key}` did not execute successfully.",
+            "evidence_refs": [evidence_ref],
+        }
+
+    numeric_values: dict[str, int | float | str | None] = {}
+    omitted_non_numeric = False
+    for column, value in (result["rows"][0].items() if result["rows"] else []):
+        if isinstance(value, bool) or value is None:
+            numeric_values[column] = value
+        elif isinstance(value, Decimal):
+            numeric_values[column] = str(value)
+        elif isinstance(value, (int, float)) and (not isinstance(value, float) or math.isfinite(value)):
+            numeric_values[column] = value
+        else:
+            omitted_non_numeric = True
+    warnings = ["Non-numeric result values were not retained in the investigation evidence."] if omitted_non_numeric else []
     return {
-        "status": "stub",
+        "status": "completed",
         "capability": task.capability_id,
+        "definition_key": definition_key,
+        "sql_sha256": sql_hash,
+        "row_count": result["row_count"],
+        "numeric_values": numeric_values,
+        "execution_time_ms": result["execution_time_ms"],
+        "warnings": warnings,
         "insight": (
-            f"SQL capability `{task.capability_id}` is registered and a connection is available. "
-            "Full execution through AgentPipeline is wired during investigation streaming."
+            f"Executed the document-provided `{definition_key}` metric definition "
+            f"in {result['execution_time_ms']} ms and returned {result['row_count']} row(s)."
         ),
+        "evidence_refs": [evidence_ref],
+    }
+
+
+def _unavailable_capability(task: PlannedTask) -> dict[str, Any]:
+    requirements = {
+        "sql_regression": "immutable baseline and candidate dataset versions plus explicit baseline/candidate SQL",
+        "historical_replay": "two immutable dataset versions and two retained metric definition versions",
+        "metric_contracts": "an immutable dataset version and an explicit contract definition",
+        "join_audit": "an immutable dataset version and an explicit read-only join query",
+        "incident_investigation": "retained incident evidence or an immutable evaluation result",
+    }
+    requirement = requirements[task.capability_id]
+    return {
+        "status": "skipped",
+        "reason": f"This investigation does not include {requirement}.",
+        "insight": f"{task.capability_id.replace('_', ' ').title()} was not run because its evidence prerequisites are absent.",
         "evidence_refs": [],
     }
 
@@ -464,3 +553,4 @@ def _handle_sql_capability(
 def _utcnow():
     from datetime import datetime, timezone
     return datetime.now(timezone.utc)
+
