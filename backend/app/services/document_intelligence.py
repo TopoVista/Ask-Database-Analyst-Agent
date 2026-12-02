@@ -30,6 +30,7 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.log_safety import safe_error
 from app.models.investigation import Document, DocumentEvidence, DocumentPage
 from app.models.user import User
 from app.schemas.documents import (
@@ -685,7 +686,7 @@ class DocumentIntelligenceService:
             except WorkerUnavailableError as exc:
                 # Preserve document availability while making a failed optional
                 # worker observable in structured service logs.
-                logger.warning("document_worker_fallback", error=str(exc))
+                logger.warning("document_worker_fallback", error=safe_error(exc))
 
         try:
             return await asyncio.wait_for(
