@@ -334,6 +334,23 @@ def test_remote_client_handles_incident_notification_targets(monkeypatch):
     ]
 
 
+def test_remote_client_reads_bounded_workspace_audit_events(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = {}
+
+    def request(method, path, json=None):
+        captured.update(method=method, path=path, json=json)
+        return {"events": [{"id": "event-1", "event_type": "incident.created"}]}
+
+    monkeypatch.setattr(client, "_request", request)
+    assert client.list_workspace_audit_events("workspace with space", 10)[0]["id"] == "event-1"
+    assert captured == {
+        "method": "GET",
+        "path": "/api/v1/metrictrace/audit-events?workspace_id=workspace%20with%20space&limit=10",
+        "json": None,
+    }
+
+
 def test_remote_client_sends_bounded_cdc_events(monkeypatch):
     client = MetricTraceClient("https://metrictrace.example", "token")
     captured = {}
