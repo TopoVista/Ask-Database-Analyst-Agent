@@ -2,9 +2,12 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from httpx import ASGITransport, AsyncClient
 
 from app.middleware.rate_limiter import RateLimiterMiddleware, _COUNTS
+from app.middleware.request_logger import RequestLoggerMiddleware
+from app.middleware.security_headers import SecurityHeadersMiddleware
 
 
 async def test_health_response_has_browser_security_headers(client):
@@ -63,6 +66,47 @@ async def test_rate_limiter_keeps_distinct_client_tracking_bounded(monkeypatch):
         # maximum retained state for this configured cap.
         assert len(_COUNTS) <= 3
         assert any(key.startswith("overflow:") for key in _COUNTS)
+    finally:
+        _COUNTS.clear()
+
+
+@pytest.mark.asyncio
+async def test_rate_limited_response_keeps_cors_security_and_request_id(monkeypatch):
+    app = FastAPI()
+    app.add_middleware(RateLimiterMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["https://console.example"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    app.add_middleware(RequestLoggerMiddleware)
+
+    @app.get("/limited")
+    async def limited():
+        return {"ok": True}
+
+    monkeypatch.setattr(
+        "app.middleware.rate_limiter.get_settings",
+        lambda: SimpleNamespace(
+            environment="development",
+            rate_limit_requests=1,
+            rate_limit_tracked_clients=10,
+        ),
+    )
+    _COUNTS.clear()
+    try:
+        headers = {"Origin": "https://console.example", "X-Request-ID": "support-429"}
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            assert (await client.get("/limited", headers=headers)).status_code == 200
+            response = await client.get("/limited", headers=headers)
+
+        assert response.status_code == 429
+        assert response.headers["x-request-id"] == "support-429"
+        assert response.headers["access-control-allow-origin"] == "https://console.example"
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.json()["error"] == {"code": "rate_limited", "retry_after_seconds": 60}
     finally:
         _COUNTS.clear()
 
