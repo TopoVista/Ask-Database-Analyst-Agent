@@ -48,6 +48,7 @@ licenses and notices remain unchanged.
 | Outbound database connection boundary | PARTIAL | New PostgreSQL connections reject loopback, private, reserved, and link-local IP literals as well as hostnames that resolve to any such address before credentials are used. This closes the hostname-based private-network path at connection registration. It does not replace egress firewall controls, nor does it retroactively validate connections created by older versions. |
 | API rate-limit isolation | PARTIAL | The in-process rate limiter uses a one-way digest of an authenticated bearer credential rather than only the proxy-visible client IP, preventing different signed-in users from sharing the Render reverse proxy bucket. Anonymous traffic remains IP-keyed. Per-minute tracking is bounded with a shared overflow bucket to prevent memory growth from a stream of distinct credentials. This is intentionally lightweight and process-local; multi-instance/global enforcement still requires a shared store. |
 | Gateway response consistency | PARTIAL | Middleware order ensures rate-limited responses retain CORS, browser security headers, and the caller-supplied or generated request ID. The `429` body preserves the existing `detail` field and adds a stable `error.code` (`rate_limited`) plus retry duration. Other application error families still retain their existing endpoint contracts. |
+| API error contracts | PARTIAL | HTTP errors, validation failures, and unexpected server errors preserve FastAPI's existing `detail` field and add a stable `error.code` plus the request ID generated or accepted by the gateway. Generic failures return a non-leaking support message; the production log records only error type and request ID rather than arbitrary exception text. Individual endpoint detail strings remain compatible while gradual endpoint-specific error-code enrichment can continue. |
 
 ## Validation baseline
 
@@ -87,6 +88,11 @@ Validation after persistent chat capability actions:
 
 - Frontend lint: passed with no warnings or errors.
 - Frontend `npx tsc --noEmit`: completed without TypeScript errors.
+
+Validation after stable API error contracts:
+
+- Gateway, connection API, and query API tests: `14 passed in 9.30s`.
+- Scoped Ruff over application exception handlers and gateway tests: passed.
 
 Initial baseline before this capture change:
 
