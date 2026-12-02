@@ -34,7 +34,13 @@ _ROUTES: tuple[tuple[str, str, tuple[str, ...], bool], ...] = (
 )
 
 
-def plan_chat_capabilities(question: str, *, has_connection: bool) -> list[dict[str, object]]:
+def plan_chat_capabilities(
+    question: str,
+    *,
+    has_connection: bool,
+    immutable_version_count: int = 0,
+    metric_definition_count: int = 0,
+) -> list[dict[str, object]]:
     """Return a compact, explainable tool-routing plan for a chat request.
 
     A route is not represented as runnable merely because its name appeared in
@@ -68,6 +74,12 @@ def plan_chat_capabilities(question: str, *, has_connection: bool) -> list[dict[
                     True,
                 )
             )
+        elif capability_id == "historical_replay" and immutable_version_count >= 2 and metric_definition_count >= 1:
+            routes.append(ChatCapabilityRoute(capability_id, title, "ready_for_selection", "Authorized immutable versions and metric definitions are available. Select the exact evidence in Replay Lab before execution."))
+        elif capability_id == "dataset_diff" and immutable_version_count >= 2:
+            routes.append(ChatCapabilityRoute(capability_id, title, "ready_for_selection", "At least two authorized immutable dataset versions are available. Select the exact pair before execution."))
+        elif capability_id in {"metric_contracts", "lineage", "incidents"} and immutable_version_count >= 1:
+            routes.append(ChatCapabilityRoute(capability_id, title, "ready_for_selection", "Authorized immutable evidence is available. Chat will not guess the exact version or definition."))
         elif capability_id in {"historical_replay", "dataset_diff", "metric_contracts", "lineage", "incidents"}:
             routes.append(
                 ChatCapabilityRoute(
