@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import time
 from collections import defaultdict
 
@@ -13,6 +14,22 @@ _COUNTS: dict[str, int] = defaultdict(int)
 
 
 class RateLimiterMiddleware(BaseHTTPMiddleware):
+    @staticmethod
+    def _client_identity(request: Request) -> str:
+        """Return a privacy-preserving rate-limit key for one caller.
+
+        On a hosted service, every browser request can have the same reverse
+        proxy IP.  Authenticated calls are therefore separated using a
+        one-way digest of the already-present bearer token.  The raw token is
+        never put in logs or the in-memory key map.
+        """
+        authorization = request.headers.get("authorization", "")
+        scheme, _, credential = authorization.partition(" ")
+        if scheme.lower() == "bearer" and credential.strip():
+            digest = hashlib.sha256(credential.strip().encode("utf-8")).hexdigest()
+            return f"bearer:{digest}"
+        return f"ip:{request.client.host if request.client else 'unknown'}"
+
     async def dispatch(self, request: Request, call_next):
         settings = get_settings()
         if settings.environment == "test":
@@ -26,9 +43,8 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
         if request.url.path in {"/health", "/docs", "/openapi.json"}:
             return await call_next(request)
 
-        client_host = request.client.host if request.client else "unknown"
         minute = int(time.time() // 60)
-        key = f"{client_host}:{minute}"
+        client_identity = self._client_identity(request)
         for old_key in list(_COUNTS):
             try:
                 if int(old_key.rsplit(":", 1)[1]) < minute - 1:
@@ -36,13 +52,22 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
             except ValueError:
                 _COUNTS.pop(old_key, None)
 
+        key = f"{client_identity}:{minute}"
+        # A forged stream of distinct credentials must not turn a lightweight
+        # in-memory limit into an unbounded memory allocation. New identities
+        # share a bounded overflow bucket until the current minute expires.
+        if key not in _COUNTS and len(_COUNTS) >= settings.rate_limit_tracked_clients:
+            key = f"overflow:{minute}"
         _COUNTS[key] += 1
 
         if _COUNTS[key] > settings.rate_limit_requests:
             return JSONResponse(
                 status_code=429,
-                content={"detail": f"Rate limit exceeded. Max {settings.rate_limit_requests} requests per minute."},
+                content={
+                    "detail": f"Rate limit exceeded. Max {settings.rate_limit_requests} requests per minute."
+                },
                 headers={"Retry-After": "60"},
             )
 
         return await call_next(request)
+
