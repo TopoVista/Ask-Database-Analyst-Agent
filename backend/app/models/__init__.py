@@ -18,6 +18,7 @@ from app.models.metrictrace import (
     ContractEvaluation,
     DatasetVersion,
     DurableJob,
+    IncidentNotificationTarget,
     Metric,
     MetricContract,
     MetricDefinition,
@@ -29,4 +30,5 @@ from app.models.metrictrace import (
     Workspace,
     WorkspaceMember,
 )
+
 
