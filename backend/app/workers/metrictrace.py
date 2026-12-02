@@ -57,6 +57,13 @@ class MetricTraceWorker(Worker):
                 elif job_type == "SNAPSHOT_CAPTURE":
                     version = await MetricTraceService(db).execute_postgres_capture(workspace_id, UUID(payload["source_id"]))
                     result = {"dataset_version_id": str(version.id), "manifest_uri": version.manifest_uri, "row_count": version.row_count}
+                elif job_type == "INCIDENT_NOTIFICATION":
+                    result = await MetricTraceService(db).execute_incident_notification(
+                        workspace_id,
+                        UUID(payload["incident_id"]),
+                        UUID(payload["target_id"]),
+                        str(payload["event"]),
+                    )
                 else:
                     await queue.fail(job_id, self.worker_id, fencing_token, "permanent", f"Unsupported job type {job_type}")
                     await db.commit()
@@ -73,3 +80,4 @@ class MetricTraceWorker(Worker):
                 with contextlib.suppress(asyncio.CancelledError):
                     await heartbeat
             return True
+
