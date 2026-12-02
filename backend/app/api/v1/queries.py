@@ -14,7 +14,7 @@ from app.models.session import QuerySession
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.query import QueryRequest
 from app.services.connection_service import ConnectionService
-from app.services.chat_capability_router import plan_chat_capabilities
+from app.services.chat_capability_router import resolve_chat_capabilities
 from app.services.metrictrace_service import MetricTraceService
 from app.services.plugin_service import PluginService
 from app.config import get_settings
@@ -88,7 +88,16 @@ async def run_query(
         final_data = None
         error_message = None
         try:
-            yield f"data: {json.dumps({'type': 'capability.plan', 'data': {'routes': plan_chat_capabilities(request.question, has_connection=True, immutable_version_count=len(replay_options['dataset_versions']), metric_definition_count=len(replay_options['metric_definitions']))}})}\n\n"
+            routes = resolve_chat_capabilities(
+                request.question,
+                connection_id=str(request.connection_id),
+                replay_options=replay_options,
+            )
+            for route in routes:
+                resolved_inputs = route.get("resolved_inputs")
+                if isinstance(resolved_inputs, dict):
+                    resolved_inputs["workspace_id"] = replay_catalog["workspace_id"]
+            yield f"data: {json.dumps({'type': 'capability.plan', 'data': {'routes': routes}})}\n\n"
             if plugin_contexts:
                 yield f"data: {json.dumps({'type': 'plugin_context', 'data': {'plugins': plugin_contexts}}, default=str)}\n\n"
             async with _get_agent_semaphore():
@@ -144,3 +153,4 @@ async def run_query(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
