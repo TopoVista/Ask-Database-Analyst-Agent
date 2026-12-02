@@ -159,6 +159,26 @@ async def test_notification_setup_requires_an_owner_and_connected_slack(client):
 
 
 @pytest.mark.asyncio
+async def test_workspace_member_cannot_create_or_transition_incidents(client):
+    async with get_sessionmaker()() as db:
+        owner = User(clerk_id=f"incident-owner-{uuid4()}", email=f"owner-{uuid4()}@example.test")
+        member = User(clerk_id=f"incident-readonly-{uuid4()}", email=f"readonly-{uuid4()}@example.test")
+        workspace = Workspace(name="role-boundary")
+        db.add_all([owner, member, workspace])
+        await db.flush()
+        db.add_all([
+            WorkspaceMember(workspace_id=workspace.id, user_id=owner.id, role="owner"),
+            WorkspaceMember(workspace_id=workspace.id, user_id=member.id, role="member"),
+        ])
+        service = MetricTraceService(db)
+        incident = await service.create_incident(owner, workspace.id, "Owner-created", {"evidence": "one"})
+        with pytest.raises(LookupError, match="write access"):
+            await service.create_incident(member, workspace.id, "Member-created", {"evidence": "two"})
+        with pytest.raises(LookupError, match="write access"):
+            await service.transition_incident(member, incident.id, "ACKNOWLEDGED")
+
+
+@pytest.mark.asyncio
 async def test_queued_notification_uses_only_the_owner_connector_and_minimal_incident_text(client, monkeypatch):
     async with get_sessionmaker()() as db:
         user = User(clerk_id=f"incident-delivery-{uuid4()}", email=f"incident-delivery-{uuid4()}@example.test")
