@@ -333,6 +333,29 @@ def build_parser() -> argparse.ArgumentParser:
     incidents.add_argument("--api-url", required=True)
     incidents.add_argument("--token", default="")
     incidents.add_argument("--workspace-id", required=True)
+    notification_targets = sub.add_parser(
+        "incident-notification-targets-list",
+        help="List owner-authorized incident notification destinations",
+    )
+    notification_targets.add_argument("--api-url", required=True)
+    notification_targets.add_argument("--token", default="")
+    notification_targets.add_argument("--workspace-id", required=True)
+    notification_enable = sub.add_parser(
+        "incident-notification-enable",
+        help="Explicitly enable the caller's connected Slack destination for incident alerts",
+    )
+    notification_enable.add_argument("--api-url", required=True)
+    notification_enable.add_argument("--token", default="")
+    notification_enable.add_argument("--workspace-id", required=True)
+    notification_enable.add_argument("--channel", help="Slack channel ID or name; omit only for an incoming webhook")
+    notification_disable = sub.add_parser(
+        "incident-notification-disable",
+        help="Disable an owner-authorized incident notification destination",
+    )
+    notification_disable.add_argument("--api-url", required=True)
+    notification_disable.add_argument("--token", default="")
+    notification_disable.add_argument("--workspace-id", required=True)
+    notification_disable.add_argument("--target-id", required=True)
     observations = sub.add_parser(
         "observations-list", help="List recorded executions for an authenticated metric definition"
     )
@@ -558,6 +581,28 @@ def main(argv: list[str] | None = None) -> int:
                 )
             if args.command == "incidents-list":
                 return _emit({"ok": True, "incidents": client.list_incidents(args.workspace_id)})
+            if args.command == "incident-notification-targets-list":
+                return _emit(
+                    {"ok": True, "targets": client.list_incident_notification_targets(args.workspace_id)}
+                )
+            if args.command == "incident-notification-enable":
+                return _emit(
+                    {
+                        "ok": True,
+                        "target": client.create_incident_notification_target(
+                            args.workspace_id, args.channel
+                        ),
+                    }
+                )
+            if args.command == "incident-notification-disable":
+                return _emit(
+                    {
+                        "ok": True,
+                        "target": client.deactivate_incident_notification_target(
+                            args.workspace_id, args.target_id
+                        ),
+                    }
+                )
             if args.command == "observations-list":
                 return _emit(
                     {
@@ -708,3 +753,4 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
