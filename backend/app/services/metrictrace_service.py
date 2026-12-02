@@ -1,5 +1,5 @@
-Warning: truncated output (original token count: 31683)
-Total output lines: 2455
+Warning: truncated output (original token count: 32502)
+Total output lines: 2507
 
 """Deterministic capture and replay service.
 
@@ -483,6 +483,10 @@ class MetricTraceService:
         snapshot = MetricLineageSnapshot(workspace_id=workspace.id, definition_id=definition.id, dataset_version_id=dataset.id, fingerprint=fingerprint, report=report)
         self.db.add(snapshot)
         await self.db.flush()
+        self._record_audit(
+            user, workspace.id, "lineage_snapshot.created", "metric_lineage_snapshot", snapshot.id,
+            {"definition_id": str(definition.id), "dataset_version_id": str(dataset.id), "fingerprint": fingerprint},
+        )
         return self._lineage_snapshot_read(snapshot)
 
     @staticmethod
@@ -747,6 +751,10 @@ class MetricTraceService:
         )
         self.db.add(source)
         await self.db.flush()
+        self._record_audit(
+            user, workspace.id, "data_source.created", "metric_source", source.id,
+            {"source_type": source.source_type, "table_count": len(tables), "scheduled": schedule_seconds is not None, "cdc_enabled": cdc_ingestion_enabled},
+        )
         return source
 
     async def ingest_cdc_events(self, user: User, workspace_id: UUID, source_id: UUID, events: list[dict]) -> dict:
@@ -764,6 +772,10 @@ class MetricTraceService:
         checkpoint.acknowledged_lsn = report["acknowledgement_lsn"]
         checkpoint.accepted_event_count += report["accepted_count"]
         await self.db.flush()
+        self._record_audit(
+            user, workspace_id, "cdc_events.accepted", "metric_source", source.id,
+            {"accepted_count": report["accepted_count"]},
+        )
         return {"checkpoint_lsn": checkpoint.acknowledged_lsn, **report}
 
     async def cdc_checkpoint_for_user(
@@ -1080,6 +1092,10 @@ class MetricTraceService:
         )
         self.db.add(contract)
         await self.db.flush()
+        self._record_audit(
+            user, workspace.id, "contract.created", "metric_contract", contract.id,
+            {"version": contract.version, "definition_hash": contract.definition_hash},
+        )
         return contract
 
     async def contracts_for_user(self, user: User, workspace_id: UUID) -> list[dict[str, Any]]:
@@ -1183,6 +1199,10 @@ class MetricTraceService:
             elif incident.status == "RESOLVED":
                 incident.status = "REOPENED"
         await self.db.flush()
+        self._record_audit(
+            user, workspace.id, "contract.evaluated", "contract_evaluation", evaluation.id,
+            {"contract_id": str(contract.id), "dataset_version_id": str(version.id), "status": evaluation.status, "input_fingerprint": input_fingerprint},
+        )
         return {"contract": self._contract_read(contract), "evaluation": self._evaluation_read(evaluation)}
 
     async def create_regression_policy(
@@ -1214,56 +1234,14 @@ class MetricTraceService:
         )
         self.db.add(policy)
         await self.db.flush()
+        self._record_audit(
+            user, workspace.id, "regression_policy.created", "regression_policy", policy.id,
+            {"version": policy.version, "definition_hash": policy.definition_hash, "requires_contract": required_contract_id is not None},
+        )
         return policy
 
     async def execute_shadow_run(
-        self, user: User, workspace_id: UUID, policy_id: UUID, baseline_definition_id: UUID,
-        candidate_definition_id: UUID, dataset_version_id: UUID, table: CaptureTable | None = None,
-    ) -> dict[str, Any]:
-        """Run and persist one candidate gate against exact tenant-owned evidence."""
-        workspace = await self._workspace_writer(user, workspace_id)
-        policy = await self.db.get(RegressionPolicy, policy_id)
-        if policy is None or policy.workspace_id != workspace.id:
-            raise LookupError("Regression policy is unavailable in this workspace")
-        definitions = {item.id: item for item in (await self.db.execute(
-            select(MetricDefinition).join(Metric).where(
-                MetricDefinition.id.in_([baseline_definition_id, candidate_definition_id]), Metric.workspace_id == workspace.id
-            )
-        )).scalars()}
-        if set(definitions) != {baseline_definition_id, candidate_definition_id}:
-            raise LookupError("Metric definitions are unavailable in this workspace")
-        if definitions[baseline_definition_id].metric_id != definitions[candidate_definition_id].metric_id:
-            raise ValueError("Shadow definitions must belong to the same metric")
-        dataset = (await self.db.execute(select(DatasetVersion).join(MetricSource).where(
-            DatasetVersion.id == dataset_version_id, DatasetVersion.status == "ready", MetricSource.workspace_id == workspace.id
-        ))).scalars().first()
-        if dataset is None:
-            raise LookupError("Data…1683 tokens truncated…]["summary"]["mandatory_passed"]:
-                raise ValueError("Promotion evidence does not satisfy the required contract.")
-        elif required_contract is not None:
-            raise ValueError("Promotion evidence is stale because its contract policy binding changed.")
-        active_definitions = list((await self.db.execute(
-            select(MetricDefinition).where(
-                MetricDefinition.metric_id == metric.id,
-                MetricDefinition.lifecycle_state == "active",
-            ).with_for_update()
-        )).scalars())
-        for definition in active_definitions:
-            definition.lifecycle_state = "superseded"
-        candidate.lifecycle_state = "active"
-        promotion = MetricPromotion(
-            workspace_id=workspace.id,
-            metric_id=metric.id,
-            candidate_definition_id=candidate.id,
-            previous_definition_id=active_definitions[0].id if active_definitions else None,
-            shadow_execution_id=shadow.id,
-            evidence_fingerprint=shadow.input_fingerprint,
-        )
-        self.db.add(promotion)
-        await self.db.flush()
-        return {
-            "promotion_id": str(promotion.id),
-            "candidate_definition_id": str(candidate.id),
+        self, user: User, workspace_id: UUID, policy_id: UUID, baseli…2502 tokens truncated…           "candidate_definition_id": str(candidate.id),
             "previous_definition_id": str(active_definitions[0].id) if active_definitions else None,
             "evidence_fingerprint": promotion.evidence_fingerprint,
         }
@@ -1323,6 +1301,10 @@ class MetricTraceService:
         receipt = DecisionReceipt(workspace_id=replay.workspace_id, replay_job_id=replay.id, integrity_sha256=payload["integrity_sha256"], payload=payload)
         self.db.add(receipt)
         await self.db.flush()
+        self._record_audit(
+            user, replay.workspace_id, "decision_receipt.created", "decision_receipt", receipt.id,
+            {"replay_id": str(replay.id), "integrity_sha256": receipt.integrity_sha256},
+        )
         return await self._receipt_read(receipt)
 
     async def decision_receipt_for_user(self, user: User, receipt_id: UUID) -> dict[str, Any]:
@@ -1634,6 +1616,10 @@ class MetricTraceService:
         else:
             schedule.interval_seconds, schedule.is_active = interval_seconds, True
         await self.db.flush()
+        self._record_audit(
+            user, workspace.id, "observation_schedule.enabled", "metric_observation_schedule", schedule.id,
+            {"definition_id": str(definition.id), "source_id": str(source.id), "interval_seconds": interval_seconds},
+        )
         return schedule
 
     async def observation_schedules_for_user(self, user: User, workspace_id: UUID) -> list[dict[str, Any]]:
@@ -1659,6 +1645,9 @@ class MetricTraceService:
             raise LookupError("Metric observation schedule is unavailable in this workspace")
         schedule.is_active = False
         await self.db.flush()
+        self._record_audit(
+            user, workspace_id, "observation_schedule.disabled", "metric_observation_schedule", schedule.id,
+        )
         return schedule
 
     async def enqueue_scheduled_metric_observations(self, now: datetime | None = None) -> int:
@@ -1747,6 +1736,10 @@ class MetricTraceService:
             max_attempts=3,
         )
         await self.db.flush()
+        self._record_audit(
+            user, workspace_id, "snapshot_capture.queued", "durable_job", job.id,
+            {"source_id": str(source.id)},
+        )
         return job
 
     async def execute_postgres_capture(self, workspace_id: UUID, source_id: UUID) -> DatasetVersion:
@@ -2232,6 +2225,10 @@ class MetricTraceService:
             durable = await queue.enqueue(workspace.id, "REPLAY_CELL_EXECUTION", {"cell_id": str(cell.id)}, f"replay-cell:{cell.id}")
             cell.durable_job_id = durable.id
         await self.db.flush()
+        self._record_audit(
+            user, workspace.id, "replay.queued", "replay_job", replay.id,
+            {"old_version_id": str(old_version_id), "new_version_id": str(new_version_id), "old_definition_id": str(old_definition_id), "new_definition_id": str(new_definition_id)},
+        )
         return replay
 
     async def cancel_replay(self, user: User, replay_id: UUID) -> ReplayJob:
@@ -2260,6 +2257,7 @@ class MetricTraceService:
                 cell.status, cell.error = "cancelled", "Cancelled by an authorized user."
         replay.status, replay.completed_at = "cancelled", datetime.now(timezone.utc)
         await self.db.flush()
+        self._record_audit(user, replay.workspace_id, "replay.cancelled", "replay_job", replay.id)
         return replay
 
     async def execute_queued_cell(self, cell_id: UUID, queue: DurableJobQueue, worker_id: str, fencing_token: int) -> dict:
