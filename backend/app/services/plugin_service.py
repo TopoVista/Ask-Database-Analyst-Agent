@@ -243,7 +243,9 @@ class PluginService:
                 },
             )
             if token_resp.status_code >= 400:
-                raise ValueError(f"Google token exchange failed: {token_resp.text[:200]}")
+                raise ValueError(
+                    f"Google token exchange failed: {safe_error(token_resp.text, limit=200)}"
+                )
             token_data = token_resp.json()
 
             access_token = token_data.get("access_token", "")
@@ -443,7 +445,7 @@ class PluginService:
         except ValueError:
             raise
         except Exception as exc:
-            raise ValueError(f"Could not verify Slack token: {exc}") from exc
+            raise ValueError(f"Could not verify Slack token: {safe_error(exc, limit=160)}") from exc
 
     async def _verify_notion_token(self, token: str) -> str | None:
         try:
@@ -462,7 +464,7 @@ class PluginService:
         except ValueError:
             raise
         except Exception as exc:
-            raise ValueError(f"Could not verify Notion token: {exc}") from exc
+            raise ValueError(f"Could not verify Notion token: {safe_error(exc, limit=160)}") from exc
 
     # ─── Plugin Action Executors ─────────────────────────────────────────────
 
