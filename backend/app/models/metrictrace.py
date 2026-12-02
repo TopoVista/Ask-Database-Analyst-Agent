@@ -343,6 +343,20 @@ class DurableJob(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class RuntimeHeartbeat(Base):
+    """A bounded liveness signal for queue components, without job details."""
+
+    __tablename__ = "runtime_heartbeats"
+    __table_args__ = (UniqueConstraint("component", "instance_key", name="uq_runtime_heartbeat_instance"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
+    component: Mapped[str] = mapped_column(String(32), nullable=False)
+    # A one-way digest permits one row per live instance without retaining a
+    # hostname or Render service identifier in tenant-readable metadata.
+    instance_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
 class ReplayCell(Base):
     __tablename__ = "replay_cells"
     __table_args__ = (UniqueConstraint("replay_job_id", "label", name="uq_replay_cell_label"),)
@@ -380,4 +394,5 @@ Index("idx_metric_observation_schedules_due", MetricObservationSchedule.is_activ
 Index("idx_metric_observations_schedule_created", MetricObservation.schedule_id, MetricObservation.created_at)
 Index("idx_replay_jobs_workspace_created", ReplayJob.workspace_id, ReplayJob.created_at)
 Index("idx_durable_jobs_claim", DurableJob.status, DurableJob.scheduled_at, DurableJob.priority)
+Index("idx_runtime_heartbeats_component_updated", RuntimeHeartbeat.component, RuntimeHeartbeat.updated_at)
 
