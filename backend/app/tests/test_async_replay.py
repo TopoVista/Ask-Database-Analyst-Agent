@@ -34,6 +34,19 @@ async def test_replay_is_persisted_then_completed_by_independent_cell_jobs(clien
 
 
 @pytest.mark.asyncio
+async def test_system_health_exposes_only_aggregate_component_heartbeats(client):
+    fixture = (await client.post("/api/v1/metrictrace/demo")).json()
+    assert not await MetricTraceWorker("health-worker").run_once()
+    assert await MetricTraceScheduler().run_once() == 0
+    response = await client.get(f"/api/v1/metrictrace/system-health?workspace_id={fixture['workspace_id']}")
+    assert response.status_code == 200, response.text
+    components = {item["component"]: item for item in response.json()["components"]}
+    assert components["worker"]["status"] == "healthy"
+    assert components["scheduler"]["status"] == "healthy"
+    assert all(set(item) == {"component", "status", "last_heartbeat_at"} for item in components.values())
+
+
+@pytest.mark.asyncio
 async def test_authorized_replay_cancellation_fences_all_unpublished_cells(client):
     fixture = (await client.post("/api/v1/metrictrace/demo")).json()
     submitted = await client.post(
@@ -180,3 +193,4 @@ async def test_deactivated_schedule_skips_queued_job_without_recording_observati
     )
     assert observations.status_code == 200
     assert [item for item in observations.json()["observations"] if item["schedule_id"] == schedule_id] == []
+
