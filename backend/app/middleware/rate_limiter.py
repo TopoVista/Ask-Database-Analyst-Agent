@@ -43,7 +43,9 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
         if request.url.path in {"/health", "/docs", "/openapi.json"}:
             return await call_next(request)
 
-        minute = int(time.time() // 60)
+        now = time.time()
+        minute = int(now // 60)
+        retry_after_seconds = max(1, int((minute + 1) * 60 - now))
         client_identity = self._client_identity(request)
         for old_key in list(_COUNTS):
             try:
@@ -59,16 +61,29 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
         if key not in _COUNTS and len(_COUNTS) >= settings.rate_limit_tracked_clients:
             key = f"overflow:{minute}"
         _COUNTS[key] += 1
+        remaining = max(0, settings.rate_limit_requests - _COUNTS[key])
+        rate_headers = {
+            "RateLimit-Limit": str(settings.rate_limit_requests),
+            "RateLimit-Remaining": str(remaining),
+            "RateLimit-Reset": str(retry_after_seconds),
+            # Compatibility with clients that have not adopted RFC 9449 headers.
+            "X-RateLimit-Limit": str(settings.rate_limit_requests),
+            "X-RateLimit-Remaining": str(remaining),
+            "X-RateLimit-Reset": str(retry_after_seconds),
+        }
 
         if _COUNTS[key] > settings.rate_limit_requests:
             return JSONResponse(
                 status_code=429,
                 content={
                     "detail": f"Rate limit exceeded. Max {settings.rate_limit_requests} requests per minute.",
-                    "error": {"code": "rate_limited", "retry_after_seconds": 60},
+                    "error": {"code": "rate_limited", "retry_after_seconds": retry_after_seconds},
                 },
-                headers={"Retry-After": "60"},
+                headers={**rate_headers, "Retry-After": str(retry_after_seconds)},
             )
 
-        return await call_next(request)
+        response = await call_next(request)
+        for name, value in rate_headers.items():
+            response.headers.setdefault(name, value)
+        return response
 
