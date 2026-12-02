@@ -52,6 +52,8 @@ async def test_investigation_capabilities_and_lifecycle(client):
     ]
     event_types = [e["type"] for e in events]
     assert "investigation.started" in event_types
+    assert "investigation.task_started" in event_types
+    assert "investigation.task_completed" in event_types
     assert "investigation.done" in event_types
 
     # 5. Fetch updated detail & report
