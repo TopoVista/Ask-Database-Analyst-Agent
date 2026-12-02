@@ -303,7 +303,7 @@ export async function getReplayWorkspace(token?: string | null) {
   return apiFetch<ReplayWorkspace>("/api/v1/metrictrace/replay-workspace", token);
 }
 
-export interface SystemHealth { queue: { status_counts: Record<string, number>; pending_count: number; running_count: number; failed_count: number; oldest_pending_at: string | null; }; limitations: string[]; }
+export interface SystemHealth { queue: { status_counts: Record<string, number>; pending_count: number; running_count: number; failed_count: number; oldest_pending_at: string | null; }; components: Array<{ component: "worker" | "scheduler"; status: "healthy" | "stale" | "not_observed"; last_heartbeat_at: string | null; }>; limitations: string[]; }
 export async function getSystemHealth(workspaceId: string, token?: string | null) { return apiFetch<SystemHealth>(`/api/v1/metrictrace/system-health?workspace_id=${encodeURIComponent(workspaceId)}`, token); }
 export interface ObservationSchedule { id: string; workspace_id: string; definition_id: string; source_id: string; interval_seconds: number; is_active: boolean; last_enqueued_at: string | null; created_at: string; updated_at: string; }
 export async function listObservationSchedules(workspaceId: string, token?: string | null) { return apiFetch<{ schedules: ObservationSchedule[] }>(`/api/v1/metrictrace/observation-schedules?workspace_id=${encodeURIComponent(workspaceId)}`, token); }
