@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     max_specialist_rows: int = Field(default=500, ge=25, le=2_000)
     max_specialist_columns: int = Field(default=5, ge=1, le=20)
     rate_limit_requests: int = Field(default=20, ge=1, le=120)
+    rate_limit_tracked_clients: int = Field(default=5_000, ge=100, le=20_000)
     cache_ttl_schema: int = Field(default=3600, ge=60, le=86400)
     cache_ttl_query: int = Field(default=300, ge=1, le=3600)
     llm_timeout_seconds: float = Field(default=30.0, gt=0, le=60)
@@ -141,3 +142,4 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
