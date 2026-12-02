@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import re
 from contextlib import asynccontextmanager
 
 import structlog
@@ -24,6 +26,16 @@ from app.workers.scheduler import MetricTraceScheduler
 
 settings = get_settings()
 logger = structlog.get_logger(__name__)
+_REVISION = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
+
+
+def _build_revision() -> str:
+    """Expose only a safe deploy identifier for operational verification."""
+    for variable in ("BUILD_REVISION", "RENDER_GIT_COMMIT", "VERCEL_GIT_COMMIT_SHA"):
+        value = os.environ.get(variable, "").strip()
+        if _REVISION.fullmatch(value):
+            return value
+    return "unknown"
 
 
 async def _supervise_background_loop(name: str, run_forever) -> None:
@@ -165,7 +177,12 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "product": "MetricTrace", "version": "2.0.0"}
+    return {
+        "status": "ok",
+        "product": "MetricTrace",
+        "version": "2.0.0",
+        "revision": _build_revision(),
+    }
 
 
 @app.get("/ready")
