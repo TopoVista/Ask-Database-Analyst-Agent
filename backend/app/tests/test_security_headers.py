@@ -7,6 +7,7 @@ from httpx import ASGITransport, AsyncClient
 from starlette.requests import Request
 
 from app.main import unhandled_exception_handler
+from app.main import _build_revision
 from app.middleware.rate_limiter import RateLimiterMiddleware, _COUNTS
 from app.middleware.request_logger import RequestLoggerMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
@@ -20,6 +21,15 @@ async def test_health_response_has_browser_security_headers(client):
     assert response.headers["referrer-policy"] == "no-referrer"
     assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
     assert len(response.headers["x-request-id"]) == 32
+    assert response.json()["revision"] == "unknown"
+
+
+def test_build_revision_uses_only_safe_deployment_values(monkeypatch):
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "abc123-verified")
+    assert _build_revision() == "abc123-verified"
+
+    monkeypatch.setenv("BUILD_REVISION", "unsafe revision with spaces")
+    assert _build_revision() == "abc123-verified"
 
 
 async def test_request_id_is_propagated_when_client_supplies_valid_value(client):
