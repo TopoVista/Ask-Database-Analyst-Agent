@@ -198,9 +198,14 @@ async def create_investigation(
         document_ids = [body.document_id]
 
     # Validate connection if provided
+    connection_id: UUID | None = None
     has_connection = False
     if body.connection_id:
-        conn_str = await ConnectionService(db).get_decrypted_connection_string(body.connection_id, user.id)
+        try:
+            connection_id = UUID(body.connection_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="connection_id must be a UUID.") from exc
+        conn_str = await ConnectionService(db).get_decrypted_connection_string(connection_id, user.id)
         has_connection = bool(conn_str)
         if not has_connection:
             raise HTTPException(status_code=404, detail="Connection not found.")
@@ -226,6 +231,7 @@ async def create_investigation(
         question=body.question,
         operating_mode=body.operating_mode,
         interaction_mode=body.interaction_mode,
+        connection_id=connection_id,
         document_ids_json=document_ids,
         context_json=business_context.model_dump(),
         plan_json={"tasks": [{"task_key": t.task_key, "capability_id": t.capability_id, "title": t.title, "depends_on": t.depends_on} for t in planned_tasks]},
@@ -451,3 +457,4 @@ async def get_investigation_report(
     if inv.report_json is None:
         raise HTTPException(status_code=404, detail="Report not yet available. Execute the investigation first.")
     return inv.report_json
+
