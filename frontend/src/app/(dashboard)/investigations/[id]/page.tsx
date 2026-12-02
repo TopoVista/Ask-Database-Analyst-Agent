@@ -59,8 +59,10 @@ export default function InvestigationDetailPage() {
     try {
       const token = await getToken();
       const response = await executeInvestigation(investigationId, token);
-      await consumeEventStream(response, () => {
-        // Stream completes with investigation.done; refresh detail below.
+      await consumeEventStream(response, (event) => {
+        if (event.type === "investigation.task_started" || event.type === "investigation.task_completed") {
+          void queryClient.invalidateQueries({ queryKey: ["investigation", investigationId] });
+        }
       });
       await queryClient.invalidateQueries({ queryKey: ["investigation", investigationId] });
       await queryClient.invalidateQueries({ queryKey: ["investigations"] });
@@ -236,4 +238,5 @@ export default function InvestigationDetailPage() {
     </div>
   );
 }
+
 
