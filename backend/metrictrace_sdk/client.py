@@ -25,6 +25,7 @@ from metrictrace_sdk.models import (
     SourceVersionSummary,
     StaticLineageRequest,
     StaticLineageResult,
+    WorkspaceAuditEventSummary,
 )
 
 
@@ -328,6 +329,18 @@ class MetricTraceClient:
             "/api/v1/metrictrace/incident-notification-targets/"
             f"{quote(target_id, safe='')}?workspace_id={quote(workspace_id, safe='')}",
         ))
+
+    def list_workspace_audit_events(
+        self, workspace_id: str, limit: int = 100
+    ) -> list[WorkspaceAuditEventSummary]:
+        """Read bounded, owner-authorized non-secret audit history."""
+        if not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500")
+        return cast(list[WorkspaceAuditEventSummary], self._request(
+            "GET",
+            "/api/v1/metrictrace/audit-events?"
+            f"workspace_id={quote(workspace_id, safe='')}&limit={limit}",
+        )["events"])
 
     def ingest_cdc_events(self, source_id: str, request: CdcIngestRequest) -> dict[str, Any]:
         """Submit a bounded event batch to an explicitly CDC-enabled remote source."""
