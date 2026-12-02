@@ -2,7 +2,13 @@
 from __future__ import annotations
 
 import json
+from uuid import UUID, uuid4
+
 import pytest
+from sqlalchemy import select
+
+from app.models.database import get_sessionmaker
+from app.models.investigation import Investigation
 
 
 @pytest.mark.asyncio
@@ -60,3 +66,34 @@ async def test_investigation_capabilities_and_lifecycle(client):
     report_resp = await client.get(f"/api/v1/investigations/{inv_id}/report")
     assert report_resp.status_code == 200
     assert report_resp.json()["tasks_completed"] >= 1
+
+
+@pytest.mark.asyncio
+async def test_create_investigation_persists_validated_connection_id(client, monkeypatch):
+    connection_id = uuid4()
+
+    async def fake_connection_string(self, requested_connection_id, user_id):
+        assert requested_connection_id == connection_id
+        return "postgresql+asyncpg://authorized"
+
+    monkeypatch.setattr(
+        "app.api.v1.investigations.ConnectionService.get_decrypted_connection_string",
+        fake_connection_string,
+    )
+    response = await client.post(
+        "/api/v1/investigations",
+        json={
+            "question": "Verify the reported revenue metric.",
+            "connection_id": str(connection_id),
+            "operating_mode": "connected_database",
+        },
+    )
+
+    assert response.status_code == 201
+    async with get_sessionmaker()() as session:
+        investigation = await session.scalar(
+            select(Investigation).where(Investigation.id == UUID(response.json()["id"]))
+        )
+    assert investigation is not None
+    assert investigation.connection_id == connection_id
+
