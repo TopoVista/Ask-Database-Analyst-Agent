@@ -111,6 +111,22 @@ async def deactivate_incident_notification_target(
     return MetricTraceService._notification_target_read(target)
 
 
+@router.get("/audit-events")
+async def list_workspace_audit_events(
+    workspace_id: UUID,
+    limit: int = Query(default=100, ge=1, le=500),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Owner-only non-secret audit history for sensitive workspace operations."""
+    user = await ensure_user(db, current_user)
+    try:
+        events = await MetricTraceService(db).workspace_audit_events_for_user(user, workspace_id, limit)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    return {"events": [MetricTraceService._audit_event_read(event) for event in events]}
+
+
 @router.post("/metric-definitions/{definition_id}/lineage", status_code=status.HTTP_201_CREATED)
 async def snapshot_metric_lineage(definition_id: UUID, request: MetricLineageSnapshotRequest, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
     """Persist a version-bound static lineage snapshot for authorized evidence."""
