@@ -375,11 +375,21 @@ export async function listMetricSources(workspaceId: string, token?: string | nu
 }
 
 export interface MetricIncidentRead { id: string; title: string; status: string; evidence_fingerprint: string; transition_history: Array<{ from: string; to: string; at: string }>; created_at: string; updated_at: string; }
+export interface IncidentNotificationTarget { id: string; plugin_id: "slack"; channel: string | null; is_active: boolean; created_at: string; updated_at: string; }
 export async function listMetricIncidents(workspaceId: string, token?: string | null) {
   return apiFetch<{ incidents: MetricIncidentRead[] }>(`/api/v1/metrictrace/incidents?workspace_id=${encodeURIComponent(workspaceId)}`, token);
 }
 export async function transitionMetricIncident(id: string, status: "ACKNOWLEDGED" | "INVESTIGATING" | "RESOLVED" | "REOPENED", token?: string | null) {
   return apiFetch<{ id: string; status: string }>(`/api/v1/metrictrace/incidents/${encodeURIComponent(id)}/transition`, token, { method: "POST", body: JSON.stringify({ status }) });
+}
+export async function listIncidentNotificationTargets(workspaceId: string, token?: string | null) {
+  return apiFetch<{ targets: IncidentNotificationTarget[] }>(`/api/v1/metrictrace/incident-notification-targets?workspace_id=${encodeURIComponent(workspaceId)}`, token);
+}
+export async function createIncidentNotificationTarget(input: { workspace_id: string; channel?: string }, token?: string | null) {
+  return apiFetch<IncidentNotificationTarget>("/api/v1/metrictrace/incident-notification-targets", token, { method: "POST", body: JSON.stringify(input) });
+}
+export async function deactivateIncidentNotificationTarget(workspaceId: string, targetId: string, token?: string | null) {
+  return apiFetch<IncidentNotificationTarget>(`/api/v1/metrictrace/incident-notification-targets/${encodeURIComponent(targetId)}?workspace_id=${encodeURIComponent(workspaceId)}`, token, { method: "DELETE" });
 }
 
 export async function createPostgresSource(input: {
