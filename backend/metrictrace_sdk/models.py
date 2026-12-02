@@ -139,6 +139,15 @@ class IncidentNotificationTargetSummary(TypedDict):
     updated_at: str
 
 
+class WorkspaceAuditEventSummary(TypedDict):
+    id: str
+    event_type: str
+    resource_type: str
+    resource_id: str
+    metadata: dict[str, Any]
+    created_at: str
+
+
 @dataclass(frozen=True)
 class FourWayReplayRequest:
     workspace_id: str
