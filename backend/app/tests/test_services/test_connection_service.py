@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import socket
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -37,6 +38,10 @@ async def test_validate_connection_payload_raises_friendly_message(monkeypatch):
         }
 
     monkeypatch.setattr("app.services.connection_service.SQLExecutor.execute", fake_execute)
+    monkeypatch.setattr(
+        "app.services.connection_service.socket.getaddrinfo",
+        lambda *_args, **_kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 0))],
+    )
 
     service = ConnectionService()
     payload = SimpleNamespace(
@@ -52,6 +57,25 @@ async def test_validate_connection_payload_raises_friendly_message(monkeypatch):
 
     with pytest.raises(ValueError, match="Database authentication failed"):
         await service.validate_connection_payload(payload)
+
+
+def test_connection_host_validation_rejects_private_dns_result(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.connection_service.socket.getaddrinfo",
+        lambda *_args, **_kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.8", 0))],
+    )
+
+    with pytest.raises(ValueError, match="must not resolve to a private"):
+        ConnectionService._validate_external_host("database.internal.example")
+
+
+def test_connection_host_validation_allows_public_dns_result(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.connection_service.socket.getaddrinfo",
+        lambda *_args, **_kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 0))],
+    )
+
+    ConnectionService._validate_external_host("database.public.example")
 
 
 def test_build_connection_string_includes_real_password():
@@ -137,3 +161,4 @@ async def test_delete_connection_removes_related_embeddings_and_sessions():
         assert remaining_sessions == []
 
     await engine.dispose()
+
