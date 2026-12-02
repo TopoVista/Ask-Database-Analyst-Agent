@@ -30,6 +30,7 @@ class MetricTraceWorker(Worker):
         # Claim and commit in a short transaction. Long source queries and
         # DuckDB execution must never retain the PostgreSQL queue lock.
         async with get_sessionmaker()() as db:
+            await MetricTraceService(db).record_runtime_heartbeat("worker", self.worker_id)
             queue = DurableJobQueue(db, self.lease_seconds)
             job = await queue.claim(self.worker_id)
             if not job:
