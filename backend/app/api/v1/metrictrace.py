@@ -12,7 +12,7 @@ from app.dependencies import get_current_user, get_db
 from app.schemas.auth import AuthenticatedUser
 from app.infrastructure.capture import CaptureTable, SnapshotCaptureError
 from app.models.metrictrace import DurableJob, ReplayCell, ReplayJob
-from app.schemas.metrictrace import CdcIngestRequest, ContractCreateRequest, ContractEvaluateRequest, DatasetDiffRequest, IncidentCreateRequest, IncidentTransitionRequest, InvestigationPlanRequest, JoinAuditRequest, MetricLineageSnapshotRequest, MetricObservationScheduleCreateRequest, MetricPromotionRequest, PostgresDiscoveryRequest, PostgresSourceCreate, RegressionPolicyCreateRequest, ReplayRequest, ShadowExecutionRequest, SqlRegressionRequest, StaticLineageRequest
+from app.schemas.metrictrace import CdcIngestRequest, ContractCreateRequest, ContractEvaluateRequest, DatasetDiffRequest, IncidentCreateRequest, IncidentNotificationTargetCreateRequest, IncidentTransitionRequest, InvestigationPlanRequest, JoinAuditRequest, MetricLineageSnapshotRequest, MetricObservationScheduleCreateRequest, MetricPromotionRequest, PostgresDiscoveryRequest, PostgresSourceCreate, RegressionPolicyCreateRequest, ReplayRequest, ShadowExecutionRequest, SqlRegressionRequest, StaticLineageRequest
 from metrictrace_sdk.lineage import LineageError
 from metrictrace_sdk.dataset_diff import DatasetDiffError
 from metrictrace_sdk.regression import RegressionError
@@ -61,6 +61,54 @@ async def transition_incident(incident_id: UUID, request: IncidentTransitionRequ
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"id": str(incident.id), "status": incident.status}
+
+
+@router.post("/incident-notification-targets", status_code=status.HTTP_201_CREATED)
+async def create_incident_notification_target(
+    request: IncidentNotificationTargetCreateRequest,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Owner-only, explicit opt-in for durable Slack incident notifications."""
+    user = await ensure_user(db, current_user)
+    try:
+        target = await MetricTraceService(db).create_incident_notification_target(
+            user, UUID(request.workspace_id), request.channel
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return MetricTraceService._notification_target_read(target)
+
+
+@router.get("/incident-notification-targets")
+async def list_incident_notification_targets(
+    workspace_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    user = await ensure_user(db, current_user)
+    try:
+        targets = await MetricTraceService(db).incident_notification_targets_for_user(user, workspace_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    return {"targets": [MetricTraceService._notification_target_read(target) for target in targets]}
+
+
+@router.delete("/incident-notification-targets/{target_id}")
+async def deactivate_incident_notification_target(
+    target_id: UUID,
+    workspace_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    user = await ensure_user(db, current_user)
+    try:
+        target = await MetricTraceService(db).deactivate_incident_notification_target(user, workspace_id, target_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return MetricTraceService._notification_target_read(target)
 
 
 @router.post("/metric-definitions/{definition_id}/lineage", status_code=status.HTTP_201_CREATED)
@@ -675,3 +723,4 @@ async def cancel_replay(replay_id: UUID, current_user: AuthenticatedUser = Depen
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     return {"replay_id": str(replay.id), "status": replay.status}
+
