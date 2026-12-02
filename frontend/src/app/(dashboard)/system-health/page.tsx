@@ -37,6 +37,7 @@ export default function SystemHealthPage() {
     refetchInterval: 15_000,
   });
   const queue = health.data?.queue;
+  const components = health.data?.components ?? [];
   const cards = queue
     ? ([
         ["Pending", queue.pending_count, "text-warning"],
@@ -153,6 +154,27 @@ export default function SystemHealthPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <Activity className="h-4 w-4 text-muted-fg" />
+                Runtime components
+              </CardTitle>
+              <CardDescription>
+                Aggregate heartbeats show whether queue loops have recently checked in; they do not prove a job was delivered.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-2" role="list">
+                {components.map((component) => (
+                  <div key={component.component} role="listitem" className="flex items-center justify-between gap-3 border-b border-border py-2 text-sm last:border-0">
+                    <span className="font-medium capitalize">{component.component}</span>
+                    <span className="flex items-center gap-2 text-right"><Badge>{component.status.replaceAll("_", " ")}</Badge><time className="text-xs text-muted-fg" dateTime={component.last_heartbeat_at ?? undefined}>{formatTimestamp(component.last_heartbeat_at)}</time></span>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Activity className="h-4 w-4 text-muted-fg" />
                 Interpretation
               </CardTitle>
             </CardHeader>
@@ -169,3 +191,4 @@ export default function SystemHealthPage() {
     </section>
   );
 }
+
