@@ -20,6 +20,7 @@ import asyncio
 import hashlib
 import math
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -258,6 +259,7 @@ class InvestigationPlanner:
         *,
         context: BusinessContextSchema,
         connection_string: str | None = None,
+        event_sink: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         """Persist and execute planned tasks; write status back to DB.
 
@@ -301,6 +303,18 @@ class InvestigationPlanner:
             row.status = "running"
             row.started_at = _utcnow()
             await db.commit()
+            if event_sink:
+                await event_sink(
+                    {
+                        "type": "investigation.task_started",
+                        "data": {
+                            "task_key": pt.task_key,
+                            "capability_id": pt.capability_id,
+                            "title": pt.title,
+                            "status": "running",
+                        },
+                    }
+                )
 
             start_ms = time.monotonic()
             try:
@@ -343,6 +357,19 @@ class InvestigationPlanner:
             row.completed_at = _utcnow()
             completed_outputs[pt.task_key] = row.output_json or {}
             await db.commit()
+            if event_sink:
+                await event_sink(
+                    {
+                        "type": "investigation.task_completed",
+                        "data": {
+                            "task_key": pt.task_key,
+                            "capability_id": pt.capability_id,
+                            "title": pt.title,
+                            "status": row.status,
+                            "duration_ms": elapsed_ms,
+                        },
+                    }
+                )
 
         # Compose report
         completed_count = sum(1 for r in task_rows if r.status == "completed")
