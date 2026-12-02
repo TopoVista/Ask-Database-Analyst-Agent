@@ -64,7 +64,8 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
             return JSONResponse(
                 status_code=429,
                 content={
-                    "detail": f"Rate limit exceeded. Max {settings.rate_limit_requests} requests per minute."
+                    "detail": f"Rate limit exceeded. Max {settings.rate_limit_requests} requests per minute.",
+                    "error": {"code": "rate_limited", "retry_after_seconds": 60},
                 },
                 headers={"Retry-After": "60"},
             )
