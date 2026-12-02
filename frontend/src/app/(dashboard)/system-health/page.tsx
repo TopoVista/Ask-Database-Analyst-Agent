@@ -1,0 +1,171 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { Activity, CircleAlert, Clock3, RefreshCw } from "lucide-react";
+import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { getReplayWorkspace, getSystemHealth } from "@/lib/api";
+
+function formatTimestamp(value: string | null) {
+  if (!value) return "None pending";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Unavailable" : date.toLocaleString();
+}
+
+export default function SystemHealthPage() {
+  const { getToken, isLoaded, userId } = useAuth();
+  const workspace = useQuery({
+    queryKey: ["metrictrace", "replay-workspace"],
+    queryFn: async () => getReplayWorkspace(await getToken()),
+    enabled: isLoaded && Boolean(userId),
+    retry: false,
+  });
+  const health = useQuery({
+    queryKey: ["metrictrace", "system-health", workspace.data?.workspace_id],
+    queryFn: async () =>
+      getSystemHealth(workspace.data!.workspace_id, await getToken()),
+    enabled: Boolean(workspace.data?.workspace_id),
+    retry: false,
+    refetchInterval: 15_000,
+  });
+  const queue = health.data?.queue;
+  const cards = queue
+    ? ([
+        ["Pending", queue.pending_count, "text-warning"],
+        ["Running", queue.running_count, "text-info"],
+        [
+          "Failed",
+          queue.failed_count,
+          queue.failed_count > 0 ? "text-danger" : "text-success",
+        ],
+      ] as const)
+    : [];
+
+  return (
+    <section className="space-y-6">
+      <Card>
+        <CardHeader className="flex-row items-start justify-between gap-4">
+          <div>
+            <Badge className="w-fit border-accent/20 bg-accent/10 text-accent">
+              Workspace-scoped operations
+            </Badge>
+            <CardTitle className="mt-3 text-3xl">System Health</CardTitle>
+            <CardDescription>
+              Durable queue aggregates refresh every 15 seconds. No job
+              payloads, worker identities, or credentials are displayed.
+            </CardDescription>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void health.refetch()}
+            disabled={health.isFetching}
+          >
+            <RefreshCw
+              className={
+                health.isFetching
+                  ? "mr-1.5 h-3.5 w-3.5 animate-spin"
+                  : "mr-1.5 h-3.5 w-3.5"
+              }
+            />{" "}
+            Refresh
+          </Button>
+        </CardHeader>
+      </Card>
+
+      {workspace.isLoading || health.isLoading ? (
+        <Card>
+          <CardContent className="py-10 text-sm text-muted-fg" aria-busy="true">
+            Loading authorized queue state…
+          </CardContent>
+        </Card>
+      ) : health.isError ? (
+        <Card>
+          <CardContent
+            className="flex gap-2 py-5 text-sm text-danger"
+            role="alert"
+          >
+            <CircleAlert className="h-4 w-4 shrink-0" />
+            System health could not be loaded. This does not indicate that the
+            queue is empty.
+          </CardContent>
+        </Card>
+      ) : queue ? (
+        <>
+          <div className="grid gap-4 sm:grid-cols-3">
+            {cards.map(([label, value, color]) => (
+              <Card key={label}>
+                <CardContent className="py-5">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-fg">
+                    {label}
+                  </p>
+                  <p
+                    className={`mt-2 text-3xl font-semibold tabular-nums ${color}`}
+                  >
+                    {value}
+                  </p>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Clock3 className="h-4 w-4 text-muted-fg" />
+                Oldest pending job
+              </CardTitle>
+              <CardDescription>
+                {formatTimestamp(queue.oldest_pending_at)}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-2" role="list">
+                {Object.entries(queue.status_counts).length ? (
+                  Object.entries(queue.status_counts).map(([status, count]) => (
+                    <div
+                      key={status}
+                      role="listitem"
+                      className="flex items-center justify-between border-b border-border py-2 text-sm last:border-0"
+                    >
+                      <span className="font-mono text-fg-secondary">
+                        {status}
+                      </span>
+                      <span className="tabular-nums text-fg">{count}</span>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-sm text-muted-fg">
+                    No durable jobs are recorded for this workspace.
+                  </p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Activity className="h-4 w-4 text-muted-fg" />
+                Interpretation
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ul className="space-y-2 text-sm text-fg-secondary">
+                {(health.data?.limitations ?? []).map((limitation) => (
+                  <li key={limitation}>{limitation}</li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        </>
+      ) : null}
+    </section>
+  );
+}

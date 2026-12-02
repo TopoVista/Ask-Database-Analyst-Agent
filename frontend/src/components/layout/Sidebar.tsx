@@ -7,7 +7,7 @@ import {
   LayoutDashboard, History, Database, Sigma, FileSpreadsheet,
   FlaskConical, Brain, BarChart3, GitCompareArrows, HardDrive,
   ShieldCheck, GitMerge, ClipboardCheck, GitPullRequestArrow,
-  FileCheck2, FileSearch, Network, Siren, ChevronLeft, ChevronRight, ChevronDown,
+  FileCheck2, FileSearch, Network, Siren, Activity, CalendarClock, ChevronLeft, ChevronRight, ChevronDown,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -39,6 +39,24 @@ export const NAV_GROUPS: NavGroup[] = [
     tagline: "Business investigations & history",
     defaultOpen: true,
     items: [
+      {
+        href: "/system-health",
+        label: "System Health",
+        icon: Activity,
+        color: "green",
+        tagline: "Inspect durable queue state",
+        what: "See authorized workspace queue aggregates, including pending, running, and failed jobs without exposing job payloads.",
+        example: "Check whether a queued snapshot is progressing",
+      },
+      {
+        href: "/observations",
+        label: "Observation Schedules",
+        icon: CalendarClock,
+        color: "green",
+        tagline: "Review ongoing metric checks",
+        what: "Review and disable authorized recurring metric observation schedules.",
+        example: "Confirm the weekly revenue observation is still active",
+      },
       {
         href: "/dashboard",
         label: "New investigation",

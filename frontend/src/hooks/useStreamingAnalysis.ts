@@ -14,6 +14,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
+import { API_URL } from "@/lib/constants";
 import { consumeEventStream } from "@/lib/streaming";
 import { useChatStore } from "@/stores/chatStore";
 import type { AttachedFile } from "@/components/investigation/AttachmentUploader";
@@ -120,7 +121,8 @@ export function useStreamingAnalysis() {
         const headers: HeadersInit = {};
         if (token) headers["Authorization"] = `Bearer ${token}`;
 
-        const response = await fetch("/api/v1/documents/analyze", {
+        // Keep this path aligned with the configured direct API or Next.js proxy.
+        const response = await fetch(`${API_URL}/api/v1/documents/analyze`, {
           method: "POST",
           headers,
           body: form,

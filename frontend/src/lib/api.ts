@@ -303,6 +303,13 @@ export async function getReplayWorkspace(token?: string | null) {
   return apiFetch<ReplayWorkspace>("/api/v1/metrictrace/replay-workspace", token);
 }
 
+export interface SystemHealth { queue: { status_counts: Record<string, number>; pending_count: number; running_count: number; failed_count: number; oldest_pending_at: string | null; }; limitations: string[]; }
+export async function getSystemHealth(workspaceId: string, token?: string | null) { return apiFetch<SystemHealth>(`/api/v1/metrictrace/system-health?workspace_id=${encodeURIComponent(workspaceId)}`, token); }
+export interface ObservationSchedule { id: string; workspace_id: string; definition_id: string; source_id: string; interval_seconds: number; is_active: boolean; last_enqueued_at: string | null; created_at: string; updated_at: string; }
+export async function listObservationSchedules(workspaceId: string, token?: string | null) { return apiFetch<{ schedules: ObservationSchedule[] }>(`/api/v1/metrictrace/observation-schedules?workspace_id=${encodeURIComponent(workspaceId)}`, token); }
+export async function createObservationSchedule(input: { workspace_id: string; definition_id: string; source_id: string; interval_seconds: number }, token?: string | null) { return apiFetch<ObservationSchedule>("/api/v1/metrictrace/observation-schedules", token, { method: "POST", body: JSON.stringify(input) }); }
+export async function deactivateObservationSchedule(workspaceId: string, scheduleId: string, token?: string | null) { return apiFetch<ObservationSchedule>(`/api/v1/metrictrace/observation-schedules/${encodeURIComponent(scheduleId)}?workspace_id=${encodeURIComponent(workspaceId)}`, token, { method: "DELETE" }); }
+
 export async function getReplayOptions(workspaceId: string, token?: string | null) {
   return apiFetch<ReplayOptions>(`/api/v1/metrictrace/replay-options?workspace_id=${encodeURIComponent(workspaceId)}`, token);
 }

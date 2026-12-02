@@ -13,6 +13,7 @@ from app.config import get_settings
 from app.db_migrations import ensure_schema_current
 from app.middleware.rate_limiter import RateLimiterMiddleware
 from app.middleware.request_logger import RequestLoggerMiddleware
+from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.models.database import dispose_engine
 from app.workers.metrictrace import MetricTraceWorker
 from app.workers.scheduler import MetricTraceScheduler
@@ -93,6 +94,7 @@ app.add_middleware(
 )
 app.add_middleware(RequestLoggerMiddleware)
 app.add_middleware(RateLimiterMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
 app.include_router(api_router, prefix="/api")
 
 

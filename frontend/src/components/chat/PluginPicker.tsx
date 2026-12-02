@@ -1,20 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  BookOpen,
-  Calendar,
-  Check,
-  ExternalLink,
-  FileSpreadsheet,
-  HardDrive,
-  Loader2,
-  Mail,
-  MessageSquare,
-  Plug,
-  Unplug,
-  X,
-} from "lucide-react";
+import { Check, ExternalLink, Loader2, Plug, Unplug, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import {
@@ -26,15 +13,12 @@ import {
 } from "@/lib/api";
 import { useChatStore } from "@/stores/chatStore";
 import { cn } from "@/lib/utils";
+import { CONNECTOR_LOGOS, type ConnectorLogoData } from "./connectorLogos";
 
-const PLUGIN_ICONS: Record<string, typeof Mail> = {
-  gmail: Mail,
-  gcalendar: Calendar,
-  gsheets: FileSpreadsheet,
-  gdrive: HardDrive,
-  slack: MessageSquare,
-  notion: BookOpen,
-};
+function ConnectorLogo({ logo }: { logo?: ConnectorLogoData }) {
+  if (!logo) return <Plug className="h-4 w-4 text-muted-fg" strokeWidth={1.6} aria-hidden="true" />;
+  return <svg viewBox="0 0 24 24" className="h-4 w-4" fill={logo.color} aria-hidden="true" focusable="false"><path d={logo.path} /></svg>;
+}
 
 export function PluginPicker({ disabled }: { disabled?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -233,7 +217,7 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
               ) : (
                 <div className="divide-y divide-border rounded-[6px] border border-border bg-bg-nav">
                   {plugins.map((plugin) => {
-                    const Icon = PLUGIN_ICONS[plugin.id] ?? Plug;
+                    const logo = CONNECTOR_LOGOS[plugin.id];
                     const isEnabled = enabledPlugins.includes(plugin.id);
                     const isBusy = busyId === plugin.id;
                     const isTokenEditing = tokenPluginId === plugin.id;
@@ -243,10 +227,7 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-start gap-3 min-w-0">
                             <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border border-border bg-panel">
-                              <Icon
-                                className={cn("h-4 w-4", plugin.connected ? "text-accent" : "text-muted-fg")}
-                                strokeWidth={1.6}
-                              />
+                              <ConnectorLogo logo={logo} />
                             </div>
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
