@@ -3,15 +3,43 @@
 import { useCallback, useState } from "react";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { API_URL } from "@/lib/constants";
+import { submitReplay } from "@/lib/api";
 import { consumeEventStream } from "@/lib/streaming";
 import { useChatStore } from "@/stores/chatStore";
 import type { AgentStep, DashboardResult, QueryResult } from "@/types/agent";
+
+export interface ChatReplayCandidate {
+  workspace_id: string;
+  source_name: string;
+  metric_name: string;
+  old_version_id: string;
+  new_version_id: string;
+  old_definition_id: string;
+  new_definition_id: string;
+}
+
+function isReplayCandidate(value: unknown): value is ChatReplayCandidate {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return [
+    "workspace_id",
+    "source_name",
+    "metric_name",
+    "old_version_id",
+    "new_version_id",
+    "old_definition_id",
+    "new_definition_id",
+  ].every((key) => typeof candidate[key] === "string" && candidate[key].length > 0);
+}
 
 export function useStreamingQuery() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [currentSteps, setCurrentSteps] = useState<AgentStep[]>([]);
   const [currentResults, setCurrentResults] = useState<QueryResult[] | null>(null);
   const [currentDashboard, setCurrentDashboard] = useState<DashboardResult | null>(null);
+  const [replayCandidate, setReplayCandidate] = useState<ChatReplayCandidate | null>(null);
+  const [isSubmittingReplay, setIsSubmittingReplay] = useState(false);
+  const [replaySubmissionError, setReplaySubmissionError] = useState<string | null>(null);
   const { addMessage, updateLastMessage, currentSessionId, enabledPlugins } = useChatStore();
   const { getToken } = useAuth();
 
@@ -21,6 +49,8 @@ export function useStreamingQuery() {
       setCurrentSteps([]);
       setCurrentResults(null);
       setCurrentDashboard(null);
+      setReplayCandidate(null);
+      setReplaySubmissionError(null);
 
       const token = await getToken();
       let insightBuffer = "";
@@ -58,8 +88,12 @@ export function useStreamingQuery() {
                 title?: string;
                 status?: string;
                 reason?: string;
+                resolved_inputs?: unknown;
               }>;
               for (const route of routes) {
+                if (route.status === "ready_for_confirmation" && isReplayCandidate(route.resolved_inputs)) {
+                  setReplayCandidate(route.resolved_inputs);
+                }
                 setCurrentSteps((prev) => [
                   ...prev,
                   {
@@ -156,5 +190,33 @@ export function useStreamingQuery() {
     [addMessage, updateLastMessage, currentSessionId, enabledPlugins, getToken]
   );
 
-  return { runQuery, isStreaming, currentSteps, currentResults, currentDashboard };
+  const confirmReplayCandidate = useCallback(async () => {
+    if (!replayCandidate) return null;
+    setIsSubmittingReplay(true);
+    setReplaySubmissionError(null);
+    try {
+      const replay = await submitReplay(replayCandidate, await getToken());
+      setReplayCandidate(null);
+      return replay;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The replay could not be started.";
+      setReplaySubmissionError(message);
+      return null;
+    } finally {
+      setIsSubmittingReplay(false);
+    }
+  }, [getToken, replayCandidate]);
+
+  return {
+    runQuery,
+    isStreaming,
+    currentSteps,
+    currentResults,
+    currentDashboard,
+    replayCandidate,
+    isSubmittingReplay,
+    replaySubmissionError,
+    confirmReplayCandidate,
+  };
 }
+
