@@ -290,7 +290,7 @@ export async function runMetricTraceDemo(token?: string | null) {
 }
 
 export interface ReplayOptions {
-  dataset_versions: Array<{ id: string; source_id: string; source_name: string; captured_at: string; content_hash: string }>;
+  dataset_versions: Array<{ id: string; source_id: string; source_name: string; connection_id?: string | null; captured_at: string; content_hash: string }>;
   metric_definitions: Array<{ id: string; metric_id: string; metric_name: string; version: string; sql_hash: string }>;
 }
 
@@ -865,3 +865,4 @@ export async function executePluginAction(
     body: JSON.stringify({ action, params }),
   });
 }
+
