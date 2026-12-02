@@ -3,10 +3,13 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
 
 from app.models.database import get_sessionmaker
-from app.models.metrictrace import Workspace, WorkspaceMember
+from app.models.metrictrace import DurableJob, IncidentNotificationTarget, Workspace, WorkspaceMember
+from app.models.plugin import PluginConnection
 from app.models.user import User
+from app.services.encryption_service import EncryptionService
 from app.services.metrictrace_service import MetricTraceService
 
 
@@ -81,3 +84,82 @@ async def test_failed_persisted_contract_evaluation_opens_evidence_bound_inciden
 async def test_missing_incident_detail_returns_not_found(client):
     missing = await client.get(f"/api/v1/metrictrace/incidents/{uuid4()}")
     assert missing.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_owner_can_explicitly_enable_notification_and_incident_enqueues_delivery(client):
+    async with get_sessionmaker()() as db:
+        user = User(clerk_id=f"incident-alert-{uuid4()}", email=f"incident-alert-{uuid4()}@example.test")
+        workspace = Workspace(name="alerts")
+        db.add_all([user, workspace])
+        await db.flush()
+        db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="owner"))
+        encrypted = EncryptionService().encrypt('{"token":"test-token","auth_type":"token"}')
+        db.add(
+            PluginConnection(
+                user_id=user.id,
+                plugin_id="slack",
+                credentials_encrypted=encrypted,
+                account_label="Test Slack",
+                scopes="chat:write",
+            )
+        )
+        await db.flush()
+        service = MetricTraceService(db)
+        target = await service.create_incident_notification_target(user, workspace.id, "metric-alerts")
+        assert target.channel == "metric-alerts"
+        incident = await service.create_incident(user, workspace.id, "Contract failed", {"status": "FAIL"})
+        jobs = list((await db.execute(select(DurableJob).where(DurableJob.workspace_id == workspace.id))).scalars())
+        assert len(jobs) == 1
+        assert jobs[0].job_type == "INCIDENT_NOTIFICATION"
+        assert jobs[0].input_payload == {
+            "incident_id": str(incident.id),
+            "target_id": str(target.id),
+            "event": "opened",
+        }
+        await service.deactivate_incident_notification_target(user, workspace.id, target.id)
+        assert not (await db.get(IncidentNotificationTarget, target.id)).is_active
+
+
+@pytest.mark.asyncio
+async def test_notification_setup_requires_an_owner_and_connected_slack(client):
+    async with get_sessionmaker()() as db:
+        user = User(clerk_id=f"incident-member-{uuid4()}", email=f"incident-member-{uuid4()}@example.test")
+        workspace = Workspace(name="member-alerts")
+        db.add_all([user, workspace])
+        await db.flush()
+        db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="member"))
+        with pytest.raises(LookupError, match="owner"):
+            await MetricTraceService(db).create_incident_notification_target(user, workspace.id, "metric-alerts")
+
+
+@pytest.mark.asyncio
+async def test_queued_notification_uses_only_the_owner_connector_and_minimal_incident_text(client, monkeypatch):
+    async with get_sessionmaker()() as db:
+        user = User(clerk_id=f"incident-delivery-{uuid4()}", email=f"incident-delivery-{uuid4()}@example.test")
+        workspace = Workspace(name="delivery")
+        db.add_all([user, workspace])
+        await db.flush()
+        db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="owner"))
+        db.add(PluginConnection(user_id=user.id, plugin_id="slack", credentials_encrypted=EncryptionService().encrypt('{"token":"test-token"}'), account_label="Test Slack", scopes="chat:write"))
+        await db.flush()
+        service = MetricTraceService(db)
+        target = await service.create_incident_notification_target(user, workspace.id, "metric-alerts")
+        incident = await service.create_incident(user, workspace.id, "Sensitive source failure", {"secret": "must-not-send"})
+
+        captured: dict = {}
+
+        async def fake_execute_action(_self, user_id, plugin_id, action, params):
+            captured.update({"user_id": user_id, "plugin_id": plugin_id, "action": action, "params": params})
+            return type("Response", (), {"summary": "Posted"})()
+
+        monkeypatch.setattr("app.services.metrictrace_service.PluginService.execute_action", fake_execute_action)
+        result = await service.execute_incident_notification(workspace.id, incident.id, target.id, "opened")
+        assert result["summary"] == "Posted"
+        assert captured["user_id"] == user.id
+        assert captured["plugin_id"] == "slack"
+        assert captured["action"] == "post_message"
+        assert captured["params"]["channel"] == "metric-alerts"
+        assert "Sensitive source failure" in captured["params"]["text"]
+        assert "must-not-send" not in captured["params"]["text"]
+
