@@ -142,14 +142,21 @@ async def test_rate_limited_response_keeps_cors_security_and_request_id(monkeypa
     try:
         headers = {"Origin": "https://console.example", "X-Request-ID": "support-429"}
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            assert (await client.get("/limited", headers=headers)).status_code == 200
+            accepted = await client.get("/limited", headers=headers)
+            assert accepted.status_code == 200
             response = await client.get("/limited", headers=headers)
 
         assert response.status_code == 429
         assert response.headers["x-request-id"] == "support-429"
         assert response.headers["access-control-allow-origin"] == "https://console.example"
         assert response.headers["x-content-type-options"] == "nosniff"
-        assert response.json()["error"] == {"code": "rate_limited", "retry_after_seconds": 60}
+        assert accepted.headers["ratelimit-limit"] == "1"
+        assert accepted.headers["ratelimit-remaining"] == "0"
+        assert response.headers["ratelimit-remaining"] == "0"
+        assert response.headers["x-ratelimit-limit"] == "1"
+        retry_after_seconds = int(response.headers["retry-after"])
+        assert 1 <= retry_after_seconds <= 60
+        assert response.json()["error"] == {"code": "rate_limited", "retry_after_seconds": retry_after_seconds}
     finally:
         _COUNTS.clear()
 
