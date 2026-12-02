@@ -10,6 +10,7 @@ from metrictrace_sdk.models import (
     DataSourceSummary,
     DatasetVersionSummary,
     IncidentDetail,
+    IncidentNotificationTargetSummary,
     IncidentSummary,
     IncidentTransitionRequest,
     LineageSnapshotSummary,
@@ -33,6 +34,7 @@ __all__ = [
     "DataSourceSummary",
     "DatasetVersionSummary",
     "IncidentDetail",
+    "IncidentNotificationTargetSummary",
     "IncidentSummary",
     "StaticLineageRequest",
     "StaticLineageResult",
@@ -50,3 +52,4 @@ __all__ = [
     "run_local_four_way",
     "validate_metric_sql",
 ]
+
