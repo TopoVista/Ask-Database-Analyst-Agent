@@ -98,6 +98,31 @@ class MetricIncident(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 
 
+class IncidentNotificationTarget(Base):
+    """An owner-approved delivery destination for one workspace's incidents.
+
+    Credentials remain in the existing per-user plugin connection.  The target
+    deliberately stores only a Slack channel identifier (or ``None`` for an
+    incoming webhook), never a credential or webhook URL.
+    """
+
+    __tablename__ = "incident_notification_targets"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "owner_user_id", "plugin_id", "channel", name="uq_incident_notification_target"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(Uuid(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    plugin_id: Mapped[str] = mapped_column(String(64), nullable=False, default="slack")
+    # Empty string is the stable destination key for an incoming webhook. It
+    # avoids PostgreSQL's NULL-unique semantics creating duplicate targets.
+    channel: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
 class Metric(Base):
     __tablename__ = "metrics"
     __table_args__ = (UniqueConstraint("workspace_id", "name", name="uq_metric_workspace_name"),)
@@ -325,6 +350,7 @@ Index("idx_metric_sources_workspace", MetricSource.workspace_id)
 Index("idx_dataset_versions_source_capture", DatasetVersion.source_id, DatasetVersion.captured_at)
 Index("idx_cdc_checkpoints_workspace", CdcCheckpoint.workspace_id)
 Index("idx_metric_incidents_workspace_status", MetricIncident.workspace_id, MetricIncident.status)
+Index("idx_incident_notification_targets_workspace_active", IncidentNotificationTarget.workspace_id, IncidentNotificationTarget.is_active)
 Index("idx_metrics_workspace", Metric.workspace_id)
 Index("idx_metric_contracts_workspace_name", MetricContract.workspace_id, MetricContract.name)
 Index("idx_contract_evaluations_workspace_created", ContractEvaluation.workspace_id, ContractEvaluation.created_at)
@@ -338,3 +364,4 @@ Index("idx_metric_observation_schedules_due", MetricObservationSchedule.is_activ
 Index("idx_metric_observations_schedule_created", MetricObservation.schedule_id, MetricObservation.created_at)
 Index("idx_replay_jobs_workspace_created", ReplayJob.workspace_id, ReplayJob.created_at)
 Index("idx_durable_jobs_claim", DurableJob.status, DurableJob.scheduled_at, DurableJob.priority)
+
