@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 30333)
+Total output lines: 2338
+
 """Deterministic capture and replay service.
 
 This module intentionally contains no LLM dependency. It is the authority for
@@ -39,6 +42,7 @@ from app.models.metrictrace import (
     MetricObservationSchedule,
     MetricLineageSnapshot,
     MetricIncident,
+    IncidentNotificationTarget,
     MetricPromotion,
     MetricSource,
     ReplayCell,
@@ -49,7 +53,9 @@ from app.models.metrictrace import (
     WorkspaceMember,
 )
 from app.models.connection import DBConnection
+from app.models.plugin import PluginConnection
 from app.services.job_queue import DurableJobQueue
+from app.services.plugin_service import PluginService
 from app.models.user import User
 from metrictrace_sdk.lineage import inspect_sql_lineage
 from metrictrace_sdk.dataset_diff import DatasetDiffError, compare_datasets
@@ -94,6 +100,7 @@ class MetricTraceService:
         incident = MetricIncident(workspace_id=workspace_id, title=title, evidence_fingerprint=fingerprint, evidence=evidence)
         self.db.add(incident)
         await self.db.flush()
+        await self._enqueue_incident_notifications(incident, "opened")
         return incident
 
     async def transition_incident(self, user: User, incident_id: UUID, status: str) -> MetricIncident:
@@ -109,7 +116,147 @@ class MetricTraceService:
         incident.transition_history = history
         incident.status = status
         await self.db.flush()
+        await self._enqueue_incident_notifications(incident, "transitioned")
         return incident
+
+    async def create_incident_notification_target(
+        self, user: User, workspace_id: UUID, channel: str | None
+    ) -> IncidentNotificationTarget:
+        """Explicitly authorize durable Slack incident delivery for an owned workspace."""
+        await self._workspace_owner(user, workspace_id)
+        connection = (
+            await self.db.execute(
+                select(PluginConnection).where(
+                    PluginConnection.user_id == user.id,
+                    PluginConnection.plugin_id == "slack",
+                    PluginConnection.status == "connected",
+                )
+            )
+        ).scalars().first()
+        if connection is None:
+            raise ValueError("Connect Slack before enabling incident notifications.")
+        normalized_channel = (channel or "").strip()
+        if connection.auth_type != "webhook" and not normalized_channel:
+            raise ValueError("A Slack channel is required for a bot-token connection.")
+        if connection.auth_type == "webhook":
+            normalized_channel = ""
+        existing = (
+            await self.db.execute(
+                select(IncidentNotificationTarget).where(
+                    IncidentNotificationTarget.workspace_id == workspace_id,
+                    IncidentNotificationTarget.owner_user_id == user.id,
+                    IncidentNotificationTarget.plugin_id == "slack",
+                    IncidentNotificationTarget.channel == normalized_channel,
+                )
+            )
+        ).scalars().first()
+        if existing:
+            existing.is_active = True
+            await self.db.flush()
+            return existing
+        target = IncidentNotificationTarget(
+            workspace_id=workspace_id,
+            owner_user_id=user.id,
+            plugin_id="slack",
+            channel=normalized_channel,
+        )
+        self.db.add(target)
+        await self.db.flush()
+        return target
+
+    async def incident_notification_targets_for_user(
+        self, user: User, workspace_id: UUID
+    ) -> list[IncidentNotificationTarget]:
+        await self._workspace_owner(user, workspace_id)
+        return list(
+            (
+                await self.db.execute(
+                    select(IncidentNotificationTarget)
+                    .where(IncidentNotificationTarget.workspace_id == workspace_id)
+                    .order_by(IncidentNotificationTarget.created_at.desc())
+                )
+            ).scalars()
+        )
+
+    async def deactivate_incident_notification_target(
+        self, user: User, workspace_id: UUID, target_id: UUID
+    ) -> IncidentNotificationTarget:
+        await self._workspace_owner(user, workspace_id)
+        target = await self.db.get(IncidentNotificationTarget, target_id)
+        if target is None or target.workspace_id != workspace_id:
+            raise LookupError("Incident notification target not found")
+        target.is_active = False
+        await self.db.flush()
+        return target
+
+    @staticmethod
+    def _notification_target_read(target: IncidentNotificationTarget) -> dict[str, Any]:
+        return {
+            "id": str(target.id),
+            "plugin_id": target.plugin_id,
+            "channel": target.channel or None,
+            "is_active": target.is_active,
+            "created_at": target.created_at.isoformat(),
+            "updated_at": target.updated_at.isoformat(),
+        }
+
+    async def _enqueue_incident_notifications(self, incident: MetricIncident, event: str) -> None:
+        targets = list(
+            (
+                await self.db.execute(
+                    select(IncidentNotificationTarget).where(
+                        IncidentNotificationTarget.workspace_id == incident.workspace_id,
+                        IncidentNotificationTarget.is_active.is_(True),
+                    )
+                )
+            ).scalars()
+        )
+        queue = DurableJobQueue(self.db)
+        for target in targets:
+            # One message per target and lifecycle event.  A retry reuses this
+            # durable unit rather than silently emitting a duplicate alert.
+            await queue.enqueue(
+                incident.workspace_id,
+                "INCIDENT_NOTIFICATION",
+                {"incident_id": str(incident.id), "target_id": str(target.id), "event": event},
+                f"incident-notification:{incident.id}:{target.id}:{event}:{incident.status}",
+                max_attempts=3,
+                priority=40,
+            )
+
+    async def execute_incident_notification(
+        self, workspace_id: UUID, incident_id: UUID, target_id: UUID, event: str
+    ) -> dict[str, Any]:
+        """Deliver a previously authorized notification from a durable job only."""
+        incident = await self.db.get(MetricIncident, incident_id)
+        target = await self.db.get(IncidentNotificationTarget, target_id)
+        if (
+            incident is None
+            or target is None
+            or not target.is_active
+            or incident.workspace_id != workspace_id
+            or target.workspace_id != workspace_id
+            or target.plugin_id != "slack"
+            or event not in {"opened", "transitioned"}
+        ):
+            raise ValueError("Incident notification is no longer authorized.")
+        message = (
+            f"MetricTrace incident {event}: {incident.title}\n"
+            f"Status: {incident.status}\n"
+            f"Incident ID: {incident.id}"
+        )
+        params: dict[str, str] = {"text": message}
+        if target.channel:
+            params["channel"] = target.channel
+        try:
+            result = await PluginService(self.db).execute_action(
+                target.owner_user_id, "slack", "post_message", params
+            )
+        except Exception as exc:
+            # Queue state may be visible to workspace members; never store
+            # connector response bodies or credential-adjacent diagnostics.
+            raise RuntimeError("Slack delivery failed") from exc
+        return {"incident_id": str(incident.id), "target_id": str(target.id), "event": event, "summary": result.summary}
 
     async def incidents_for_user(self, user: User, workspace_id: UUID) -> list[MetricIncident]:
         await self._owned_workspace(user, workspace_id)
@@ -201,6 +348,21 @@ class MetricTraceService:
         workspace = result.scalars().first()
         if not workspace:
             raise LookupError("Workspace not found")
+        return workspace
+
+    async def _workspace_owner(self, user: User, workspace_id: UUID) -> Workspace:
+        result = await self.db.execute(
+            select(Workspace)
+            .join(WorkspaceMember)
+            .where(
+                Workspace.id == workspace_id,
+                WorkspaceMember.user_id == user.id,
+                WorkspaceMember.role == "owner",
+            )
+        )
+        workspace = result.scalars().first()
+        if not workspace:
+            raise LookupError("Workspace owner access is required")
         return workspace
 
     async def inspect_static_lineage(
@@ -1047,28 +1209,7 @@ class MetricTraceService:
         if status != PASS:
             incident_evidence = {"kind": "shadow_execution", "shadow_fingerprint": fingerprint, "status": status}
             incident_fingerprint = hashlib.sha256(json.dumps(incident_evidence, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-            incident = (await self.db.execute(select(MetricIncident).where(MetricIncident.workspace_id == workspace.id, MetricIncident.evidence_fingerprint == incident_fingerprint))).scalars().first()
-            if incident is None:
-                self.db.add(MetricIncident(workspace_id=workspace.id, title="Shadow regression gate failed", evidence_fingerprint=incident_fingerprint, evidence=incident_evidence))
-            elif incident.status == "RESOLVED":
-                incident.status = "REOPENED"
-        await self.db.flush()
-        return {"id": str(shadow.id), "status": shadow.status, "policy_id": str(policy.id), "input_fingerprint": fingerprint, "report": report}
-
-    async def promote_metric_definition(
-        self, user: User, workspace_id: UUID, candidate_definition_id: UUID, shadow_execution_id: UUID
-    ) -> dict[str, str | None]:
-        """Activate a candidate only when its immutable PASS evidence remains current.
-
-        The definition, policy, optional contract, and snapshot IDs are all read
-        from the one-use shadow record rather than trusting client-supplied
-        copies. The active-state change and its receipt share the request
-        transaction.
-        """
-        workspace = await self._owned_workspace(user, workspace_id)
-        shadow = await self.db.get(ShadowExecution, shadow_execution_id, with_for_update=True)
-        if shadow is None or shadow.workspace_id != workspace.id:
-            raise LookupError("Shadow execution is unavailable in this workspace")
+            incident = (await self.db.execute(select(MetricIncident).where(MetricIncident.workspace_id == workspace.id, MetricIncident.eviden…333 tokens truncated…raise LookupError("Shadow execution is unavailable in this workspace")
         if shadow.status != PASS or shadow.candidate_definition_id != candidate_definition_id:
             raise ValueError("A matching PASS shadow execution is required for promotion.")
         existing = (
@@ -2176,3 +2317,4 @@ class MetricTraceService:
             ],
             "attribution": job.attribution,
         }
+
