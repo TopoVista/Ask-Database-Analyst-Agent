@@ -7,6 +7,8 @@ import structlog
 import sentry_sdk
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.api import api_router
 from app.config import get_settings
@@ -14,7 +16,7 @@ from app.db_migrations import ensure_schema_current
 from app.middleware.rate_limiter import RateLimiterMiddleware
 from app.middleware.request_logger import RequestLoggerMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
-from app.models.database import dispose_engine
+from app.models.database import dispose_engine, get_engine
 from app.workers.metrictrace import MetricTraceWorker
 from app.workers.scheduler import MetricTraceScheduler
 
@@ -105,5 +107,12 @@ async def health():
 
 @app.get("/ready")
 async def readiness():
-    """Configuration readiness; database connectivity remains worker/API scoped."""
+    """Fail closed when the metadata database cannot accept a bounded probe."""
+    try:
+        async with asyncio.timeout(settings.database_connect_timeout_seconds):
+            async with get_engine().connect() as connection:
+                await connection.execute(text("SELECT 1"))
+    except Exception:
+        logger.warning("readiness_database_unavailable")
+        return JSONResponse({"status": "not_ready", "component": "metadata_database"}, status_code=503)
     return {"status": "ready", "historical_storage_backend": settings.historical_storage_backend}
