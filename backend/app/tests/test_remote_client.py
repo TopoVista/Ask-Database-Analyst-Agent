@@ -313,6 +313,27 @@ def test_remote_client_handles_incident_lifecycle_requests(monkeypatch):
     ]
 
 
+def test_remote_client_handles_incident_notification_targets(monkeypatch):
+    client = MetricTraceClient("https://metrictrace.example", "token")
+    captured = []
+
+    def request(method, path, json=None):
+        captured.append({"method": method, "path": path, "json": json})
+        if method == "GET":
+            return {"targets": [{"id": "target-1", "plugin_id": "slack", "channel": "#alerts", "is_active": True}]}
+        return {"id": "target-1", "plugin_id": "slack", "channel": "#alerts", "is_active": method == "POST"}
+
+    monkeypatch.setattr(client, "_request", request)
+    assert client.list_incident_notification_targets("workspace with space")[0]["id"] == "target-1"
+    assert client.create_incident_notification_target("workspace with space", "#alerts")["is_active"]
+    assert not client.deactivate_incident_notification_target("workspace with space", "target/1")["is_active"]
+    assert captured == [
+        {"method": "GET", "path": "/api/v1/metrictrace/incident-notification-targets?workspace_id=workspace%20with%20space", "json": None},
+        {"method": "POST", "path": "/api/v1/metrictrace/incident-notification-targets", "json": {"workspace_id": "workspace with space", "channel": "#alerts"}},
+        {"method": "DELETE", "path": "/api/v1/metrictrace/incident-notification-targets/target%2F1?workspace_id=workspace%20with%20space", "json": None},
+    ]
+
+
 def test_remote_client_sends_bounded_cdc_events(monkeypatch):
     client = MetricTraceClient("https://metrictrace.example", "token")
     captured = {}
@@ -475,3 +496,4 @@ def test_remote_cli_returns_stable_remote_error(monkeypatch, capsys):
         "ok": False,
         "error": {"code": "remote_error", "message": "Service unavailable", "status_code": 503},
     }
+
