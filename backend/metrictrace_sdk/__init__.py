@@ -24,6 +24,7 @@ from metrictrace_sdk.models import (
     StaticLineageRequest,
     StaticLineageResult,
     SourceVersionSummary,
+    WorkspaceAuditEventSummary,
 )
 
 __all__ = [
@@ -48,6 +49,7 @@ __all__ = [
     "ReceiptInvestigationResponse",
     "ReceiptInvestigationPlanResponse",
     "SourceVersionSummary",
+    "WorkspaceAuditEventSummary",
     "four_way_attribution",
     "run_local_four_way",
     "validate_metric_sql",
