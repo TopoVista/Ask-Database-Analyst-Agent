@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import ipaddress
+import socket
 from typing import Any
 from uuid import UUID
 
@@ -53,13 +54,35 @@ class ConnectionService:
 
     @staticmethod
     def _validate_external_host(host: str) -> None:
-        """Reject obvious local/private targets before opening a user-supplied DB URL."""
+        """Reject private targets, including hostnames that resolve to them.
+
+        Database credentials make the connection flow an SSRF boundary. Checking
+        only IP literals leaves an escape hatch through names such as an internal
+        service hostname, so validate every DNS result before SQLAlchemy opens a
+        socket. A DNS lookup failure is intentionally left to the normal
+        connection path, where it is reported as a user-friendly resolution
+        failure instead of changing the existing error contract.
+        """
         clean_host = host.strip().strip("[]")
         if clean_host.lower() in {"localhost", "localhost.localdomain"}:
             raise ValueError("Database host must be a publicly reachable PostgreSQL host.")
         try:
             address = ipaddress.ip_address(clean_host)
         except ValueError:
+            try:
+                resolved = socket.getaddrinfo(clean_host, None, type=socket.SOCK_STREAM)
+            except socket.gaierror:
+                return
+            addresses = {entry[4][0] for entry in resolved if entry[4]}
+            for resolved_host in addresses:
+                try:
+                    address = ipaddress.ip_address(resolved_host)
+                except ValueError:
+                    # getaddrinfo should return numeric addresses. If a platform
+                    # returns something else, do not allow it to bypass the check.
+                    raise ValueError("Database host could not be safely resolved.") from None
+                if not address.is_global:
+                    raise ValueError("Database host must not resolve to a private or loopback IP address.")
             return
         if not address.is_global:
             raise ValueError("Database host must not use a loopback or private IP address.")
@@ -259,3 +282,4 @@ class ConnectionService:
             "success": result["success"],
             "message": "Connection successful" if result["success"] else self.describe_connection_error(result["error"]),
         }
+
