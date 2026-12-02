@@ -20,6 +20,7 @@ import { CapabilityStatusPanel } from "@/components/investigation/CapabilityStat
 import { ArtifactViewer } from "@/components/investigation/ArtifactViewer";
 import { InvestigationReport } from "@/components/investigation/InvestigationReport";
 import { ReplayConfirmationCard } from "./ReplayConfirmationCard";
+import { CapabilityRoutePanel } from "./CapabilityRoutePanel";
 import { formatDate } from "@/lib/utils";
 
 const STARTER_WORKFLOWS = [
@@ -82,6 +83,7 @@ export function ChatInterface() {
     currentSteps: querySteps,
     currentResults: queryResults,
     currentDashboard: queryDashboard,
+    capabilityRoutes,
     replayCandidate,
     isSubmittingReplay,
     replaySubmissionError,
@@ -339,6 +341,8 @@ export function ChatInterface() {
                     onConfirm={handleConfirmReplay}
                   />
                 )}
+
+                {capabilityRoutes.length > 0 && <CapabilityRoutePanel routes={capabilityRoutes} />}
 
                 {/* Investigation workspace: capability plan + artifacts + report */}
                 {hasInvestigationArtifacts && (
