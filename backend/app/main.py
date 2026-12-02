@@ -5,10 +5,12 @@ from contextlib import asynccontextmanager
 
 import structlog
 import sentry_sdk
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api import api_router
 from app.config import get_settings
@@ -102,6 +104,63 @@ app.add_middleware(
 # middleware (for example the limiter) returns before an API route is reached.
 app.add_middleware(RequestLoggerMiddleware)
 app.include_router(api_router, prefix="/api")
+
+
+def _error_code(status_code: int) -> str:
+    return {
+        400: "bad_request",
+        401: "unauthenticated",
+        403: "forbidden",
+        404: "not_found",
+        409: "conflict",
+        413: "payload_too_large",
+        422: "validation_failed",
+        429: "rate_limited",
+        503: "service_unavailable",
+    }.get(status_code, "request_failed" if status_code < 500 else "internal_error")
+
+
+def _error_payload(request: Request, *, status_code: int, detail: object) -> dict[str, object]:
+    """Preserve FastAPI's `detail` while adding a stable support contract."""
+    request_id = getattr(request.state, "request_id", None)
+    error: dict[str, object] = {"code": _error_code(status_code)}
+    if request_id:
+        error["request_id"] = request_id
+    return {"detail": detail, "error": error}
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=_error_payload(request, status_code=exc.status_code, detail=exc.detail),
+        headers=exc.headers,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content=_error_payload(request, status_code=422, detail=exc.errors()),
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    request_id = getattr(request.state, "request_id", None)
+    # Do not serialize arbitrary exception text: drivers and HTTP clients can
+    # embed credentials or provider payloads in it. Correlate by request ID;
+    # Sentry (when configured) retains the protected diagnostic trace.
+    logger.error("unhandled_api_error", request_id=request_id, error_type=type(exc).__name__)
+    return JSONResponse(
+        status_code=500,
+        content=_error_payload(
+            request,
+            status_code=500,
+            detail="An unexpected server error occurred. Retry later or contact support with the request ID.",
+        ),
+    )
 
 
 @app.get("/health")
