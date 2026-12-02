@@ -65,6 +65,15 @@ class Settings(BaseSettings):
     # Uploads are temporary working files, never application persistence.
     uploads_dir: str = "/tmp/ask-database-uploads"
     max_upload_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024)
+    # Optional isolated worker services.  Leaving these blank preserves the
+    # local-first, single-service execution path.  When configured, the API
+    # uses the workers for document extraction and the assigned specialist
+    # skills without exposing them to browser clients.
+    rag_worker_url: str = ""
+    specialist_worker_urls: str = ""
+    worker_shared_token: str = ""
+    worker_timeout_seconds: float = Field(default=20.0, gt=0, le=60.0)
+    worker_max_request_bytes: int = Field(default=4 * 1024 * 1024, ge=64 * 1024, le=10 * 1024 * 1024)
     # Development adapter. Production must point this at mounted durable storage
     # or use the S3 adapter before publishing historical versions.
     historical_storage_dir: str = "./metrictrace-history"

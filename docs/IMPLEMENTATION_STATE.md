@@ -565,7 +565,35 @@ platform work that does not require unavailable infrastructure; do not claim
 logical replication, live MinIO, or distributed-worker validation until those
 services are actually exercised.
 
-The current active Render service is live. Five older `di-*` Render services
-are failed, obsolete duplicates that are not referenced by the current source
-configuration; removal requires explicit authorization because it is a cloud
-data-deletion action.
+The current active Render service is live. Five existing `di-*` Render worker
+services are retained at the operator's direction and are being restored as
+active bounded execution workers rather than deleted.
+
+## Isolated Render worker restoration (2026-12-02)
+
+- Root cause confirmed from the deployed Render settings: `di-rag-worker`
+  still starts `app.workers.rag_service`, while the four specialist services
+  start `app.workers.specialist_service`; both modules had been removed during
+  the single-service consolidation. All services remained on auto-deploy and
+  therefore failed after later commits.
+- Restored private, token-gated worker entry points. The legacy RAG service is
+  now a deterministic document-evidence parser; it does not receive database
+  credentials or perform workspace writes. The main authenticated API retains
+  authorization and persistence.
+- Added a shared deterministic document analysis function, so local document
+  ingestion and worker ingestion run the same parsing, claim extraction, and
+  evidence recommendation algorithm. The API uses `RAG_WORKER_URL` when it is
+  configured and safely falls back to its bounded local parser if the optional
+  worker is unavailable.
+- Reintroduced `SPECIALIST_WORKER_URLS` routing. Assigned specialist IDs are
+  invoked through the authenticated worker; browser clients never receive or
+  select a worker URL. Unmapped installations retain local-first execution.
+- Worker contract and regression tests passed on Windows Python 3.11:
+  `12 passed in 24.33s` (`test_worker_services`, document intelligence, and
+  specialist API tests). The worker tests verify shared-token rejection,
+  deterministic CSV extraction, assigned-specialist isolation, and successful
+  NLP execution.
+
+Next: push the restoration to `main`, observe all five Render auto-deploys,
+and verify `/health` plus the main-service-to-worker paths with the existing
+private configuration. No worker service will be deleted.

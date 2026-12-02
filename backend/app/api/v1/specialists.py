@@ -176,6 +176,30 @@ async def invoke_specialist(
 
     _enforce_direct_input_limits(body.params)
 
+    # A configured mapping assigns this specialist to an isolated Render
+    # worker.  Browser clients still call only this authenticated API, never
+    # a worker URL directly.
+    from app.services.worker_client import (
+        SpecialistWorkerClient,
+        WorkerUnavailableError,
+        specialist_worker_url,
+    )
+
+    remote_url = specialist_worker_url(specialist_id)
+    if remote_url:
+        try:
+            result = await SpecialistWorkerClient(remote_url).invoke(
+                specialist_id, body.skill, body.params
+            )
+        except WorkerUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return {
+            "specialist_id": specialist_id,
+            "skill": body.skill,
+            "result": result,
+            "execution_mode": "isolated_worker",
+        }
+
     # Only explicitly decorated skills are public. Never allow a client to
     # call an arbitrary public method (for example register or helper methods).
     instance = cls()

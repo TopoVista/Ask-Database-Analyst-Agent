@@ -131,6 +131,22 @@ class DocumentDetailRead(DocumentSummaryRead):
     evidence: list[DocumentEvidenceRead] = Field(default_factory=list)
 
 
+class DocumentAnalysisResult(BaseModel):
+    """Deterministic extraction result exchanged with the private document worker."""
+
+    filename: str
+    file_type: str
+    content_hash: str
+    pages: list[DocumentPageSchema] = Field(default_factory=list)
+    sections: list[DocumentSectionSchema] = Field(default_factory=list)
+    tables: list[DocumentTableSchema] = Field(default_factory=list)
+    document_kind: str
+    extraction_status: str
+    readiness_status: str
+    warnings: list[str] = Field(default_factory=list)
+    business_context: BusinessContextSchema
+
+
 class CapabilityStatusSchema(BaseModel):
     capability_id: str
     title: str

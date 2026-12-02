@@ -35,6 +35,7 @@ from app.models.user import User
 from app.schemas.documents import (
     BusinessContextSchema,
     DocumentDetailRead,
+    DocumentAnalysisResult,
     DocumentEvidenceRead,
     DocumentPageSchema,
     DocumentSectionSchema,
@@ -590,11 +591,117 @@ def _extract_deterministic_context(
     )
 
 
+def analyze_document_content(
+    *,
+    document_id: str,
+    filename: str,
+    raw_bytes: bytes,
+    user_question: str | None = None,
+    has_connection: bool = False,
+    has_datasets: bool = False,
+) -> DocumentAnalysisResult:
+    """Run the deterministic document pipeline without database access.
+
+    This is deliberately shared by the main API and the isolated document
+    worker so parsing, claim extraction, and evidence recommendations cannot
+    drift between execution modes.
+    """
+    safe_name = sanitize_filename(filename)
+    file_type = detect_file_type(safe_name)
+    validate_magic_bytes(file_type, raw_bytes)
+    content_hash = hashlib.sha256(raw_bytes).hexdigest()
+
+    if file_type == "pdf":
+        pages, extraction_status, readiness_status, parse_warnings = _extract_pdf_pages(raw_bytes)
+        existing_tables: list[DocumentTableSchema] = []
+    else:
+        pages, existing_tables, extraction_status, readiness_status, parse_warnings = _extract_structured_file(
+            file_type, raw_bytes
+        )
+
+    sections, tables = _detect_sections_and_tables(pages, existing_tables)
+    combined_text = "\n".join(page.extracted_text for page in pages)
+    warnings = list(dict.fromkeys([*parse_warnings, *scan_prompt_injections(combined_text)]))
+    document_kind = _classify_document(safe_name, file_type, combined_text)
+    business_context = _extract_deterministic_context(
+        document_id=document_id,
+        content_hash=content_hash,
+        filename=safe_name,
+        document_kind=document_kind,
+        pages=pages,
+        sections=sections,
+        tables=tables,
+        readiness_status=readiness_status,
+        has_connection=has_connection,
+        has_datasets=has_datasets,
+        user_question=user_question,
+    )
+    return DocumentAnalysisResult(
+        filename=safe_name,
+        file_type=file_type,
+        content_hash=content_hash,
+        pages=pages,
+        sections=sections,
+        tables=tables,
+        document_kind=document_kind,
+        extraction_status=extraction_status,
+        readiness_status=readiness_status,
+        warnings=warnings,
+        business_context=business_context,
+    )
+
+
 class DocumentIntelligenceService:
     """Workspace-scoped structured document ingestion and retrieval."""
 
     def __init__(self, db: AsyncSession):
         self.db = db
+
+    async def _analyze_document(
+        self,
+        *,
+        document_id: str,
+        filename: str,
+        raw_bytes: bytes,
+        user_question: str | None,
+        has_connection: bool,
+        has_datasets: bool,
+    ) -> DocumentAnalysisResult:
+        """Prefer the configured private worker, with a bounded local fallback."""
+        from app.config import get_settings
+        from app.services.worker_client import DocumentWorkerClient, WorkerUnavailableError
+
+        settings = get_settings()
+        if settings.rag_worker_url:
+            try:
+                return await DocumentWorkerClient(settings.rag_worker_url).analyze(
+                    document_id=document_id,
+                    filename=filename,
+                    raw_bytes=raw_bytes,
+                    user_question=user_question,
+                    has_connection=has_connection,
+                    has_datasets=has_datasets,
+                )
+            except WorkerUnavailableError as exc:
+                # Preserve document availability while making a failed optional
+                # worker observable in structured service logs.
+                logger.warning("document_worker_fallback", error=str(exc))
+
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(
+                    analyze_document_content,
+                    document_id=document_id,
+                    filename=filename,
+                    raw_bytes=raw_bytes,
+                    user_question=user_question,
+                    has_connection=has_connection,
+                    has_datasets=has_datasets,
+                ),
+                timeout=PARSING_TIMEOUT_SECONDS,
+            )
+        except TimeoutError as exc:
+            raise DocumentValidationError("Document parsing exceeded the time budget.") from exc
 
     async def ingest(
         self,
@@ -608,47 +715,26 @@ class DocumentIntelligenceService:
         has_connection: bool = False,
         has_datasets: bool = False,
     ) -> tuple[Document, DocumentDetailRead]:
-        safe_name = sanitize_filename(filename)
-        file_type = detect_file_type(safe_name)
-        validate_magic_bytes(file_type, raw_bytes)
-        content_hash = hashlib.sha256(raw_bytes).hexdigest()
         doc_id = uuid4()
-
-        def _parse_sync() -> tuple[
-            list[DocumentPageSchema], list[DocumentTableSchema], str, str, list[str]
-        ]:
-            if file_type == "pdf":
-                pages_out, ext_status, ready_status, warns = _extract_pdf_pages(raw_bytes)
-                return pages_out, [], ext_status, ready_status, warns
-            return _extract_structured_file(file_type, raw_bytes)
-
-        try:
-            pages, existing_tables, extraction_status, readiness_status, parse_warnings = await asyncio.wait_for(
-                asyncio.to_thread(_parse_sync),
-                timeout=PARSING_TIMEOUT_SECONDS,
-            )
-        except TimeoutError as exc:
-            raise DocumentValidationError("Document parsing exceeded the time budget.") from exc
-
-        sections, tables = _detect_sections_and_tables(pages, existing_tables)
-        combined_text = "\n".join(p.extracted_text for p in pages)
-        security_warnings = scan_prompt_injections(combined_text)
-        all_warnings = list(dict.fromkeys([*parse_warnings, *security_warnings]))
-        doc_kind = _classify_document(safe_name, file_type, combined_text)
-
-        business_ctx = _extract_deterministic_context(
+        analysis = await self._analyze_document(
             document_id=str(doc_id),
-            content_hash=content_hash,
-            filename=safe_name,
-            document_kind=doc_kind,
-            pages=pages,
-            sections=sections,
-            tables=tables,
-            readiness_status=readiness_status,
+            filename=filename,
+            raw_bytes=raw_bytes,
+            user_question=user_question,
             has_connection=has_connection,
             has_datasets=has_datasets,
-            user_question=user_question,
         )
+        safe_name = analysis.filename
+        file_type = analysis.file_type
+        content_hash = analysis.content_hash
+        pages = analysis.pages
+        sections = analysis.sections
+        tables = analysis.tables
+        doc_kind = analysis.document_kind
+        extraction_status = analysis.extraction_status
+        readiness_status = analysis.readiness_status
+        all_warnings = analysis.warnings
+        business_ctx = analysis.business_context
 
         doc = Document(
             id=doc_id,
