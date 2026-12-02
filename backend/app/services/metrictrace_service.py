@@ -1,5 +1,5 @@
-Warning: truncated output (original token count: 30333)
-Total output lines: 2338
+Warning: truncated output (original token count: 30934)
+Total output lines: 2390
 
 """Deterministic capture and replay service.
 
@@ -50,6 +50,7 @@ from app.models.metrictrace import (
     RegressionPolicy,
     ShadowExecution,
     Workspace,
+    WorkspaceAuditEvent,
     WorkspaceMember,
 )
 from app.models.connection import DBConnection
@@ -100,6 +101,7 @@ class MetricTraceService:
         incident = MetricIncident(workspace_id=workspace_id, title=title, evidence_fingerprint=fingerprint, evidence=evidence)
         self.db.add(incident)
         await self.db.flush()
+        self._record_audit(user, workspace_id, "incident.created", "incident", incident.id)
         await self._enqueue_incident_notifications(incident, "opened")
         return incident
 
@@ -116,6 +118,7 @@ class MetricTraceService:
         incident.transition_history = history
         incident.status = status
         await self.db.flush()
+        self._record_audit(user, incident.workspace_id, "incident.transitioned", "incident", incident.id, {"status": status})
         await self._enqueue_incident_notifications(incident, "transitioned")
         return incident
 
@@ -153,6 +156,7 @@ class MetricTraceService:
         if existing:
             existing.is_active = True
             await self.db.flush()
+            self._record_audit(user, workspace_id, "incident_notification.enabled", "incident_notification_target", existing.id, {"plugin_id": "slack", "channel": existing.channel or "incoming_webhook"})
             return existing
         target = IncidentNotificationTarget(
             workspace_id=workspace_id,
@@ -162,6 +166,7 @@ class MetricTraceService:
         )
         self.db.add(target)
         await self.db.flush()
+        self._record_audit(user, workspace_id, "incident_notification.enabled", "incident_notification_target", target.id, {"plugin_id": "slack", "channel": target.channel or "incoming_webhook"})
         return target
 
     async def incident_notification_targets_for_user(
@@ -187,7 +192,54 @@ class MetricTraceService:
             raise LookupError("Incident notification target not found")
         target.is_active = False
         await self.db.flush()
+        self._record_audit(user, workspace_id, "incident_notification.disabled", "incident_notification_target", target.id, {"plugin_id": "slack", "channel": target.channel or "incoming_webhook"})
         return target
+
+    async def workspace_audit_events_for_user(
+        self, user: User, workspace_id: UUID, limit: int
+    ) -> list[WorkspaceAuditEvent]:
+        await self._workspace_owner(user, workspace_id)
+        return list(
+            (
+                await self.db.execute(
+                    select(WorkspaceAuditEvent)
+                    .where(WorkspaceAuditEvent.workspace_id == workspace_id)
+                    .order_by(WorkspaceAuditEvent.created_at.desc())
+                    .limit(limit)
+                )
+            ).scalars()
+        )
+
+    def _record_audit(
+        self,
+        actor: User,
+        workspace_id: UUID,
+        event_type: str,
+        resource_type: str,
+        resource_id: UUID,
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
+        self.db.add(
+            WorkspaceAuditEvent(
+                workspace_id=workspace_id,
+                actor_user_id=actor.id,
+                event_type=event_type,
+                resource_type=resource_type,
+                resource_id=str(resource_id),
+                metadata_json=metadata or {},
+            )
+        )
+
+    @staticmethod
+    def _audit_event_read(event: WorkspaceAuditEvent) -> dict[str, Any]:
+        return {
+            "id": str(event.id),
+            "event_type": event.event_type,
+            "resource_type": event.resource_type,
+            "resource_id": event.resource_id,
+            "metadata": event.metadata_json,
+            "created_at": event.created_at.isoformat(),
+        }
 
     @staticmethod
     def _notification_target_read(target: IncidentNotificationTarget) -> dict[str, Any]:
@@ -1178,38 +1230,7 @@ class MetricTraceService:
                 str(path), definitions[baseline_definition_id].sql, definitions[candidate_definition_id].sql,
                 max_absolute_difference=policy.max_absolute_difference,
                 max_percent_difference=policy.max_percent_difference, allowed_roots=(str(temp_dir),),
-            )
-            contract_report = None
-            if policy.required_contract_id:
-                contract = await self.db.get(MetricContract, policy.required_contract_id)
-                if contract is None or contract.workspace_id != workspace.id:
-                    raise LookupError("Required contract is unavailable in this workspace")
-                sql_name = str(identity["table"]).lower() if identity else "source_data"
-                contract_report = evaluate_contracts(
-                    {sql_name: str(path)}, contract.contracts, allowed_roots=(str(temp_dir),)
-                )
-        contract_status = PASS if not contract_report or contract_report["summary"]["mandatory_passed"] else "FAIL"
-        status = PASS if regression["status"] == PASS and contract_status == PASS else "FAIL"
-        report = {
-            "dataset_table": identity,
-            "dataset_content_hash": dataset.content_hash,
-            "regression": regression,
-            "required_contract": (
-                {
-                    "id": str(policy.required_contract_id),
-                    "definition_hash": contract.definition_hash,
-                    "report": contract_report,
-                } if contract_report else None
-            ),
-            "policy_hash": policy.definition_hash,
-        }
-        fingerprint = hashlib.sha256(json.dumps({"policy": policy.definition_hash, "dataset": dataset.content_hash, "baseline": definitions[baseline_definition_id].normalized_sql_hash, "candidate": definitions[candidate_definition_id].normalized_sql_hash, "report": report}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        shadow = ShadowExecution(workspace_id=workspace.id, policy_id=policy.id, baseline_definition_id=baseline_definition_id, candidate_definition_id=candidate_definition_id, dataset_version_id=dataset.id, status=status, input_fingerprint=fingerprint, report=report)
-        self.db.add(shadow)
-        if status != PASS:
-            incident_evidence = {"kind": "shadow_execution", "shadow_fingerprint": fingerprint, "status": status}
-            incident_fingerprint = hashlib.sha256(json.dumps(incident_evidence, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-            incident = (await self.db.execute(select(MetricIncident).where(MetricIncident.workspace_id == workspace.id, MetricIncident.eviden…333 tokens truncated…raise LookupError("Shadow execution is unavailable in this workspace")
+    …934 tokens truncated…raise LookupError("Shadow execution is unavailable in this workspace")
         if shadow.status != PASS or shadow.candidate_definition_id != candidate_definition_id:
             raise ValueError("A matching PASS shadow execution is required for promotion.")
         existing = (
