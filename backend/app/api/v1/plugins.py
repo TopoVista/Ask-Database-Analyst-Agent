@@ -53,7 +53,7 @@ async def connect_plugin(
             metadata=payload.metadata,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=safe_error(exc, limit=200)) from exc
     plugins = await service.list_plugins(user.id)
     return next(p for p in plugins if p.id == plugin_id)
 
@@ -81,9 +81,9 @@ async def start_google_oauth(
     try:
         auth_url = service.build_google_oauth_url(user.id, plugin_id)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=safe_error(exc, limit=200)) from exc
     except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise HTTPException(status_code=503, detail=safe_error(exc, limit=200)) from exc
     return PluginOAuthStartResponse(auth_url=auth_url, plugin_id=plugin_id)
 
 
@@ -128,7 +128,7 @@ async def execute_plugin_action(
             params=payload.params,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=safe_error(exc, limit=200)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Plugin action failed: {safe_error(exc, limit=200)}") from exc
 
