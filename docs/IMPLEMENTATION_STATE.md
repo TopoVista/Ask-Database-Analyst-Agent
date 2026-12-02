@@ -46,6 +46,7 @@ licenses and notices remain unchanged.
 | System health | PARTIAL | A tenant-scoped Platform API, typed SDK, and JSON-first remote CLI return durable-job status counts, pending/running/failed totals, and the oldest pending timestamp for one workspace. The response intentionally excludes job payloads, worker identities, credentials, and error details; it is aggregate metadata, not a worker-liveness or production-SLO claim. Prometheus/OpenTelemetry export, distributed worker measurements, and the System Health frontend remain unimplemented. |
 | Outbound database connection boundary | PARTIAL | New PostgreSQL connections reject loopback, private, reserved, and link-local IP literals as well as hostnames that resolve to any such address before credentials are used. This closes the hostname-based private-network path at connection registration. It does not replace egress firewall controls, nor does it retroactively validate connections created by older versions. |
 | API rate-limit isolation | PARTIAL | The in-process rate limiter uses a one-way digest of an authenticated bearer credential rather than only the proxy-visible client IP, preventing different signed-in users from sharing the Render reverse proxy bucket. Anonymous traffic remains IP-keyed. Per-minute tracking is bounded with a shared overflow bucket to prevent memory growth from a stream of distinct credentials. This is intentionally lightweight and process-local; multi-instance/global enforcement still requires a shared store. |
+| Gateway response consistency | PARTIAL | Middleware order ensures rate-limited responses retain CORS, browser security headers, and the caller-supplied or generated request ID. The `429` body preserves the existing `detail` field and adds a stable `error.code` (`rate_limited`) plus retry duration. Other application error families still retain their existing endpoint contracts. |
 
 ## Validation baseline
 
@@ -59,6 +60,11 @@ Validation after API rate-limit isolation and memory bounding:
 
 - Gateway, connection API, and connection-service tests: `13 passed in 3.72s`.
 - Scoped Ruff over the settings, rate-limiter middleware, and tests: passed.
+
+Validation after rate-limit response correlation:
+
+- Gateway, connection API, and connection-service tests: `14 passed in 3.81s`.
+- Scoped Ruff over main application middleware, limiter, and tests: passed.
 
 Initial baseline before this capture change:
 
