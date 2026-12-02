@@ -376,6 +376,7 @@ export async function listMetricSources(workspaceId: string, token?: string | nu
 
 export interface MetricIncidentRead { id: string; title: string; status: string; evidence_fingerprint: string; transition_history: Array<{ from: string; to: string; at: string }>; created_at: string; updated_at: string; }
 export interface IncidentNotificationTarget { id: string; plugin_id: "slack"; channel: string | null; is_active: boolean; created_at: string; updated_at: string; }
+export interface WorkspaceAuditEvent { id: string; event_type: string; resource_type: string; resource_id: string; metadata: Record<string, unknown>; created_at: string; }
 export async function listMetricIncidents(workspaceId: string, token?: string | null) {
   return apiFetch<{ incidents: MetricIncidentRead[] }>(`/api/v1/metrictrace/incidents?workspace_id=${encodeURIComponent(workspaceId)}`, token);
 }
@@ -390,6 +391,9 @@ export async function createIncidentNotificationTarget(input: { workspace_id: st
 }
 export async function deactivateIncidentNotificationTarget(workspaceId: string, targetId: string, token?: string | null) {
   return apiFetch<IncidentNotificationTarget>(`/api/v1/metrictrace/incident-notification-targets/${encodeURIComponent(targetId)}?workspace_id=${encodeURIComponent(workspaceId)}`, token, { method: "DELETE" });
+}
+export async function listWorkspaceAuditEvents(workspaceId: string, limit = 20, token?: string | null) {
+  return apiFetch<{ events: WorkspaceAuditEvent[] }>(`/api/v1/metrictrace/audit-events?workspace_id=${encodeURIComponent(workspaceId)}&limit=${limit}`, token);
 }
 
 export async function createPostgresSource(input: {
