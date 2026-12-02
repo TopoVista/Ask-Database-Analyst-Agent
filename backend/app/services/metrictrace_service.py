@@ -1711,6 +1711,7 @@ class MetricTraceService:
         return {
             "dataset_versions": [
                 {"id": str(version.id), "source_id": str(source.id), "source_name": source.name,
+                 "connection_id": str(source.connection_id) if source.connection_id else None,
                  "captured_at": version.captured_at.isoformat(), "content_hash": version.content_hash}
                 for version, source in versions
             ],
