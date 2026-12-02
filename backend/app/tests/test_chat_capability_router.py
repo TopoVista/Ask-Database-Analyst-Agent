@@ -1,4 +1,4 @@
-from app.services.chat_capability_router import plan_chat_capabilities
+from app.services.chat_capability_router import plan_chat_capabilities, resolve_chat_capabilities
 
 
 def test_routes_join_audit_from_question_with_connection():
@@ -34,3 +34,56 @@ def test_default_route_is_connection_safe():
     routes = plan_chat_capabilities("What caused the revenue change?", has_connection=False)
     assert routes[0]["capability_id"] == "sql_investigation"
     assert routes[0]["status"] == "needs_connection"
+
+
+def test_resolver_selects_only_unambiguous_connection_scoped_replay_evidence():
+    routes = resolve_chat_capabilities(
+        "Run a historical replay",
+        connection_id="connection-a",
+        replay_options={
+            "dataset_versions": [
+                {"id": "v1", "source_id": "source-a", "source_name": "Orders", "connection_id": "connection-a", "captured_at": "2026-01-01T00:00:00+00:00", "content_hash": "old"},
+                {"id": "v2", "source_id": "source-a", "source_name": "Orders", "connection_id": "connection-a", "captured_at": "2026-01-02T00:00:00+00:00", "content_hash": "new"},
+                {"id": "other", "source_id": "source-b", "source_name": "Other", "connection_id": "connection-b", "captured_at": "2026-01-03T00:00:00+00:00", "content_hash": "other"},
+            ],
+            "metric_definitions": [
+                {"id": "d1", "metric_id": "metric-a", "metric_name": "Revenue", "version": "1", "sql_hash": "old"},
+                {"id": "d2", "metric_id": "metric-a", "metric_name": "Revenue", "version": "2", "sql_hash": "new"},
+            ],
+        },
+    )
+
+    route = routes[0]
+    assert route["status"] == "ready_for_confirmation"
+    assert route["requires_confirmation"] is True
+    assert route["resolved_inputs"] == {
+        "source_id": "source-a",
+        "source_name": "Orders",
+        "old_version_id": "v1",
+        "new_version_id": "v2",
+        "old_definition_id": "d1",
+        "new_definition_id": "d2",
+        "metric_id": "metric-a",
+        "metric_name": "Revenue",
+    }
+
+
+def test_resolver_refuses_to_choose_between_multiple_replay_sources():
+    routes = resolve_chat_capabilities(
+        "Run a historical replay",
+        connection_id="connection-a",
+        replay_options={
+            "dataset_versions": [
+                {"id": f"v{index}", "source_id": source_id, "source_name": source_id, "connection_id": "connection-a", "captured_at": f"2026-01-0{index}T00:00:00+00:00", "content_hash": f"h{index}"}
+                for source_id, index in (("source-a", 1), ("source-a", 2), ("source-b", 3), ("source-b", 4))
+            ],
+            "metric_definitions": [
+                {"id": "d1", "metric_id": "metric-a", "metric_name": "Revenue", "version": "1", "sql_hash": "old"},
+                {"id": "d2", "metric_id": "metric-a", "metric_name": "Revenue", "version": "2", "sql_hash": "new"},
+            ],
+        },
+    )
+
+    assert routes[0]["status"] == "needs_evidence_selection"
+    assert "will not guess" in routes[0]["reason"]
+
