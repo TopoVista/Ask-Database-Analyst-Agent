@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.core.log_safety import safe_error
 from app.models.plugin import PluginConnection
 from app.schemas.plugins import PluginActionResponse, PluginCatalogRead
 from app.services.encryption_service import EncryptionService
@@ -346,7 +347,7 @@ class PluginService:
                     {
                         "plugin_id": plugin_id,
                         "name": PLUGIN_CATALOG.get(plugin_id, {}).get("name", plugin_id),
-                        "summary": f"Skipped ({str(exc)[:120]})",
+                        "summary": f"Skipped ({safe_error(exc, limit=120)})",
                         "items": [],
                     }
                 )
@@ -727,3 +728,4 @@ class PluginService:
                     items=items,
                 )
             raise ValueError(f"Unsupported Notion action: {action}")
+
