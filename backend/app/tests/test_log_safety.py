@@ -18,3 +18,9 @@ def test_safe_error_redacts_common_connector_tokens():
     assert "xoxb-123-secret-token" not in value
     assert "ntn_abc123" not in value
 
+
+def test_safe_error_redacts_provider_tokens_inside_upstream_error_text():
+    value = safe_error('{"error": "invalid token xoxb-abc-def-123"}')
+
+    assert "xoxb-abc-def-123" not in value
+
