@@ -123,6 +123,21 @@ class IncidentNotificationTarget(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 
 
+class WorkspaceAuditEvent(Base):
+    """Append-only, tenant-scoped record of sensitive workspace operations."""
+
+    __tablename__ = "workspace_audit_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(), ForeignKey("users.id", ondelete="SET NULL"))
+    event_type: Mapped[str] = mapped_column(String(96), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class Metric(Base):
     __tablename__ = "metrics"
     __table_args__ = (UniqueConstraint("workspace_id", "name", name="uq_metric_workspace_name"),)
@@ -351,6 +366,7 @@ Index("idx_dataset_versions_source_capture", DatasetVersion.source_id, DatasetVe
 Index("idx_cdc_checkpoints_workspace", CdcCheckpoint.workspace_id)
 Index("idx_metric_incidents_workspace_status", MetricIncident.workspace_id, MetricIncident.status)
 Index("idx_incident_notification_targets_workspace_active", IncidentNotificationTarget.workspace_id, IncidentNotificationTarget.is_active)
+Index("idx_workspace_audit_events_workspace_created", WorkspaceAuditEvent.workspace_id, WorkspaceAuditEvent.created_at)
 Index("idx_metrics_workspace", Metric.workspace_id)
 Index("idx_metric_contracts_workspace_name", MetricContract.workspace_id, MetricContract.name)
 Index("idx_contract_evaluations_workspace_created", ContractEvaluation.workspace_id, ContractEvaluation.created_at)
