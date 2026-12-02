@@ -469,3 +469,47 @@ async def test_decision_receipt_binds_persisted_contract_outcomes(client):
     outcomes = receipt.json()["receipt"]["contract_outcomes"]
     assert outcomes[0]["status"] == "PASS"
     assert outcomes[0]["dataset_version_id"] == fixture["inputs"]["old_dataset_version"]
+
+
+async def test_workspace_audit_captures_governance_actions_without_sql_or_evidence(client):
+    fixture = (await client.post("/api/v1/metrictrace/demo")).json()
+    workspace_id = fixture["workspace_id"]
+    contract = await client.post(
+        "/api/v1/metrictrace/contracts",
+        json={
+            "workspace_id": workspace_id,
+            "name": "Audited revenue guard",
+            "contracts": [{"id": "positive", "type": "non_negative", "table": "source_data", "column": "amount_inr"}],
+        },
+    )
+    assert contract.status_code == 201, contract.text
+    evaluated = await client.post(
+        f"/api/v1/metrictrace/contracts/{contract.json()['contract']['id']}/evaluations",
+        json={"workspace_id": workspace_id, "dataset_version_id": fixture["inputs"]["old_dataset_version"]},
+    )
+    assert evaluated.status_code == 201, evaluated.text
+    policy = await client.post(
+        "/api/v1/metrictrace/regression-policies",
+        json={"workspace_id": workspace_id, "name": "Audited policy", "max_absolute_difference": "350000"},
+    )
+    assert policy.status_code == 201, policy.text
+    shadow = await client.post(
+        "/api/v1/metrictrace/shadow-executions",
+        json={
+            "workspace_id": workspace_id,
+            "policy_id": policy.json()["policy_id"],
+            "baseline_definition_id": fixture["inputs"]["old_definition"],
+            "candidate_definition_id": fixture["inputs"]["new_definition"],
+            "dataset_version_id": fixture["inputs"]["old_dataset_version"],
+        },
+    )
+    assert shadow.status_code == 201, shadow.text
+    audit = await client.get(f"/api/v1/metrictrace/audit-events?workspace_id={workspace_id}&limit=20")
+    assert audit.status_code == 200, audit.text
+    events = audit.json()["events"]
+    assert {event["event_type"] for event in events} >= {
+        "contract.created", "contract.evaluated", "regression_policy.created", "shadow_execution.completed"
+    }
+    assert all("SELECT" not in str(event["metadata"]) for event in events)
+    assert all("amount_inr" not in str(event["metadata"]) for event in events)
+
