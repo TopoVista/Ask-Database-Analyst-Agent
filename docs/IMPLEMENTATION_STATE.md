@@ -44,8 +44,15 @@ licenses and notices remain unchanged.
 | Document PDF analysis and intelligence | PARTIAL | `POST /api/v1/documents/ingest` and `/analyze` parse PDF, CSV, Parquet, JSON, and plain text into page-aware `Document`, `DocumentPage`, and `DocumentEvidence` records (`migration 019`), detect scanned/encrypted PDFs (`ocr_required`), scan for prompt-injection patterns, extract deterministic `BusinessContextSchema` claims with page citations, and stream `document.parsed`, `context.ready`, and `pdf_context` SSE events in both document-only and database-connected modes. `DocumentEvidencePanel` renders extracted claims and recommended capabilities in the workspace. OCR adapter for scanned PDFs remains unimplemented. |
 | Investigation planner and DAG execution | PARTIAL | `InvestigationPlanner` (`CapabilityRegistry`, deterministic DAG planner bounded to 6 tasks / 2 SQL tasks / 60s timeout) and `/api/v1/investigations` (`GET /capabilities`, `POST /`, `GET /`, `GET /{id}`, `POST /{id}/execute` SSE, `GET /{id}/report`) persist and execute `Investigation` and `InvestigationTask` records (`migration 019`). Frontend `/investigations` and `/investigations/[id]` workspaces render planned/executed DAGs and evidence-cited reports. Dataset-profiling, reconciliation, diff, and SQL capability handlers currently use deterministic stubs pending full specialist wiring. |
 | System health | PARTIAL | A tenant-scoped Platform API, typed SDK, and JSON-first remote CLI return durable-job status counts, pending/running/failed totals, and the oldest pending timestamp for one workspace. The response intentionally excludes job payloads, worker identities, credentials, and error details; it is aggregate metadata, not a worker-liveness or production-SLO claim. Prometheus/OpenTelemetry export, distributed worker measurements, and the System Health frontend remain unimplemented. |
+| Outbound database connection boundary | PARTIAL | New PostgreSQL connections reject loopback, private, reserved, and link-local IP literals as well as hostnames that resolve to any such address before credentials are used. This closes the hostname-based private-network path at connection registration. It does not replace egress firewall controls, nor does it retroactively validate connections created by older versions. |
 
 ## Validation baseline
+
+Validation after hostname-based outbound connection hardening:
+
+- Connection service/API tests: `8 passed in 0.54s`.
+- Scoped Ruff over the changed connection service and tests: passed.
+- `git diff --check`: passed.
 
 Initial baseline before this capture change:
 
@@ -598,3 +605,4 @@ active bounded execution workers rather than deleted.
 Next: push the restoration to `main`, observe all five Render auto-deploys,
 and verify `/health` plus the main-service-to-worker paths with the existing
 private configuration. No worker service will be deleted.
+
