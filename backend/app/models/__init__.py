@@ -28,6 +28,7 @@ from app.models.metrictrace import (
     ReplayCell,
     ReplayJob,
     Workspace,
+    WorkspaceAuditEvent,
     WorkspaceMember,
 )
 
