@@ -146,7 +146,11 @@ export function usePdfQuery() {
               }
               break;
             case "capability.plan": {
-              const caps = (event.data?.capabilities ?? []) as CapabilityStatus[];
+              // The document endpoint emits a bare array; older streams used
+              // an object wrapper. Support both contracts during migration.
+              const caps = Array.isArray(event.data)
+                ? (event.data as CapabilityStatus[])
+                : ((event.data as Record<string, unknown>)?.capabilities as CapabilityStatus[] ?? []);
               setCapabilities(caps);
               setCurrentSteps((prev) => [
                 ...prev,
@@ -237,3 +241,4 @@ export function usePdfQuery() {
     investigationReport,
   };
 }
+
