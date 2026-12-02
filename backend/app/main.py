@@ -87,6 +87,10 @@ app = FastAPI(
 )
 
 app.add_middleware(
+    RateLimiterMiddleware,
+)
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
     allow_origin_regex=settings.allowed_origin_regex or None,
@@ -94,9 +98,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Add this last so a request ID and access log are emitted even when an inner
+# middleware (for example the limiter) returns before an API route is reached.
 app.add_middleware(RequestLoggerMiddleware)
-app.add_middleware(RateLimiterMiddleware)
-app.add_middleware(SecurityHeadersMiddleware)
 app.include_router(api_router, prefix="/api")
 
 
@@ -116,3 +120,4 @@ async def readiness():
         logger.warning("readiness_database_unavailable")
         return JSONResponse({"status": "not_ready", "component": "metadata_database"}, status_code=503)
     return {"status": "ready", "historical_storage_backend": settings.historical_storage_backend}
+
