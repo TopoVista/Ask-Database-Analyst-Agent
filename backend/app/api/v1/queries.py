@@ -14,6 +14,7 @@ from app.models.session import QuerySession
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.query import QueryRequest
 from app.services.connection_service import ConnectionService
+from app.services.chat_capability_router import plan_chat_capabilities
 from app.services.plugin_service import PluginService
 from app.config import get_settings
 from app.services.user_service import ensure_user
@@ -84,6 +85,7 @@ async def run_query(
         final_data = None
         error_message = None
         try:
+            yield f"data: {json.dumps({'type': 'capability.plan', 'data': {'routes': plan_chat_capabilities(request.question, has_connection=True)}})}\n\n"
             if plugin_contexts:
                 yield f"data: {json.dumps({'type': 'plugin_context', 'data': {'plugins': plugin_contexts}}, default=str)}\n\n"
             async with _get_agent_semaphore():

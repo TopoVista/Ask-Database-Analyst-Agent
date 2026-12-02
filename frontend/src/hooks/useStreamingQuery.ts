@@ -53,6 +53,24 @@ export function useStreamingQuery() {
 
         await consumeEventStream(response, (event) => {
           switch (event.type) {
+            case "capability.plan": {
+              const routes = (event.data?.routes ?? []) as Array<{
+                title?: string;
+                status?: string;
+                reason?: string;
+              }>;
+              for (const route of routes) {
+                setCurrentSteps((prev) => [
+                  ...prev,
+                  {
+                    step: "capability_routing",
+                    message: `${route.title ?? "Capability"}: ${route.reason ?? route.status ?? "planned"}`,
+                    timestamp: Date.now(),
+                  },
+                ]);
+              }
+              break;
+            }
             case "plugin_context": {
               const plugins = (event.data?.plugins ?? []) as { name: string; summary: string }[];
               for (const p of plugins) {
