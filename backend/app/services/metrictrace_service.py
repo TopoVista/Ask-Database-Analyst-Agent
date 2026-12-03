@@ -1,4 +1,4 @@
-Warning: truncated output (original token count: 32502)
+Warning: truncated output (original token count: 32520)
 Total output lines: 2507
 
 """Deterministic capture and replay service.
@@ -1241,8 +1241,7 @@ class MetricTraceService:
         return policy
 
     async def execute_shadow_run(
-        self, user: User, workspace_id: UUID, policy_id: UUID, baseli…2502 tokens truncated…           "candidate_definition_id": str(candidate.id),
-            "previous_definition_id": str(active_definitions[0].id) if active_definitions else None,
+        self, user: User, workspace_id: UUID, policy_id: UUID, baseli…2520 tokens truncated…previous_definition_id": str(active_definitions[0].id) if active_definitions else None,
             "evidence_fingerprint": promotion.evidence_fingerprint,
         }
 
@@ -2098,7 +2097,7 @@ class MetricTraceService:
                 observation.duration_ms = duration
             await self.db.flush()
             return {"observation_id": str(observation.id), "status": observation.status, "duration_ms": duration}
-        except Exception as exc:
+        except Exception:
             await queue._owned(durable_job_id, worker_id, fencing_token)
             observation = (
                 await self.db.execute(
@@ -2114,12 +2113,12 @@ class MetricTraceService:
                     schedule_id=schedule_id,
                     durable_job_id=durable_job_id,
                     status="failed",
-                    warnings=[{"code": "execution_failed", "message": str(exc)[:512]}],
+                    warnings=[{"code": "execution_failed", "message": "Historical metric execution failed."}],
                 )
                 self.db.add(observation)
             else:
                 observation.status = "failed"
-                observation.warnings = [{"code": "execution_failed", "message": str(exc)[:512]}]
+                observation.warnings = [{"code": "execution_failed", "message": "Historical metric execution failed."}]
             await self.db.flush()
             raise
 
@@ -2185,8 +2184,8 @@ class MetricTraceService:
                         duration_ms=duration,
                     )
                 )
-            except Exception as exc:
-                cell.status, cell.error = "failed", str(exc)
+            except Exception:
+                cell.status, cell.error = "failed", "Replay cell execution failed."
                 job.status = "failed"
         if job.status != "failed":
             old_old = results["old_data_old_definition"]
@@ -2285,11 +2284,11 @@ class MetricTraceService:
                 return {"cell_id": str(cell_id), "status": "completed"}
             cell.result_text, cell.duration_ms, cell.status, cell.error = result, duration, "completed", None
             self.db.add(MetricObservation(definition_id=cell.definition_id, dataset_version_id=cell.dataset_version_id, result_text=result, status="completed", duration_ms=duration))
-        except Exception as exc:
+        except Exception:
             await queue._owned(cell.durable_job_id, worker_id, fencing_token)
             failed = await self.db.get(ReplayCell, cell_id, with_for_update=True)
             if failed is not None:
-                failed.status, failed.error = "failed", str(exc)
+                failed.status, failed.error = "failed", "Replay cell execution failed."
             raise
         await self._finalize_replay(cell.replay_job_id)
         return {"cell_id": str(cell.id), "status": cell.status, "duration_ms": cell.duration_ms}
