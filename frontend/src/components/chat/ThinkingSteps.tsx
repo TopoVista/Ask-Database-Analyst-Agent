@@ -13,6 +13,13 @@ const STEP_META: Record<string, { icon: React.ElementType; label: string; color:
   sql_generation:        { icon: Search,    label: "SQL generation",       color: "text-accent", bg: "bg-accent/10", border: "border-accent/25" },
   sql_correction:        { icon: Zap,       label: "SQL correction",       color: "text-warning", bg: "bg-warning/10", border: "border-warning/25" },
   result_analysis:       { icon: BarChart2, label: "Result analysis",      color: "text-blue",   bg: "bg-blue/10",   border: "border-blue/25"   },
+  specialist_routing:    { icon: Cpu,       label: "Specialist routing",   color: "text-purple", bg: "bg-purple/10", border: "border-purple/25" },
+  specialist_timeseries: { icon: BarChart2, label: "Forecast analysis",    color: "text-blue",   bg: "bg-blue/10",   border: "border-blue/25"   },
+  specialist_anomaly:    { icon: Search,    label: "Anomaly analysis",     color: "text-warning", bg: "bg-warning/10", border: "border-warning/25" },
+  specialist_nlp:        { icon: Brain,     label: "Text analysis",        color: "text-purple", bg: "bg-purple/10", border: "border-purple/25" },
+  specialist_ml:         { icon: Cpu,       label: "Model analysis",       color: "text-info",   bg: "bg-info/10",   border: "border-info/25" },
+  specialist_causal:     { icon: Lightbulb, label: "Causal analysis",      color: "text-info",   bg: "bg-info/10",   border: "border-info/25" },
+  specialist_dashboard:  { icon: BarChart2, label: "Dashboard analysis",   color: "text-blue",   bg: "bg-blue/10",   border: "border-blue/25"   },
   hypothesis_generation: { icon: Lightbulb, label: "Hypothesis",           color: "text-success", bg: "bg-success/10", border: "border-success/25" },
   insight_generation:    { icon: Lightbulb, label: "Insight",              color: "text-success", bg: "bg-success/10", border: "border-success/25" },
 };
@@ -93,3 +100,4 @@ export function ThinkingSteps({ steps }: { steps: AgentStep[] }) {
     </div>
   );
 }
+
