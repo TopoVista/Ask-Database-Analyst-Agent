@@ -33,6 +33,64 @@ _ROUTES: tuple[tuple[str, str, tuple[str, ...], bool], ...] = (
     ("specialists", "Specialist analysis", ("sentiment", "anomaly", "predict", "forecast", "dashboard"), False),
 )
 
+# A recommendation is deliberately not an invocation.  The chat caller must
+# enable a connected source before its read-only context is fetched, and any
+# state-changing connector action remains behind its dedicated confirmation.
+_PLUGIN_SIGNALS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("gmail", "Gmail", ("email", "emails", "inbox", "customer message", "customer complaint")),
+    ("gcalendar", "Google Calendar", ("calendar", "meeting", "launch", "release", "deployment", "schedule")),
+    ("gsheets", "Google Sheets", ("spreadsheet", "sheet", "target", "budget", "forecast")),
+    ("gdrive", "Google Drive", ("drive", "pdf", "report", "document", "csv file")),
+    ("slack", "Slack", ("slack", "incident thread", "channel", "team discussion")),
+    ("notion", "Notion", ("notion", "postmortem", "runbook", "metric definition", "documentation")),
+)
+
+
+def plan_plugin_recommendations(
+    question: str,
+    *,
+    plugins: list[dict[str, object]],
+) -> list[dict[str, object]]:
+    """Suggest relevant connector evidence without enabling or querying it.
+
+    ``plugins`` is intentionally reduced to catalog metadata/status before it
+    reaches this pure domain function.  Credentials and connector responses
+    never influence recommendation selection.
+    """
+    normalized = " ".join(question.casefold().split())
+    by_id = {
+        str(plugin.get("id")): plugin
+        for plugin in plugins
+        if isinstance(plugin.get("id"), str)
+    }
+    recommendations: list[dict[str, object]] = []
+    for plugin_id, title, triggers in _PLUGIN_SIGNALS:
+        if not any(trigger in normalized for trigger in triggers):
+            continue
+        plugin = by_id.get(plugin_id, {})
+        connected = bool(plugin.get("connected"))
+        enabled = bool(plugin.get("enabled"))
+        if connected and enabled:
+            # It is already part of the bounded read-only context request.
+            continue
+        status = "available_to_enable" if connected else "available_to_connect"
+        recommendations.append(
+            {
+                "plugin_id": plugin_id,
+                "title": title,
+                "status": status,
+                "reason": (
+                    f"{title} may provide corroborating evidence for this question. "
+                    + (
+                        "Enable it in chat to include bounded read-only context."
+                        if connected
+                        else "Connect it first; MetricTrace will not access it automatically."
+                    )
+                ),
+            }
+        )
+    return recommendations
+
 
 def plan_chat_capabilities(
     question: str,
