@@ -152,7 +152,27 @@ function SkillForm({ inputs, values, onChange, onUpload: suppliedUpload }: { inp
   })}</div>;
 }
 
-function SpecialistList({ specialists, selectedId, loading, error, onSelect }: { specialists: SpecialistInfo[]; selectedId: string | null; loading: boolean; error: string | null; onSelect: (id: string) => void }) { return <Card><CardHeader className="pb-5"><CardTitle>Available specialists</CardTitle><CardDescription className="mt-1">Direct skills accept your guided input. Pipeline roles are selected automatically in chat.</CardDescription></CardHeader><CardContent className="max-h-[680px] space-y-3 overflow-y-auto pt-0">{loading ? <p className="text-sm text-muted-fg">Loading...</p> : error ? <p className="rounded-[6px] bg-red-500/10 p-3 text-sm text-red-400">Could not load specialists: {error}</p> : specialists.map((item) => <button key={item.id} onClick={() => onSelect(item.id)} className={`w-full rounded-[6px] border p-4 text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(0,0,0,0.16)] ${selectedId === item.id ? "border-white/20 bg-white/10" : "border-border bg-panel-secondary hover:border-white/20 hover:bg-white/5"}`}><div className="flex items-center justify-between gap-2"><p className="font-medium text-fg">{item.name}</p><Badge className={item.available ? "border-success/40 bg-success/10 text-success" : "border-border bg-white/6 text-fg/60"}>{item.available ? "Ready" : "Offline"}</Badge></div><div className="mt-2 flex flex-wrap gap-1.5"><Badge variant={item.direct_invocation ? "accent" : "outline"}>{item.direct_invocation ? "Direct workbench" : "Automatic in chat"}</Badge>{item.skills.length > 0 && <Badge variant="outline">{item.skills.length} skill{item.skills.length === 1 ? "" : "s"}</Badge>}</div><p className="mt-2 text-xs text-muted-fg line-clamp-2">{item.description}</p></button>)}</CardContent></Card>; }
+function executionPreferenceLabel(preference: SpecialistInfo["execution_preference"]) {
+  if (preference === "isolated_worker") return "Render worker preferred";
+  if (preference === "pipeline") return "Chat pipeline";
+  return "Local execution";
+}
+
+function SpecialistList({ specialists, selectedId, loading, error, onSelect }: { specialists: SpecialistInfo[]; selectedId: string | null; loading: boolean; error: string | null; onSelect: (id: string) => void }) {
+  return <Card>
+    <CardHeader className="pb-5">
+      <CardTitle>Available specialists</CardTitle>
+      <CardDescription className="mt-1">Direct skills accept your guided input. Pipeline roles are selected automatically in chat.</CardDescription>
+    </CardHeader>
+    <CardContent className="max-h-[680px] space-y-3 overflow-y-auto pt-0">
+      {loading ? <p className="text-sm text-muted-fg">Loading...</p> : error ? <p className="rounded-[6px] bg-red-500/10 p-3 text-sm text-red-400">Could not load specialists: {error}</p> : specialists.map((item) => <button key={item.id} onClick={() => onSelect(item.id)} className={`w-full rounded-[6px] border p-4 text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(0,0,0,0.16)] ${selectedId === item.id ? "border-white/20 bg-white/10" : "border-border bg-panel-secondary hover:border-white/20 hover:bg-white/5"}`}>
+        <div className="flex items-center justify-between gap-2"><p className="font-medium text-fg">{item.name}</p><Badge className={item.available ? "border-success/40 bg-success/10 text-success" : "border-border bg-white/6 text-fg/60"}>{item.available ? "Ready" : "Offline"}</Badge></div>
+        <div className="mt-2 flex flex-wrap gap-1.5"><Badge variant={item.direct_invocation ? "accent" : "outline"}>{item.direct_invocation ? "Direct workbench" : "Automatic in chat"}</Badge><Badge variant="outline">{executionPreferenceLabel(item.execution_preference)}</Badge>{item.skills.length > 0 && <Badge variant="outline">{item.skills.length} skill{item.skills.length === 1 ? "" : "s"}</Badge>}</div>
+        <p className="mt-2 text-xs text-muted-fg line-clamp-2">{item.description}</p>
+      </button>)}
+    </CardContent>
+  </Card>;
+}
 function Metric({ label, value, icon: Icon }: { label: string; value: string; icon: React.ComponentType<{ className?: string }> }) { return <div className="rounded-[6px] border border-border bg-panel-secondary px-4 py-3 transition duration-200 hover:-translate-y-0.5 hover:border-white/20"><div className="flex items-center gap-2"><Icon className="h-4 w-4 text-accent"/><span className="text-[10px] uppercase tracking-[0.2em] text-muted-fg">{label}</span></div><p className="mt-2 text-sm font-semibold text-fg">{value}</p></div>; }
 function ExecutionModeBadge({ mode }: { mode: "isolated_worker" | "local" | "local_fallback" | null }) { const label = mode === "isolated_worker" ? "Executed in isolated Render worker" : mode === "local_fallback" ? "Executed locally after worker fallback" : "Executed locally"; const className = mode === "isolated_worker" ? "border-info/30 bg-info/10 text-info" : mode === "local_fallback" ? "border-warning/30 bg-warning/10 text-warning" : "border-border bg-white/6 text-fg-secondary"; return <div className="flex items-center gap-2"><Badge className={className}>Execution</Badge><span className="text-xs text-muted-fg">{label}</span></div>; }
 function Result({ value }: { value: unknown }) { return <pre className="overflow-x-auto rounded-[6px] border border-border bg-[rgba(8,14,24,0.92)] p-4 text-xs leading-5 text-fg/90">{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>; }
