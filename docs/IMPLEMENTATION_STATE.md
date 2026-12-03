@@ -789,3 +789,14 @@ private configuration. No worker service will be deleted.
 - This prevents a valid connection owner from appending query history to
   another user's session or to a different connection's conversation. The
   targeted session/API/document/routing regression suite passed: `20 passed`.
+
+## Streaming chat history durability (2026-12-03)
+
+- A newly created or reused chat session is now committed before its SSE
+  investigation starts. The stream writes `QueryHistory` through a separate
+  short-lived metadata session, so this ordering makes the parent session
+  visible before PostgreSQL evaluates the history foreign key.
+- The regression opens that independent session during a live mocked stream
+  and verifies it can resolve the parent session before the final history row
+  is written. Targeted query/session/document/routing tests passed: `21
+  passed` on Windows Python 3.11; scoped Ruff passed.
