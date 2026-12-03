@@ -885,3 +885,14 @@ private configuration. No worker service will be deleted.
   only request-counting is exempt.
 - Focused health, header, metrics, and rate-limit coverage passed: `12 passed`
   on Windows Python 3.11; scoped Ruff passed.
+
+## Specialist routing clarity (2026-12-04)
+
+- The streamed specialist plan now declares whether each selected role is a
+  core chat stage, a data-eligible analysis, or a dedicated-workspace
+  capability. Data specialists disclose the exact bounded result shape they
+  need before they can run; the interface no longer presents a core role as a
+  skipped specialist result.
+- Focused specialist-routing and query API regressions passed: `8 passed` on
+  Windows Python 3.11; scoped Ruff passed. Frontend lint, TypeScript checking,
+  and the production build passed on Windows Node/Next.js.
