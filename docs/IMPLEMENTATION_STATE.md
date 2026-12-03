@@ -716,3 +716,14 @@ private configuration. No worker service will be deleted.
   Source validation is not deployment validation; no manual Render/Vercel
   deployment was triggered in this observation.
 
+## Render blueprint readiness alignment (2026-12-03)
+
+- The committed free-tier web-service blueprint now uses `/ready` as the
+  platform health check. It verifies that the managed metadata database can
+  accept a bounded `SELECT 1`, while `/health` remains a lightweight liveness
+  endpoint for external diagnostics.
+- `OPENAI_API_KEY` is explicitly optional in the deployment documentation and
+  blueprint. The existing deterministic local-first fallback remains the
+  keyless execution route. This source change did not trigger a manual Render
+  deployment or create another service.
+
