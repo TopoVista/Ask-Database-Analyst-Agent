@@ -37,6 +37,62 @@ const BLOCKED_RESPONSE_HEADERS = new Set([
 ]);
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const DEFAULT_PROXY_BODY_LIMIT = 24 * 1024 * 1024;
+const MIN_PROXY_BODY_LIMIT = 1024 * 1024;
+const MAX_PROXY_BODY_LIMIT = 32 * 1024 * 1024;
+
+class ProxyBodyError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string) {
+    super(message);
+  }
+}
+
+function proxyBodyLimit() {
+  const configured = Number(process.env.MAX_PROXY_BODY_BYTES ?? DEFAULT_PROXY_BODY_LIMIT);
+  return Number.isSafeInteger(configured) && configured >= MIN_PROXY_BODY_LIMIT && configured <= MAX_PROXY_BODY_LIMIT
+    ? configured
+    : DEFAULT_PROXY_BODY_LIMIT;
+}
+
+async function readBoundedBody(request: NextRequest): Promise<ArrayBuffer | undefined> {
+  if (request.method === "GET" || request.method === "HEAD" || !request.body) {
+    return undefined;
+  }
+
+  const limit = proxyBodyLimit();
+  const header = request.headers.get("content-length");
+  if (header) {
+    const declared = Number(header);
+    if (!Number.isSafeInteger(declared) || declared < 0) {
+      throw new ProxyBodyError(400, "bad_request", "Invalid Content-Length header.");
+    }
+    if (declared > limit) {
+      throw new ProxyBodyError(413, "payload_too_large", "Request body exceeds the configured limit.");
+    }
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    received += value.byteLength;
+    if (received > limit) {
+      await reader.cancel();
+      throw new ProxyBodyError(413, "payload_too_large", "Request body exceeds the configured limit.");
+    }
+    chunks.push(value);
+  }
+
+  const body = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body.buffer;
+}
 
 function buildUpstreamHeaders(request: NextRequest) {
   const headers = new Headers();
@@ -158,12 +214,8 @@ async function proxy(request: NextRequest, { params }: RouteContext) {
   const targetUrl = `${BACKEND_API_URL}/api/${upstreamPath}${request.nextUrl.search}`;
   const headers = buildUpstreamHeaders(request);
 
-  let bodyBuffer: ArrayBuffer | undefined;
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    bodyBuffer = await request.arrayBuffer();
-  }
-
   try {
+    const bodyBuffer = await readBoundedBody(request);
     const response = await fetchWithMethodPreservingRedirects(
       targetUrl,
       request.method,
@@ -180,6 +232,12 @@ async function proxy(request: NextRequest, { params }: RouteContext) {
       headers: clientHeaders,
     });
   } catch (error) {
+    if (error instanceof ProxyBodyError) {
+      return Response.json(
+        { detail: error.message, error: { code: error.code } },
+        { status: error.status },
+      );
+    }
     if (error instanceof DOMException && error.name === "AbortError") {
       return Response.json({ detail: "Request cancelled." }, { status: 499 });
     }
