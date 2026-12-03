@@ -21,6 +21,7 @@ import { ArtifactViewer } from "@/components/investigation/ArtifactViewer";
 import { InvestigationReport } from "@/components/investigation/InvestigationReport";
 import { ReplayConfirmationCard } from "./ReplayConfirmationCard";
 import { CapabilityRoutePanel } from "./CapabilityRoutePanel";
+import { PluginRecommendationPanel } from "./PluginRecommendationPanel";
 import { formatDate } from "@/lib/utils";
 
 const STARTER_WORKFLOWS = [
@@ -84,6 +85,7 @@ export function ChatInterface() {
     currentResults: queryResults,
     currentDashboard: queryDashboard,
     capabilityRoutes,
+    pluginRecommendations,
     replayCandidate,
     isSubmittingReplay,
     replaySubmissionError,
@@ -343,6 +345,11 @@ export function ChatInterface() {
                 )}
 
                 {capabilityRoutes.length > 0 && <CapabilityRoutePanel routes={capabilityRoutes} />}
+
+                <PluginRecommendationPanel
+                  recommendations={pluginRecommendations}
+                  onOpenPlugins={() => window.dispatchEvent(new Event("metrictrace:open-plugins"))}
+                />
 
                 {/* Investigation workspace: capability plan + artifacts + report */}
                 {hasInvestigationArtifacts && (
