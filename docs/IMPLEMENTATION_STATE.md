@@ -779,3 +779,14 @@ private configuration. No worker service will be deleted.
 - Focused redaction, specialist-routing, and capability-routing tests passed:
   `20 passed` on Windows Python 3.11.
 
+## Chat session tenant isolation (2026-12-03)
+
+- Added a single tenant-scoped session resolver for both chat-query and
+  document-investigation endpoints. Reusing a browser-provided session UUID
+  now requires an exact match on both its user owner and its authorized
+  connection; mismatches return the same non-enumerating `404` as an unknown
+  session.
+- This prevents a valid connection owner from appending query history to
+  another user's session or to a different connection's conversation. The
+  targeted session/API/document/routing regression suite passed: `20 passed`.
+
