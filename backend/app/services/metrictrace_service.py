@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 32520)
-Total output lines: 2507
-
 """Deterministic capture and replay service.
 
 This module intentionally contains no LLM dependency. It is the authority for
@@ -303,7 +300,13 @@ class MetricTraceService:
             params["channel"] = target.channel
         try:
             result = await PluginService(self.db).execute_action(
-                target.owner_user_id, "slack", "post_message", params
+                target.owner_user_id,
+                "slack",
+                "post_message",
+                params,
+                # Creating and retaining an active destination is the
+                # owner's explicit durable authorization for lifecycle alerts.
+                state_change_authorized=True,
             )
         except Exception as exc:
             # Queue state may be visible to workspace members; never store
@@ -1241,7 +1244,151 @@ class MetricTraceService:
         return policy
 
     async def execute_shadow_run(
-        self, user: User, workspace_id: UUID, policy_id: UUID, baseli…2520 tokens truncated…previous_definition_id": str(active_definitions[0].id) if active_definitions else None,
+        self, user: User, workspace_id: UUID, policy_id: UUID, baseline_definition_id: UUID,
+        candidate_definition_id: UUID, dataset_version_id: UUID, table: CaptureTable | None = None,
+    ) -> dict[str, Any]:
+        """Run and persist one candidate gate against exact tenant-owned evidence."""
+        workspace = await self._workspace_writer(user, workspace_id)
+        policy = await self.db.get(RegressionPolicy, policy_id)
+        if policy is None or policy.workspace_id != workspace.id:
+            raise LookupError("Regression policy is unavailable in this workspace")
+        definitions = {item.id: item for item in (await self.db.execute(
+            select(MetricDefinition).join(Metric).where(
+                MetricDefinition.id.in_([baseline_definition_id, candidate_definition_id]), Metric.workspace_id == workspace.id
+            )
+        )).scalars()}
+        if set(definitions) != {baseline_definition_id, candidate_definition_id}:
+            raise LookupError("Metric definitions are unavailable in this workspace")
+        if definitions[baseline_definition_id].metric_id != definitions[candidate_definition_id].metric_id:
+            raise ValueError("Shadow definitions must belong to the same metric")
+        dataset = (await self.db.execute(select(DatasetVersion).join(MetricSource).where(
+            DatasetVersion.id == dataset_version_id, DatasetVersion.status == "ready", MetricSource.workspace_id == workspace.id
+        ))).scalars().first()
+        if dataset is None:
+            raise LookupError("Dataset version is unavailable in this workspace")
+        store = snapshot_store_from_settings(get_settings())
+        with tempfile.TemporaryDirectory(prefix="metrictrace-shadow-") as raw_temp:
+            temp_dir = Path(raw_temp)
+            path, identity = self._materialize_diff_object(store, workspace.id, dataset, table, temp_dir, "dataset")
+            regression = check_sql_regression(
+                str(path), definitions[baseline_definition_id].sql, definitions[candidate_definition_id].sql,
+                max_absolute_difference=policy.max_absolute_difference,
+                max_percent_difference=policy.max_percent_difference, allowed_roots=(str(temp_dir),),
+            )
+            contract_report = None
+            if policy.required_contract_id:
+                contract = await self.db.get(MetricContract, policy.required_contract_id)
+                if contract is None or contract.workspace_id != workspace.id:
+                    raise LookupError("Required contract is unavailable in this workspace")
+                sql_name = str(identity["table"]).lower() if identity else "source_data"
+                contract_report = evaluate_contracts(
+                    {sql_name: str(path)}, contract.contracts, allowed_roots=(str(temp_dir),)
+                )
+        contract_status = PASS if not contract_report or contract_report["summary"]["mandatory_passed"] else "FAIL"
+        status = PASS if regression["status"] == PASS and contract_status == PASS else "FAIL"
+        report = {
+            "dataset_table": identity,
+            "dataset_content_hash": dataset.content_hash,
+            "regression": regression,
+            "required_contract": (
+                {
+                    "id": str(policy.required_contract_id),
+                    "definition_hash": contract.definition_hash,
+                    "report": contract_report,
+                } if contract_report else None
+            ),
+            "policy_hash": policy.definition_hash,
+        }
+        fingerprint = hashlib.sha256(json.dumps({"policy": policy.definition_hash, "dataset": dataset.content_hash, "baseline": definitions[baseline_definition_id].normalized_sql_hash, "candidate": definitions[candidate_definition_id].normalized_sql_hash, "report": report}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        shadow = ShadowExecution(workspace_id=workspace.id, policy_id=policy.id, baseline_definition_id=baseline_definition_id, candidate_definition_id=candidate_definition_id, dataset_version_id=dataset.id, status=status, input_fingerprint=fingerprint, report=report)
+        self.db.add(shadow)
+        if status != PASS:
+            incident_evidence = {"kind": "shadow_execution", "shadow_fingerprint": fingerprint, "status": status}
+            incident_fingerprint = hashlib.sha256(json.dumps(incident_evidence, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            incident = (await self.db.execute(select(MetricIncident).where(MetricIncident.workspace_id == workspace.id, MetricIncident.evidence_fingerprint == incident_fingerprint))).scalars().first()
+            if incident is None:
+                self.db.add(MetricIncident(workspace_id=workspace.id, title="Shadow regression gate failed", evidence_fingerprint=incident_fingerprint, evidence=incident_evidence))
+            elif incident.status == "RESOLVED":
+                incident.status = "REOPENED"
+        await self.db.flush()
+        self._record_audit(
+            user, workspace.id, "shadow_execution.completed", "shadow_execution", shadow.id,
+            {"policy_id": str(policy.id), "dataset_version_id": str(dataset.id), "status": status, "input_fingerprint": fingerprint},
+        )
+        return {"id": str(shadow.id), "status": shadow.status, "policy_id": str(policy.id), "input_fingerprint": fingerprint, "report": report}
+
+    async def promote_metric_definition(
+        self, user: User, workspace_id: UUID, candidate_definition_id: UUID, shadow_execution_id: UUID
+    ) -> dict[str, str | None]:
+        """Activate a candidate only when its immutable PASS evidence remains current.
+
+        The definition, policy, optional contract, and snapshot IDs are all read
+        from the one-use shadow record rather than trusting client-supplied
+        copies. The active-state change and its receipt share the request
+        transaction.
+        """
+        workspace = await self._workspace_owner(user, workspace_id)
+        shadow = await self.db.get(ShadowExecution, shadow_execution_id, with_for_update=True)
+        if shadow is None or shadow.workspace_id != workspace.id:
+            raise LookupError("Shadow execution is unavailable in this workspace")
+        if shadow.status != PASS or shadow.candidate_definition_id != candidate_definition_id:
+            raise ValueError("A matching PASS shadow execution is required for promotion.")
+        existing = (
+            await self.db.execute(select(MetricPromotion.id).where(MetricPromotion.shadow_execution_id == shadow.id))
+        ).scalar_one_or_none()
+        if existing:
+            raise ValueError("This shadow execution has already authorized a promotion.")
+        policy = await self.db.get(RegressionPolicy, shadow.policy_id)
+        candidate = await self.db.get(MetricDefinition, candidate_definition_id, with_for_update=True)
+        dataset = await self.db.get(DatasetVersion, shadow.dataset_version_id)
+        if policy is None or candidate is None or dataset is None:
+            raise ValueError("Promotion evidence is stale because a required binding is unavailable.")
+        if candidate.lifecycle_state != "candidate":
+            raise ValueError("Promotion evidence is stale because the definition is no longer a candidate.")
+        metric = await self.db.get(Metric, candidate.metric_id)
+        if metric is None or metric.workspace_id != workspace.id:
+            raise LookupError("Candidate definition is unavailable in this workspace")
+        report = shadow.report
+        if report.get("policy_hash") != policy.definition_hash or report.get("regression", {}).get("status") != PASS:
+            raise ValueError("Promotion evidence is stale because the regression policy binding changed.")
+        if dataset.content_hash != report.get("dataset_content_hash"):
+            raise ValueError("Promotion evidence is stale because the dataset binding changed.")
+        required_contract = report.get("required_contract")
+        if policy.required_contract_id:
+            contract = await self.db.get(MetricContract, policy.required_contract_id)
+            if not contract or not required_contract or required_contract.get("id") != str(contract.id) or required_contract.get("definition_hash") != contract.definition_hash:
+                raise ValueError("Promotion evidence is stale because the contract binding changed.")
+            if not required_contract["report"]["summary"]["mandatory_passed"]:
+                raise ValueError("Promotion evidence does not satisfy the required contract.")
+        elif required_contract is not None:
+            raise ValueError("Promotion evidence is stale because its contract policy binding changed.")
+        active_definitions = list((await self.db.execute(
+            select(MetricDefinition).where(
+                MetricDefinition.metric_id == metric.id,
+                MetricDefinition.lifecycle_state == "active",
+            ).with_for_update()
+        )).scalars())
+        for definition in active_definitions:
+            definition.lifecycle_state = "superseded"
+        candidate.lifecycle_state = "active"
+        promotion = MetricPromotion(
+            workspace_id=workspace.id,
+            metric_id=metric.id,
+            candidate_definition_id=candidate.id,
+            previous_definition_id=active_definitions[0].id if active_definitions else None,
+            shadow_execution_id=shadow.id,
+            evidence_fingerprint=shadow.input_fingerprint,
+        )
+        self.db.add(promotion)
+        await self.db.flush()
+        self._record_audit(
+            user, workspace.id, "metric_definition.promoted", "metric_promotion", promotion.id,
+            {"candidate_definition_id": str(candidate.id), "shadow_execution_id": str(shadow.id), "evidence_fingerprint": promotion.evidence_fingerprint},
+        )
+        return {
+            "promotion_id": str(promotion.id),
+            "candidate_definition_id": str(candidate.id),
+            "previous_definition_id": str(active_definitions[0].id) if active_definitions else None,
             "evidence_fingerprint": promotion.evidence_fingerprint,
         }
 
@@ -2363,4 +2510,3 @@ class MetricTraceService:
             ],
             "attribution": job.attribution,
         }
-
