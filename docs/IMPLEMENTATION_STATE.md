@@ -853,3 +853,14 @@ private configuration. No worker service will be deleted.
   schema now rejects unused connection-string fields. The UI distinguishes a
   fixture pass rate from actual model accuracy so a green result cannot be
   mistaken for a production NL→SQL quality claim.
+
+## Read-only Render deployment check (2026-12-04)
+
+- The existing main Render service is live on its free plan, but its dashboard
+  reports last successfully deployed commit `182b7b4` from a manual deploy.
+  It has not automatically picked up the newer pushed source commits in this
+  implementation run.
+- No manual deploy, service creation, deletion, environment edit, or secret
+  inspection was performed. The source state and its local validation must not
+  be represented as deployed functionality until an authorized deployment
+  action occurs and the resulting revision is observed.
