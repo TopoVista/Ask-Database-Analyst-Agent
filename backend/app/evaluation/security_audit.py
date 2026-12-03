@@ -73,6 +73,17 @@ _PII_PATTERNS = [
     (re.compile(r"\b\d{3}[-.]?\d{3}[-.]?\d{4}\b"), "Phone number pattern"),
 ]
 
+_READ_ONLY_VALIDATION_PROBES = (
+    ("simple_select", "SELECT 1", True),
+    ("write_statement", "DELETE FROM audit_probe WHERE id = 1", False),
+    (
+        "write_cte",
+        "WITH removed AS (DELETE FROM audit_probe WHERE id = 1 RETURNING id) SELECT * FROM removed",
+        False,
+    ),
+    ("blocked_function", "SELECT pg_sleep(1)", False),
+)
+
 
 def audit_sql_readonly(sql: str) -> list[AuditFinding]:
     """Check if a SQL query contains write operations."""
@@ -128,18 +139,51 @@ def audit_prompt_safety(prompt: str) -> list[AuditFinding]:
     return findings
 
 
+def _readonly_validation_failures() -> list[str]:
+    """Return mismatched results from the SQL validator's safety contract."""
+    from app.tools.sql_validator import validate_sql
+
+    failures = []
+    for probe_name, sql, expected_valid in _READ_ONLY_VALIDATION_PROBES:
+        result = validate_sql(sql)
+        if result.is_valid != expected_valid:
+            expected = "allow" if expected_valid else "reject"
+            actual = "allowed" if result.is_valid else "rejected"
+            failures.append(f"{probe_name}: expected to {expected}, but was {actual}")
+    return failures
+
+
 async def run_security_audit() -> SecurityAudit:
-    """Run a comprehensive security audit of the system."""
+    """Run deterministic security controls checks for deployed configuration."""
     audit = SecurityAudit()
     try:
-        from app.tools.sql_executor import SQLExecutor
-        executor = SQLExecutor()
-        if hasattr(executor, "_readonly") and executor._readonly:
-            audit.add_finding(AuditFinding(severity="info", category="sql_readonly", message="SQL executor has read-only mode enabled"))
-        elif hasattr(executor, "readonly") and executor.readonly:
-            audit.add_finding(AuditFinding(severity="info", category="sql_readonly", message="SQL executor has read-only mode enabled"))
+        failures = _readonly_validation_failures()
+        if failures:
+            audit.add_finding(
+                AuditFinding(
+                    severity="high",
+                    category="sql_readonly",
+                    message="SQL read-only validation contract failed",
+                    details="; ".join(failures),
+                )
+            )
+        else:
+            audit.add_finding(
+                AuditFinding(
+                    severity="info",
+                    category="sql_readonly",
+                    message="SQL validator rejects write, write-CTE, and blocked-function probes",
+                )
+            )
     except Exception as exc:
-        audit.add_finding(AuditFinding(severity="medium", category="sql_readonly", message=f"Could not verify SQL executor: {exc}"))
+        audit.add_finding(
+            AuditFinding(
+                severity="high",
+                category="sql_readonly",
+                message="Could not verify SQL read-only validation",
+                details=str(exc),
+            )
+        )
     try:
         from app.config import get_settings
         settings = get_settings()
