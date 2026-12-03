@@ -107,6 +107,7 @@ export interface SpecialistInfo {
   tools: string[];
   available: boolean;
   direct_invocation: boolean;
+  execution_preference?: "isolated_worker" | "local" | "pipeline";
   skills: string[];
   skill_inputs?: Record<string, SpecialistInput[]>;
 }
