@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Brain, Loader2, Play, Wrench } from "lucide-react";
+import { Brain, CheckCircle2, Database, Loader2, MessageSquareText, Play, Wrench } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { invokeSpecialist, listSpecialists, type SpecialistInfo, type SpecialistInput } from "@/lib/api";
@@ -93,6 +93,7 @@ export default function SpecialistsPage() {
   const [skill, setSkill] = useState("");
   const [values, setValues] = useState<Values>({});
   const [result, setResult] = useState<unknown>(null);
+  const [executionMode, setExecutionMode] = useState<"isolated_worker" | "local" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [invoking, setInvoking] = useState(false);
   const query = useQuery({ queryKey: ["specialists"], queryFn: async () => listSpecialists(await getToken()), enabled: isLoaded && Boolean(userId), retry: 1 });
@@ -102,13 +103,17 @@ export default function SpecialistsPage() {
 
   useEffect(() => {
     const first = selected?.skills[0] ?? "";
-    setSkill(first); setValues({}); setResult(null); setError(null);
+    setSkill(first); setValues({}); setResult(null); setExecutionMode(null); setError(null);
   }, [selectedId, selected?.skills]);
 
   const invoke = async () => {
     if (!selected || !skill) return;
-    setInvoking(true); setError(null); setResult(null);
-    try { setResult((await invokeSpecialist(selected.id, skill, valuesToParams(inputs, values), await getToken())).result); }
+    setInvoking(true); setError(null); setResult(null); setExecutionMode(null);
+    try {
+      const response = await invokeSpecialist(selected.id, skill, valuesToParams(inputs, values), await getToken());
+      setResult(response.result);
+      setExecutionMode(response.execution_mode === "isolated_worker" ? "isolated_worker" : "local");
+    }
     catch (reason) { setError(reason instanceof Error ? reason.message : "Invocation failed"); }
     finally { setInvoking(false); }
   };
@@ -116,8 +121,18 @@ export default function SpecialistsPage() {
   const requiredMissing = inputs.some((input) => input.required && !values[input.name] && input.default == null);
   return <div className="mx-auto max-w-[1440px] space-y-8 px-4 py-7 md:px-6 lg:px-8">
     <Card><CardHeader className="border-b border-border pb-6"><div className="flex flex-col gap-7 lg:flex-row lg:items-end lg:justify-between"><div className="max-w-2xl"><Badge className="border-accent/20 bg-accent/10 text-accent">Specialist Agents</Badge><CardTitle className="mt-4 text-3xl">Specialist workbench</CardTitle><CardDescription className="mt-3 text-base text-fg/72">Choose an analytical skill, fill in its guided inputs, and inspect the result without writing JSON.</CardDescription></div><div className="grid gap-3 sm:grid-cols-3"><Metric label="Total" value={String(specialists.length)} icon={Brain}/><Metric label="Selected" value={selected?.name ?? "None"} icon={Wrench}/><Metric label="Status" value={invoking ? "Running" : "Ready"} icon={Play}/></div></div></CardHeader></Card>
+    <SpecialistUseGuide />
     <div className="grid items-start gap-6 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]"><SpecialistList specialists={specialists} selectedId={selectedId} loading={query.isLoading} error={query.error instanceof Error ? query.error.message : null} onSelect={setSelectedId}/><Card><CardHeader className="border-b border-border pb-6"><CardTitle>{selected?.name ?? "Specialist details"}</CardTitle><CardDescription className="mt-2">{selected?.description ?? "Select a specialist to view its skills."}</CardDescription></CardHeader><CardContent className="space-y-6 pt-6">{selected ? <><div className="flex flex-wrap gap-2">{selected.capabilities.map((item) => <Badge key={item} className="border-border bg-white/6 text-fg-secondary">{item}</Badge>)}</div>{selected.direct_invocation && selected.skills.length ? <><div className="space-y-3"><p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-fg">Choose a skill</p><div className="flex flex-wrap gap-2">{selected.skills.map((item) => <Button key={item} variant={skill === item ? "secondary" : "outline"} size="sm" onClick={() => { setSkill(item); setValues({}); setResult(null); }}>{humanize(item)}</Button>)}</div></div><div className="rounded-[6px] border border-border bg-white/[0.018] p-5"><div className="mb-5"><p className="text-sm font-semibold text-fg">Input details</p><p className="mt-1 text-sm text-muted-fg">Required fields are marked with an asterisk. Tables use a simple CSV format.</p></div><SkillForm inputs={inputs} values={values} onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}/><div className="mt-6 flex items-center gap-3"><Button onClick={invoke} disabled={invoking || !selected.available || requiredMissing}>{invoking ? <Loader2 className="h-4 w-4 animate-spin"/> : <Play className="h-4 w-4"/>}Run {humanize(skill)}</Button>{requiredMissing && <span className="text-xs text-muted-fg">Complete the required fields to run this skill.</span>}</div></div></> : <p className="rounded-[6px] border border-border bg-white/5 px-3 py-2 text-sm text-muted-fg">This specialist runs automatically as part of the analysis workflow.</p>}{error && <p className="rounded-[6px] border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-400">{error}</p>}{result !== null && (isDashboard(result) ? <DashboardView dashboard={result}/> : <Result value={result}/>)}</> : <Empty>Select a specialist.</Empty>}</CardContent></Card></div>
   </div>;
+}
+
+function SpecialistUseGuide() {
+  const steps = [
+    { icon: MessageSquareText, title: "Ask in chat for automatic routing", detail: "Use a natural question when you want MetricTrace to select a bounded combination of specialists from actual query results." },
+    { icon: Database, title: "Use this workbench for a focused check", detail: "Choose a direct specialist, paste CSV or values, then complete only the fields the selected skill needs." },
+    { icon: CheckCircle2, title: "Review the returned evidence", detail: "Results are deterministic and read-only. The execution badge tells you whether an isolated worker or local fallback ran it." },
+  ];
+  return <section aria-labelledby="specialist-guide-title" className="rounded-[6px] border border-border bg-panel"><div className="border-b border-border px-5 py-3"><h2 id="specialist-guide-title" className="text-sm font-semibold text-fg">How to use specialists</h2><p className="mt-0.5 text-xs text-muted-fg">Choose automatic routing for an investigation, or a direct skill when you already know the focused analysis you need.</p></div><ol className="grid divide-y divide-border md:grid-cols-3 md:divide-x md:divide-y-0">{steps.map((step, index) => { const Icon = step.icon; return <li key={step.title} className="flex gap-3 px-5 py-4"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] border border-border bg-panel-secondary text-accent"><Icon className="h-3.5 w-3.5" aria-hidden="true" /></span><div><p className="text-[11px] uppercase tracking-[0.16em] text-muted-fg">Step {index + 1}</p><h3 className="mt-1 text-[13px] font-medium text-fg">{step.title}</h3><p className="mt-1 text-[11.5px] leading-5 text-fg-secondary">{step.detail}</p></div></li>; })}</ol></section>;
 }
 
 function SkillForm({ inputs, values, onChange, onUpload: suppliedUpload }: { inputs: SpecialistInput[]; values: Values; onChange: (name: string, value: string) => void; onUpload?: (name: string, file?: File) => void }) {
@@ -137,7 +152,7 @@ function SkillForm({ inputs, values, onChange, onUpload: suppliedUpload }: { inp
   })}</div>;
 }
 
-function SpecialistList({ specialists, selectedId, loading, error, onSelect }: { specialists: SpecialistInfo[]; selectedId: string | null; loading: boolean; error: string | null; onSelect: (id: string) => void }) { return <Card><CardHeader className="pb-5"><CardTitle>Available specialists</CardTitle><CardDescription className="mt-1">Select a specialist</CardDescription></CardHeader><CardContent className="max-h-[680px] space-y-3 overflow-y-auto pt-0">{loading ? <p className="text-sm text-muted-fg">Loading...</p> : error ? <p className="rounded-[6px] bg-red-500/10 p-3 text-sm text-red-400">Could not load specialists: {error}</p> : specialists.map((item) => <button key={item.id} onClick={() => onSelect(item.id)} className={`w-full rounded-[6px] border p-4 text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(0,0,0,0.16)] ${selectedId === item.id ? "border-white/20 bg-white/10" : "border-border bg-panel-secondary hover:border-white/20 hover:bg-white/5"}`}><div className="flex items-center justify-between gap-2"><p className="font-medium text-fg">{item.name}</p><Badge className={item.available ? "border-success/40 bg-success/10 text-success" : "border-border bg-white/6 text-fg/60"}>{item.available ? "Ready" : "Offline"}</Badge></div><p className="mt-1 text-xs text-muted-fg line-clamp-2">{item.description}</p></button>)}</CardContent></Card>; }
+function SpecialistList({ specialists, selectedId, loading, error, onSelect }: { specialists: SpecialistInfo[]; selectedId: string | null; loading: boolean; error: string | null; onSelect: (id: string) => void }) { return <Card><CardHeader className="pb-5"><CardTitle>Available specialists</CardTitle><CardDescription className="mt-1">Direct skills accept your guided input. Pipeline roles are selected automatically in chat.</CardDescription></CardHeader><CardContent className="max-h-[680px] space-y-3 overflow-y-auto pt-0">{loading ? <p className="text-sm text-muted-fg">Loading...</p> : error ? <p className="rounded-[6px] bg-red-500/10 p-3 text-sm text-red-400">Could not load specialists: {error}</p> : specialists.map((item) => <button key={item.id} onClick={() => onSelect(item.id)} className={`w-full rounded-[6px] border p-4 text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(0,0,0,0.16)] ${selectedId === item.id ? "border-white/20 bg-white/10" : "border-border bg-panel-secondary hover:border-white/20 hover:bg-white/5"}`}><div className="flex items-center justify-between gap-2"><p className="font-medium text-fg">{item.name}</p><Badge className={item.available ? "border-success/40 bg-success/10 text-success" : "border-border bg-white/6 text-fg/60"}>{item.available ? "Ready" : "Offline"}</Badge></div><div className="mt-2 flex flex-wrap gap-1.5"><Badge variant={item.direct_invocation ? "accent" : "outline"}>{item.direct_invocation ? "Direct workbench" : "Automatic in chat"}</Badge>{item.skills.length > 0 && <Badge variant="outline">{item.skills.length} skill{item.skills.length === 1 ? "" : "s"}</Badge>}</div><p className="mt-2 text-xs text-muted-fg line-clamp-2">{item.description}</p></button>)}</CardContent></Card>; }
 function Metric({ label, value, icon: Icon }: { label: string; value: string; icon: React.ComponentType<{ className?: string }> }) { return <div className="rounded-[6px] border border-border bg-panel-secondary px-4 py-3 transition duration-200 hover:-translate-y-0.5 hover:border-white/20"><div className="flex items-center gap-2"><Icon className="h-4 w-4 text-accent"/><span className="text-[10px] uppercase tracking-[0.2em] text-muted-fg">{label}</span></div><p className="mt-2 text-sm font-semibold text-fg">{value}</p></div>; }
 function Result({ value }: { value: unknown }) { return <pre className="overflow-x-auto rounded-[6px] border border-border bg-[rgba(8,14,24,0.92)] p-4 text-xs leading-5 text-fg/90">{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>; }
 function Empty({ children }: { children: React.ReactNode }) { return <div className="rounded-[6px] border border-dashed border-white/12 px-4 py-10 text-center text-sm text-muted-fg">{children}</div>; }
