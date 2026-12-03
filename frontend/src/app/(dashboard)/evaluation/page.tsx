@@ -40,9 +40,9 @@ export default function EvaluationPage() {
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
               <Badge className="border-accent/20 bg-accent/10 text-accent">Evaluation & Benchmarks</Badge>
-              <CardTitle className="mt-4 text-3xl">Run accuracy benchmarks</CardTitle>
+              <CardTitle className="mt-4 text-3xl">Run deterministic verification suites</CardTitle>
               <CardDescription className="mt-3 text-base text-fg/72">
-                Evaluate NLQ-to-SQL, EDA trend detection, and NLP sentiment accuracy.
+                Verify SQL scoring fixtures plus deterministic trend and sentiment behavior. These checks do not evaluate a hosted model or customer data.
               </CardDescription>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
@@ -54,7 +54,7 @@ export default function EvaluationPage() {
         </CardHeader>
       </Card>
       <div className="grid gap-6 md:grid-cols-3">
-        <BenchmarkCard title="NLQ-to-SQL" description="Natural language to SQL accuracy" result={results.nlq} isRunning={running === "nlq"} onRun={() => runBenchmark("nlq")} />
+        <BenchmarkCard title="SQL Scoring Contract" description="Validates fixed token-F1 scoring fixtures; it does not generate SQL" result={results.nlq} isRunning={running === "nlq"} onRun={() => runBenchmark("nlq")} />
         <BenchmarkCard title="EDA Correctness" description="Trend and anomaly detection" result={results.eda} isRunning={running === "eda"} onRun={() => runBenchmark("eda")} />
         <BenchmarkCard title="NLP Sentiment" description="Sentiment classification accuracy" result={results.nlp} isRunning={running === "nlp"} onRun={() => runBenchmark("nlp")} />
       </div>
@@ -78,6 +78,7 @@ function EvalMetric({ label, value, icon: Icon }: { label: string; value: string
 function BenchmarkCard({ title, description, result, isRunning, onRun }: {
   title: string; description: string; result?: BenchmarkResult; isRunning: boolean; onRun: () => void;
 }) {
+  const isContract = result?.mode === "deterministic_contract";
   return (
     <Card>
       <CardHeader><CardTitle>{title}</CardTitle><CardDescription>{description}</CardDescription></CardHeader>
@@ -89,7 +90,7 @@ function BenchmarkCard({ title, description, result, isRunning, onRun }: {
         {result && (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-sm text-muted-fg">Accuracy</span>
+              <span className="text-sm text-muted-fg">{isContract ? "Fixture pass rate" : "Accuracy"}</span>
               <span className="text-sm font-medium text-fg">{(result.accuracy * 100).toFixed(1)}%</span>
             </div>
             <div className="flex items-center justify-between">
@@ -106,7 +107,7 @@ function BenchmarkCard({ title, description, result, isRunning, onRun }: {
             </div>
             {result.mode === "deterministic_contract" && (
               <p className="text-xs leading-5 text-muted-fg">
-                Offline contract check: validates benchmark fixtures and scoring without a model or network call.
+                Offline contract check: validates fixed benchmark fixtures and scoring without a model, database, or network call.
               </p>
             )}
           </div>
