@@ -727,3 +727,23 @@ private configuration. No worker service will be deleted.
   keyless execution route. This source change did not trigger a manual Render
   deployment or create another service.
 
+## Render free-service topology verification (2026-12-03)
+
+- Read-only dashboard and public health checks confirmed that all six existing
+  free web services are live at deployed revision `182b7b4`: the main API,
+  `di-model-specialist`, `di-forecast-specialist`, `di-anomaly-specialist`,
+  `di-nlp-specialist`, and `di-rag-worker`.
+- The worker health contracts reported the expected assignments: model handles
+  `ml_scientist` and `causal_analyst`; forecast handles
+  `time_series_forecaster`; anomaly handles `anomaly_advanced`; NLP handles
+  `nlp_text_analyst`; RAG exposes deterministic `document_evidence`.
+- The main API has the three routing variable names configured in Render:
+  `RAG_WORKER_URL`, `SPECIALIST_WORKER_URLS`, and `WORKER_SHARED_TOKEN`.
+  Secret values were not opened, copied, or logged. Authenticated end-to-end
+  worker invocation remains the next validation step once an authorized test
+  account is available.
+- `render.yaml` now declares the full existing topology, uses a single
+  Blueprint secret group for the shared worker token, and supplies explicit
+  bounded worker assignments and `/health` checks. Applying a Blueprint is an
+  external deployment action and was deliberately not performed.
+
