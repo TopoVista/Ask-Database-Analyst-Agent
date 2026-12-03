@@ -25,6 +25,7 @@ async def test_list_specialists(client):
     assert no_slash_response.status_code == 200
     direct = next(item for item in data["specialists"] if item["id"] == "nlp_text_analyst")
     assert direct["direct_invocation"] is True
+    assert direct["execution_preference"] == "local"
     assert "sentiment" in direct["skills"]
     text_input = next(field for field in direct["skill_inputs"]["sentiment"] if field["name"] == "text")
     assert text_input == {"name": "text", "kind": "text", "required": True, "default": None}
@@ -37,6 +38,22 @@ async def test_get_specialist(client):
     data = response.json()
     assert data["id"] == "sql_database_analyst"
     assert "capabilities" in data
+    assert data["execution_preference"] == "pipeline"
+
+
+@pytest.mark.asyncio
+async def test_specialist_list_discloses_configured_isolated_worker_without_url(client, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setenv("SPECIALIST_WORKER_URLS", "nlp_text_analyst=https://worker.example.test")
+    get_settings.cache_clear()
+    try:
+        response = await client.get("/api/v1/specialists")
+        direct = next(item for item in response.json()["specialists"] if item["id"] == "nlp_text_analyst")
+        assert direct["execution_preference"] == "isolated_worker"
+        assert "example.test" not in str(direct)
+    finally:
+        get_settings.cache_clear()
 
 
 @pytest.mark.asyncio
