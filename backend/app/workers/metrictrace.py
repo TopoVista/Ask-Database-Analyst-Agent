@@ -57,7 +57,7 @@ class MetricTraceWorker(Worker):
                     )
                 elif job_type == "SNAPSHOT_CAPTURE":
                     version = await MetricTraceService(db).execute_postgres_capture(workspace_id, UUID(payload["source_id"]))
-                    result = {"dataset_version_id": str(version.id), "manifest_uri": version.manifest_uri, "row_count": version.row_count}
+                    result = {"dataset_version_id": str(version.id), "row_count": version.row_count, "byte_size": version.byte_size}
                 elif job_type == "INCIDENT_NOTIFICATION":
                     result = await MetricTraceService(db).execute_incident_notification(
                         workspace_id,
