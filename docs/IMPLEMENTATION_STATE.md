@@ -906,3 +906,15 @@ private configuration. No worker service will be deleted.
 - Full backend regression passed on Windows Python 3.11: `364 passed, 2
   skipped in 197.51s`. The skips remain environment-gated integration cases;
   they are not counted as completed live infrastructure validation.
+
+## Isolated specialist fallback (2026-12-04)
+
+- Direct Specialist Workbench invocations now share chat's free-tier worker
+  recovery behavior. A configured isolated Render worker is preferred, but a
+  temporary worker failure falls back to the same bounded pure-Python local
+  implementation instead of returning a `503` for an otherwise safe request.
+  Public skill and parameter validation happens before either execution path.
+- The workbench renders the actual execution path: isolated worker, local, or
+  local fallback. Focused specialist API/worker tests passed: `9 passed` on
+  Windows Python 3.11; scoped Ruff, frontend lint, TypeScript checking, and
+  the production build passed.
