@@ -934,3 +934,14 @@ private configuration. No worker service will be deleted.
   passed: `13 passed` on Windows Python 3.11; scoped Ruff passed. Full backend
   regression after this shared-gateway change passed: `366 passed, 2 skipped
   in 203.87s`; the skips remain environment-gated integration cases.
+
+## Specialist execution topology (2026-12-04)
+
+- Specialist discovery now returns a safe execution preference—chat pipeline,
+  isolated worker preferred, or local—without revealing worker URLs, service
+  topology details, or credentials. The Specialist Workbench renders this as
+  a pre-run badge and retains the actual execution result badge after a run.
+- The preference is configuration-aware and cannot be used to direct a browser
+  to a worker. Focused specialist API coverage passed: `8 passed` on Windows
+  Python 3.11; frontend lint, TypeScript checking, and the production build
+  passed.
