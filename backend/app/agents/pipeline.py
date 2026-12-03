@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import time
-from typing import AsyncGenerator
+from collections.abc import Awaitable, Callable
+from typing import Any, AsyncGenerator
 
 import structlog
 
@@ -16,6 +17,11 @@ from app.core.artifacts import default_artifact_store
 from app.memory.session_memory import SessionMemory
 from app.memory.vector_memory import VectorMemory
 from app.services.llm_service import LLMService
+from app.services.worker_client import (
+    SpecialistWorkerClient,
+    WorkerUnavailableError,
+    specialist_worker_url,
+)
 from app.config import get_settings
 from app.specialists import get_specialists_for_intent, specialist_registry
 from app.tools.anomaly_detector import AnomalyDetector
@@ -37,6 +43,76 @@ class AgentPipeline:
         self.insight_agent = InsightAgent(self.llm)
         self.executor = SQLExecutor()
         self.schema_inspector = SchemaInspector()
+
+    async def _invoke_specialist(
+        self,
+        specialist_id: str,
+        skill: str,
+        params: dict[str, Any],
+        local_fallback: Callable[[], Awaitable[Any]],
+    ) -> tuple[Any, str]:
+        """Run a selected specialist remotely when assigned, then safely fall back.
+
+        The route is fixed by server configuration, never by the browser or an
+        LLM. A transient free-tier worker wake-up must not make a read-only
+        investigation unusable, so the same bounded deterministic method is
+        executed locally when the optional worker cannot respond.
+        """
+        remote_url = specialist_worker_url(specialist_id)
+        if remote_url:
+            try:
+                return (
+                    await SpecialistWorkerClient(remote_url).invoke(
+                        specialist_id,
+                        skill,
+                        params,
+                    ),
+                    "isolated_worker",
+                )
+            except WorkerUnavailableError:
+                logger.warning("specialist_worker_fallback", specialist_id=specialist_id)
+        return await local_fallback(), "local_fallback"
+
+    @staticmethod
+    def _numeric_values(rows: list[dict], column: str) -> list[float]:
+        values: list[float] = []
+        for row in rows:
+            try:
+                value = row[column]
+                if isinstance(value, bool):
+                    continue
+                values.append(float(value))
+            except (KeyError, TypeError, ValueError):
+                continue
+        return values
+
+    @classmethod
+    def _numeric_columns(cls, rows: list[dict], columns: list[str], limit: int) -> list[str]:
+        candidates: list[str] = []
+        for column in columns[:limit]:
+            if len(cls._numeric_values(rows, column)) >= 3:
+                candidates.append(column)
+        return candidates
+
+    @staticmethod
+    def _select_specialists(question: str, intent: dict[str, Any]) -> list[str]:
+        """Combine classified intent with narrow, explainable request signals."""
+        selected = set(get_specialists_for_intent(str(intent.get("intent", "exploratory"))))
+        normalized = " ".join(question.casefold().split())
+        if any(signal in normalized for signal in ("forecast", "trend", "seasonality", "time series")):
+            selected.add("time_series_forecaster")
+        if any(signal in normalized for signal in ("anomaly", "outlier", "unusual", "spike")):
+            selected.add("anomaly_advanced")
+        if any(signal in normalized for signal in ("sentiment", "feedback", "comment", "review text")):
+            selected.add("nlp_text_analyst")
+        if any(signal in normalized for signal in ("predict", "prediction", "model", "driver")):
+            selected.add("ml_scientist")
+        if any(signal in normalized for signal in ("causal", "cause", "effect", "impact")):
+            selected.add("causal_analyst")
+        if any(signal in normalized for signal in ("dashboard", "visualize", "visualisation", "chart")):
+            selected.add("dashboard_expert")
+        # Registry order makes the streamed plan stable and readable.
+        return [spec.id for spec in specialist_registry.list(available_only=False) if spec.id in selected]
 
     async def run(
         self,
@@ -64,7 +140,7 @@ class AgentPipeline:
         yield {"type": "intent", "data": intent}
 
         # Intent-based routing — look up which specialists handle this intent.
-        specialist_ids = get_specialists_for_intent(intent.get("intent", "exploratory"))
+        specialist_ids = self._select_specialists(user_question, intent)
         specialists_info = []
         for spec_id in specialist_ids:
             spec = specialist_registry.metadata(spec_id)
@@ -168,98 +244,127 @@ class AgentPipeline:
         yield {"type": "analysis", "data": analysis}
 
         # ── Specialist routing ───────────────────────────────────────────────
-        # Run activated pure-Python specialists based on intent.
-        # All calls are in-process; safe on 512 MB Render free tier.
+        # The intent plan determines eligibility. Result shape then decides
+        # whether an eligible specialist receives a bounded, meaningful input.
+        # Run at most three distinct specialists per request on the 512 MB tier.
         specialist_results: list[dict] = []
-        _intent_str = intent.get("intent", "exploratory")
+        selected_specialists = set(specialist_ids)
+        invoked_specialists: set[str] = set()
 
-        try:
-            # Time-series / predictive: run on every numeric column found in results
-            if _intent_str in ("predictive", "timeseries", "diagnostic"):
+        def can_invoke(specialist_id: str) -> bool:
+            return specialist_id in selected_specialists and specialist_id not in invoked_specialists and len(invoked_specialists) < 3
+
+        def record(specialist_id: str, result: Any, **metadata: Any) -> dict[str, Any]:
+            invoked_specialists.add(specialist_id)
+            item = {"specialist": specialist_id, "result": result, **metadata}
+            specialist_results.append(item)
+            return item
+
+        for query_result in query_results:
+            if not query_result.get("success") or not query_result.get("rows"):
+                continue
+            rows = query_result["rows"][: settings.max_specialist_rows]
+            columns = query_result.get("columns", [])[: settings.max_specialist_columns]
+            numeric_columns = self._numeric_columns(rows, columns, settings.max_specialist_columns)
+
+            if can_invoke("time_series_forecaster"):
                 from app.specialists.timeseries_specialist import TimeSeriesSpecialist
-                ts_spec = TimeSeriesSpecialist()
-                for result in query_results:
-                    if not result.get("success") or not result.get("rows"):
-                        continue
-                    rows = result["rows"][: settings.max_specialist_rows]
-                    cols = result.get("columns", [])
-                    for col in cols[: settings.max_specialist_columns]:
-                        values: list[float] = []
-                        for row in rows:
-                            try:
-                                values.append(float(row[col]))
-                            except (TypeError, ValueError, KeyError):
-                                pass
-                        if len(values) >= 3:
-                            yield {"type": "step", "data": {"step": "specialist_timeseries", "message": f"Time-series analysis on '{col}'..."}}
-                            ts_result = await ts_spec.full_analysis(values, column_name=col)
-                            specialist_results.append({"specialist": "time_series_forecaster", "column": col, "result": ts_result})
-                            yield {"type": "specialist_result", "data": {"specialist": "time_series_forecaster", "column": col, "result": ts_result}}
-        except Exception as _spec_exc:
-            logger.warning("time_series_specialist_error", error=str(_spec_exc))
 
-        try:
-            # NLP: run on text-heavy result columns when intent is exploratory or nlp
-            if _intent_str in ("exploratory", "nlp"):
+                for column in numeric_columns:
+                    values = self._numeric_values(rows, column)
+                    if len(values) < 3:
+                        continue
+                    yield {"type": "step", "data": {"step": "specialist_timeseries", "message": f"Trend and forecast analysis on '{column}'..."}}
+                    value, execution_mode = await self._invoke_specialist(
+                        "time_series_forecaster",
+                        "full_analysis",
+                        {"values": values, "column_name": column},
+                        lambda: TimeSeriesSpecialist().full_analysis(values, column_name=column),
+                    )
+                    item = record("time_series_forecaster", value, column=column, execution_mode=execution_mode)
+                    yield {"type": "specialist_result", "data": item}
+                    break
+
+            if can_invoke("anomaly_advanced") and numeric_columns:
+                from app.specialists.anomaly_specialist import AnomalySpecialist
+
+                yield {"type": "step", "data": {"step": "specialist_anomaly", "message": "Running advanced anomaly detection..."}}
+                value, execution_mode = await self._invoke_specialist(
+                    "anomaly_advanced",
+                    "detect_anomalies",
+                    {"data": rows, "columns": numeric_columns},
+                    lambda: AnomalySpecialist().detect_anomalies(rows, columns=numeric_columns),
+                )
+                item = record("anomaly_advanced", value, columns=numeric_columns, execution_mode=execution_mode)
+                yield {"type": "specialist_result", "data": item}
+
+            if can_invoke("nlp_text_analyst"):
                 from app.specialists.nlp_specialist import NLPSpecialist
-                nlp_spec = NLPSpecialist()
-                for result in query_results:
-                    if not result.get("success") or not result.get("rows"):
-                        continue
-                    rows = result["rows"][: settings.max_specialist_rows]
-                    cols = result.get("columns", [])
-                    for col in cols[: settings.max_specialist_columns]:
-                        text_vals: list[str] = []
-                        for row in rows:
-                            v = row.get(col)
-                            if isinstance(v, str) and len(v) > 10:
-                                text_vals.append(v)
-                        if len(text_vals) >= 2:
-                            yield {"type": "step", "data": {"step": "specialist_nlp", "message": f"Text analysis on '{col}'..."}}
-                            nlp_result = await nlp_spec.analyze_column(text_vals, column_name=col)
-                            specialist_results.append({"specialist": "nlp_text_analyst", "column": col, "result": nlp_result})
-                            yield {"type": "specialist_result", "data": {"specialist": "nlp_text_analyst", "column": col, "result": nlp_result}}
-        except Exception as _spec_exc:
-            logger.warning("nlp_specialist_error", error=str(_spec_exc))
 
-        try:
-            # ML: train a quick regression when intent is ml or predictive
-            if _intent_str in ("ml", "predictive"):
+                for column in columns:
+                    values = [str(row[column]) for row in rows if isinstance(row.get(column), str) and len(row[column]) > 10]
+                    if len(values) < 2:
+                        continue
+                    yield {"type": "step", "data": {"step": "specialist_nlp", "message": f"Analyzing text evidence in '{column}'..."}}
+                    value, execution_mode = await self._invoke_specialist(
+                        "nlp_text_analyst",
+                        "analyze_column",
+                        {"values": values, "column_name": column},
+                        lambda: NLPSpecialist().analyze_column(values, column_name=column),
+                    )
+                    item = record("nlp_text_analyst", value, column=column, execution_mode=execution_mode)
+                    yield {"type": "specialist_result", "data": item}
+                    break
+
+            if can_invoke("ml_scientist") and len(numeric_columns) >= 2:
                 from app.specialists.ml_specialist import MLSpecialist
-                ml_spec = MLSpecialist()
-                for result in query_results:
-                    if not result.get("success") or not result.get("rows"):
-                        continue
-                    rows = result["rows"][: settings.max_specialist_rows]
-                    cols = result.get("columns", [])
-                    numeric_cols = []
-                    for col in cols:
-                        try:
-                            float(rows[0][col])
-                            numeric_cols.append(col)
-                        except Exception:
-                            pass
-                    if len(numeric_cols) >= 2:
-                        target = numeric_cols[-1]
-                        features = [numeric_cols[0]]
-                        yield {"type": "step", "data": {"step": "specialist_ml", "message": f"ML model: predict '{target}' from {features}..."}}
-                        ml_result = await ml_spec.train_model(rows, target=target, features=features)
-                        specialist_results.append({"specialist": "ml_scientist", "target": target, "features": features, "result": ml_result})
-                        yield {"type": "specialist_result", "data": {"specialist": "ml_scientist", "target": target, "features": features, "result": ml_result}}
-        except Exception as _spec_exc:
-            logger.warning("ml_specialist_error", error=str(_spec_exc))
 
-        try:
-            # Dashboard: assemble multi-panel descriptor
-            if _intent_str in ("dashboard", "exploratory"):
-                from app.specialists.dashboard_specialist import DashboardSpecialist
-                dash_spec = DashboardSpecialist()
-                yield {"type": "step", "data": {"step": "specialist_dashboard", "message": "Assembling dashboard..."}}
-                dashboard = await dash_spec.assemble_dashboard(query_results)
-                specialist_results.append({"specialist": "dashboard_expert", "result": dashboard})
-                yield {"type": "specialist_result", "data": {"specialist": "dashboard_expert", "result": dashboard}}
-        except Exception as _spec_exc:
-            logger.warning("dashboard_specialist_error", error=str(_spec_exc))
+                target, features = numeric_columns[-1], numeric_columns[: min(3, len(numeric_columns) - 1)]
+                yield {"type": "step", "data": {"step": "specialist_ml", "message": f"Modeling '{target}' from {', '.join(features)}..."}}
+                value, execution_mode = await self._invoke_specialist(
+                    "ml_scientist",
+                    "train_model",
+                    {"data": rows, "target": target, "features": features},
+                    lambda: MLSpecialist().train_model(rows, target=target, features=features),
+                )
+                item = record("ml_scientist", value, target=target, features=features, execution_mode=execution_mode)
+                yield {"type": "specialist_result", "data": item}
+
+            if can_invoke("causal_analyst") and len(numeric_columns) >= 2:
+                from app.specialists.causal_specialist import CausalSpecialist
+
+                binary_columns = [
+                    column for column in numeric_columns
+                    if set(self._numeric_values(rows, column)) <= {0.0, 1.0}
+                ]
+                if binary_columns:
+                    treatment = binary_columns[0]
+                    outcome = next(column for column in numeric_columns if column != treatment)
+                    yield {"type": "step", "data": {"step": "specialist_causal", "message": f"Estimating the bounded association of '{treatment}' with '{outcome}'..."}}
+                    value, execution_mode = await self._invoke_specialist(
+                        "causal_analyst",
+                        "estimate_causal_effect",
+                        {"data": rows, "treatment": treatment, "outcome": outcome, "confounders": []},
+                        lambda: CausalSpecialist().estimate_causal_effect(rows, treatment=treatment, outcome=outcome, confounders=[]),
+                    )
+                    item = record("causal_analyst", value, treatment=treatment, outcome=outcome, execution_mode=execution_mode)
+                    yield {"type": "specialist_result", "data": item}
+
+            if len(invoked_specialists) >= 3:
+                break
+
+        if can_invoke("dashboard_expert"):
+            from app.specialists.dashboard_specialist import DashboardSpecialist
+
+            yield {"type": "step", "data": {"step": "specialist_dashboard", "message": "Assembling an evidence-backed dashboard..."}}
+            value, execution_mode = await self._invoke_specialist(
+                "dashboard_expert",
+                "assemble_dashboard",
+                {"query_results": query_results},
+                lambda: DashboardSpecialist().assemble_dashboard(query_results),
+            )
+            item = record("dashboard_expert", value, execution_mode=execution_mode)
+            yield {"type": "specialist_result", "data": item}
         # ── end specialist routing ───────────────────────────────────────────
 
         # For anomaly_detection intent, explicitly flag anomalies in each result set.
@@ -302,6 +407,7 @@ class AgentPipeline:
             query_results=query_results,
             analysis=analysis,
             similar_queries=similar_past,
+            specialist_results=specialist_results,
         ):
             full_insight += token
             yield {"type": "insight_token", "data": {"token": token}}
@@ -372,4 +478,5 @@ class AgentPipeline:
                 "specialist_results": specialist_results,
             },
         }
+
 
