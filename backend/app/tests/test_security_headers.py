@@ -114,6 +114,36 @@ async def test_rate_limiter_keeps_distinct_client_tracking_bounded(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_readiness_probe_bypasses_application_rate_limiting(monkeypatch):
+    app = FastAPI()
+    app.add_middleware(RateLimiterMiddleware)
+
+    @app.get("/ready")
+    async def ready():
+        return {"status": "ready"}
+
+    monkeypatch.setattr(
+        "app.middleware.rate_limiter.get_settings",
+        lambda: SimpleNamespace(
+            environment="production",
+            rate_limit_requests=1,
+            rate_limit_tracked_clients=10,
+        ),
+    )
+    _COUNTS.clear()
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            first = await client.get("/ready")
+            second = await client.get("/ready")
+
+        assert first.status_code == 200
+        assert second.status_code == 200
+        assert _COUNTS == {}
+    finally:
+        _COUNTS.clear()
+
+
+@pytest.mark.asyncio
 async def test_rate_limited_response_keeps_cors_security_and_request_id(monkeypatch):
     app = FastAPI()
     app.add_middleware(RateLimiterMiddleware)
@@ -186,4 +216,3 @@ async def test_metrics_is_opt_in_and_exposes_only_aggregate_operational_data(cli
         assert "credential" not in response.text.lower()
     finally:
         get_settings.cache_clear()
-
