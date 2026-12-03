@@ -176,9 +176,31 @@ async def invoke_specialist(
 
     _enforce_direct_input_limits(body.params)
 
+    # Only explicitly decorated skills are public. Never allow a client to
+    # call an arbitrary public method (for example register or helper methods).
+    instance = cls()
+    registered_skills = _registered_skills(instance)
+    skill_method = registered_skills.get(body.skill)
+    if skill_method is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Skill '{body.skill}' not found on specialist '{specialist_id}'. "
+            f"Available: {sorted(registered_skills)}",
+        )
+
+    try:
+        inspect.signature(skill_method).bind(**body.params)
+    except TypeError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid parameters for skill '{body.skill}': {exc}",
+        ) from exc
+
     # A configured mapping assigns this specialist to an isolated Render
-    # worker.  Browser clients still call only this authenticated API, never
-    # a worker URL directly.
+    # worker. Browser clients still call only this authenticated API, never a
+    # worker URL directly. A free-tier worker can be cold or briefly
+    # unavailable, so direct invocations use the same bounded local fallback
+    # as the chat pipeline instead of failing an otherwise safe request.
     from app.services.worker_client import (
         SpecialistWorkerClient,
         WorkerUnavailableError,
@@ -191,37 +213,21 @@ async def invoke_specialist(
             result = await SpecialistWorkerClient(remote_url).invoke(
                 specialist_id, body.skill, body.params
             )
-        except WorkerUnavailableError as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
-        return {
-            "specialist_id": specialist_id,
-            "skill": body.skill,
-            "result": result,
-            "execution_mode": "isolated_worker",
-        }
-
-    # Only explicitly decorated skills are public. Never allow a client to
-    # call an arbitrary public method (for example register or helper methods).
-    instance = cls()
-    registered_skills = _registered_skills(instance)
-    skill_method = registered_skills.get(body.skill)
-
-    if skill_method is None:
-        # List available skills
-        raise HTTPException(
-            status_code=404,
-            detail=f"Skill '{body.skill}' not found on specialist '{specialist_id}'. "
-            f"Available: {sorted(registered_skills)}",
-        )
+        except WorkerUnavailableError:
+            logger.warning("specialist_worker_fallback", specialist_id=specialist_id, skill=body.skill)
+            execution_mode = "local_fallback"
+        else:
+            return {
+                "specialist_id": specialist_id,
+                "skill": body.skill,
+                "result": result,
+                "execution_mode": "isolated_worker",
+            }
+    else:
+        execution_mode = "local"
 
     try:
-        inspect.signature(skill_method).bind(**body.params)
         result = await skill_method(**body.params)
-    except TypeError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Invalid parameters for skill '{body.skill}': {exc}",
-        ) from exc
     except ValueError as exc:
         raise HTTPException(
             status_code=422,
@@ -238,4 +244,5 @@ async def invoke_specialist(
         "specialist_id": specialist_id,
         "skill": body.skill,
         "result": result,
+        "execution_mode": execution_mode,
     }
