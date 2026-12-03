@@ -78,6 +78,8 @@ _NAME_QUALIFIERS = {
 }
 
 _COLUMN_SPLIT_RE = re.compile(r"[_\-.\s]+")
+_EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b")
+_PHONE_RE = re.compile(r"(?<!\w)(?:\+?\d[\d .()\-]{6,}\d)(?!\w)")
 
 
 def _column_tokens(column: Any) -> list[str]:
@@ -101,9 +103,11 @@ def is_sensitive_column(column: Any) -> bool:
 
 
 def redact_value(value: Any) -> Any:
-    """Truncate very long free-text values; leave numbers and booleans intact."""
-    if isinstance(value, str) and len(value) > MAX_STRING_LENGTH:
-        return value[: MAX_STRING_LENGTH - 1] + "…"
+    """Mask direct identifiers in free text and bound its prompt footprint."""
+    if isinstance(value, str):
+        value = _PHONE_RE.sub("[REDACTED_PHONE]", _EMAIL_RE.sub("[REDACTED_EMAIL]", value))
+        if len(value) > MAX_STRING_LENGTH:
+            return value[: MAX_STRING_LENGTH - 1] + "…"
     return value
 
 
@@ -131,6 +135,25 @@ def redact_query_results(query_results: list[dict[str, Any]]) -> list[dict[str, 
     return redacted
 
 
+def redact_specialist_results(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Recursively redact derived specialist evidence before prompt use.
+
+    Unlike query rows, specialist outputs can contain nested summaries or
+    keyword payloads. Preserve analytical structure, mask known sensitive
+    fields, and apply free-text redaction at every nesting level.
+    """
+    def redact(value: Any, key: Any = "") -> Any:
+        if is_sensitive_column(key):
+            return MASK
+        if isinstance(value, dict):
+            return {item_key: redact(item_value, item_key) for item_key, item_value in value.items()}
+        if isinstance(value, list):
+            return [redact(item) for item in value]
+        return redact_value(value)
+
+    return [redact(item) for item in results]
+
+
 def mask_pii_in_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Redact rows unless PII redaction is disabled via settings."""
     if not get_settings().redact_pii_in_prompts:
@@ -143,3 +166,11 @@ def mask_pii_in_query_results(query_results: list[dict[str, Any]]) -> list[dict[
     if not get_settings().redact_pii_in_prompts:
         return query_results
     return redact_query_results(query_results)
+
+
+def mask_pii_in_specialist_results(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Redact nested specialist evidence unless explicitly disabled locally."""
+    if not get_settings().redact_pii_in_prompts:
+        return results
+    return redact_specialist_results(results)
+
