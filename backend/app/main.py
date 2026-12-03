@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import os
 import re
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 import structlog
 import sentry_sdk
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from sqlalchemy import text
+from fastapi.responses import JSONResponse, PlainTextResponse
+from sqlalchemy import func, select, text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api import api_router
@@ -21,6 +23,7 @@ from app.middleware.rate_limiter import RateLimiterMiddleware
 from app.middleware.request_logger import RequestLoggerMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.models.database import dispose_engine, get_engine
+from app.models.metrictrace import DurableJob, RuntimeHeartbeat
 from app.workers.metrictrace import MetricTraceWorker
 from app.workers.scheduler import MetricTraceScheduler
 
@@ -196,4 +199,77 @@ async def readiness():
         logger.warning("readiness_database_unavailable")
         return JSONResponse({"status": "not_ready", "component": "metadata_database"}, status_code=503)
     return {"status": "ready", "historical_storage_backend": settings.historical_storage_backend}
+
+
+def _prometheus_labels(**labels: str) -> str:
+    """Encode controlled metric labels without admitting tenant-provided values."""
+    if not labels:
+        return ""
+    values = ",".join(
+        f'{key}="{value.replace(chr(92), chr(92) * 2).replace(chr(34), chr(92) + chr(34))}"'
+        for key, value in sorted(labels.items())
+    )
+    return f"{{{values}}}"
+
+
+@app.get("/metrics", include_in_schema=False)
+async def prometheus_metrics(request: Request):
+    """Expose token-protected, aggregate-only OpenMetrics text.
+
+    This is deliberately independent of workspace authorization: it emits no
+    per-tenant dimensions or payload data and remains completely unavailable
+    until an operator configures ``METRICS_TOKEN``.
+    """
+    runtime_settings = get_settings()
+    expected = runtime_settings.metrics_token.encode("utf-8")
+    supplied = request.headers.get("authorization", "")
+    prefix = "Bearer "
+    provided = supplied[len(prefix):].encode("utf-8") if supplied.startswith(prefix) else b""
+    if not expected or not hmac.compare_digest(expected, provided):
+        # Do not advertise an optional management surface to unauthenticated
+        # callers, or distinguish an unset token from an incorrect one.
+        return PlainTextResponse("not found\n", status_code=404)
+
+    try:
+        async with asyncio.timeout(runtime_settings.database_connect_timeout_seconds):
+            async with get_engine().connect() as connection:
+                job_rows = (
+                    await connection.execute(
+                        select(DurableJob.status, func.count(DurableJob.id)).group_by(DurableJob.status)
+                    )
+                ).all()
+                heartbeat_rows = (
+                    await connection.execute(
+                        select(RuntimeHeartbeat.component, func.max(RuntimeHeartbeat.updated_at))
+                        .group_by(RuntimeHeartbeat.component)
+                    )
+                ).all()
+    except Exception:
+        return PlainTextResponse("metrictrace_metrics_database_available 0\n", status_code=503)
+
+    now = datetime.now(timezone.utc)
+    lines = [
+        "# HELP metrictrace_build_info Build identity for the running API.",
+        "# TYPE metrictrace_build_info gauge",
+        f"metrictrace_build_info{_prometheus_labels(version='2.0.0')} 1",
+        "# HELP metrictrace_durable_jobs Aggregate durable job counts by state.",
+        "# TYPE metrictrace_durable_jobs gauge",
+    ]
+    for job_status, count in sorted(job_rows, key=lambda item: str(item[0])):
+        lines.append(f"metrictrace_durable_jobs{_prometheus_labels(status=str(job_status))} {int(count)}")
+    lines.extend([
+        "# HELP metrictrace_runtime_heartbeat_age_seconds Age of the newest aggregate component heartbeat.",
+        "# TYPE metrictrace_runtime_heartbeat_age_seconds gauge",
+    ])
+    for component, updated_at in sorted(heartbeat_rows, key=lambda item: str(item[0])):
+        if updated_at is None:
+            continue
+        if updated_at.tzinfo is None:
+            updated_at = updated_at.replace(tzinfo=timezone.utc)
+        age_seconds = max(0.0, (now - updated_at).total_seconds())
+        lines.append(
+            f"metrictrace_runtime_heartbeat_age_seconds{_prometheus_labels(component=str(component))} {age_seconds:.3f}"
+        )
+    lines.append("metrictrace_metrics_database_available 1")
+    return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4; charset=utf-8")
 
