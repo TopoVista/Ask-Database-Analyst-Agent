@@ -89,3 +89,26 @@ async def test_dashboard_invocation_returns_chart_panel(client):
     assert response.status_code == 200
     panel = response.json()["result"]["panels"][0]
     assert panel["chart_spec"]["chart_type"] == "bar"
+
+
+@pytest.mark.asyncio
+async def test_direct_specialist_falls_back_when_configured_worker_is_unavailable(client, monkeypatch):
+    from app.services.worker_client import WorkerUnavailableError
+
+    monkeypatch.setattr(
+        "app.services.worker_client.specialist_worker_url",
+        lambda _specialist_id: "https://worker.example.test",
+    )
+
+    async def unavailable(*_args, **_kwargs):
+        raise WorkerUnavailableError("worker unavailable")
+
+    monkeypatch.setattr("app.services.worker_client.SpecialistWorkerClient.invoke", unavailable)
+
+    response = await client.post(
+        "/api/v1/specialists/nlp_text_analyst/invoke",
+        json={"skill": "sentiment", "params": {"text": "This product is great"}},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["execution_mode"] == "local_fallback"
