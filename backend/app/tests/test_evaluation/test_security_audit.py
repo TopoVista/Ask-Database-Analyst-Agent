@@ -12,6 +12,7 @@ from app.evaluation.security_audit import (
     audit_sql_readonly,
     run_security_audit,
 )
+from app.tools.sql_validator import ValidationResult
 
 
 class TestAuditSqlReadonly:
@@ -111,3 +112,23 @@ class TestRunSecurityAudit:
     async def test_has_findings(self):
         audit = await run_security_audit()
         assert len(audit.findings) > 0
+
+    @pytest.mark.asyncio
+    async def test_proves_sql_validator_readonly_contract(self):
+        audit = await run_security_audit()
+        finding = next(finding for finding in audit.findings if finding.category == "sql_readonly")
+        assert finding.severity == "info"
+        assert "write-CTE" in finding.message
+
+    @pytest.mark.asyncio
+    async def test_fails_when_sql_validator_contract_regresses(self, monkeypatch):
+        monkeypatch.setattr(
+            "app.tools.sql_validator.validate_sql",
+            lambda _sql: ValidationResult(True, normalized_sql="SELECT 1"),
+        )
+
+        audit = await run_security_audit()
+
+        finding = next(finding for finding in audit.findings if finding.category == "sql_readonly")
+        assert finding.severity == "high"
+        assert "write_statement" in finding.details
