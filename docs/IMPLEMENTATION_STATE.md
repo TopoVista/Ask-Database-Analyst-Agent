@@ -842,3 +842,14 @@ private configuration. No worker service will be deleted.
   authentication, validation, payload-limit, unavailable-service, timeout,
   and interrupted-stream failures to user-facing next actions without exposing
   response bodies, credentials, or stack traces.
+
+## Evaluation claim accuracy (2026-12-04)
+
+- The former “NLQ-to-SQL accuracy” control is now accurately labeled as an
+  offline SQL Scoring Contract. It verifies fixed token-F1 scoring fixtures;
+  it does not execute natural-language generation, use a model, use customer
+  data, or make a network call.
+- Its public route retains the existing identifier for compatibility, but its
+  schema now rejects unused connection-string fields. The UI distinguishes a
+  fixture pass rate from actual model accuracy so a green result cannot be
+  mistaken for a production NL→SQL quality claim.
