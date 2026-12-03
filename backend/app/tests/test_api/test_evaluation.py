@@ -48,3 +48,12 @@ async def test_benchmarks_are_available_on_canonical_and_legacy_urls(client, end
     data = response.json()
     assert data["benchmark_id"] == benchmark_id
     assert data["total_cases"] > 0
+
+
+@pytest.mark.asyncio
+async def test_sql_scoring_contract_rejects_unused_connection_strings(client):
+    response = await client.post(
+        "/api/v1/evaluation/benchmarks/nlq_to_sql/run",
+        json={"connection_string": "postgresql://should-not-be-accepted@example.test/metrics"},
+    )
+    assert response.status_code == 422
