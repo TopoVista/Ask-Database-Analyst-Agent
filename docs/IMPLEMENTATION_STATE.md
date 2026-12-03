@@ -769,3 +769,13 @@ private configuration. No worker service will be deleted.
 - Validation on Windows Python 3.11: focused routing/worker/API regression
   suite `20 passed`; frontend `npm run build` passed.
 
+## Specialist prompt-boundary hardening (2026-12-03)
+
+- Specialist evidence now receives the same prompt-boundary treatment as query
+  rows. Nested sensitive fields are masked and direct email/phone identifiers
+  embedded in derived free text are removed before the optional hosted-model
+  synthesis prompt is constructed. Numeric evidence and output structure are
+  preserved for analytical grounding.
+- Focused redaction, specialist-routing, and capability-routing tests passed:
+  `20 passed` on Windows Python 3.11.
+
