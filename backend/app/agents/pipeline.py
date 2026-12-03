@@ -30,6 +30,37 @@ from app.tools.sql_executor import SQLExecutor
 
 logger = structlog.get_logger()
 
+_CORE_PIPELINE_SPECIALISTS = frozenset(
+    {
+        "intent_classifier",
+        "planner",
+        "sql_database_analyst",
+        "exploratory_data_analyst",
+        "hypothesis_generator",
+        "insight_synthesizer",
+        "anomaly_detector",
+    }
+)
+_DATA_ELIGIBLE_SPECIALISTS = frozenset(
+    {
+        "anomaly_advanced",
+        "nlp_text_analyst",
+        "time_series_forecaster",
+        "ml_scientist",
+        "causal_analyst",
+        "dashboard_expert",
+    }
+)
+_SPECIALIST_INPUT_REQUIREMENTS = {
+    "time_series_forecaster": "At least 3 numeric values in an ordered result column",
+    "anomaly_advanced": "Rows with at least one numeric result column",
+    "nlp_text_analyst": "A text result column with non-empty values",
+    "ml_scientist": "A numeric target and at least one numeric feature",
+    "causal_analyst": "Two numeric columns for treatment and outcome",
+    "dashboard_expert": "At least one successful query result",
+    "business_simulator": "A controlled scenario configured in Simulation",
+}
+
 
 class AgentPipeline:
     def __init__(self):
@@ -114,6 +145,18 @@ class AgentPipeline:
         # Registry order makes the streamed plan stable and readable.
         return [spec.id for spec in specialist_registry.list(available_only=False) if spec.id in selected]
 
+    @staticmethod
+    def _specialist_route_details(specialist_id: str) -> tuple[str, str]:
+        """Describe how a routed role participates without implying execution."""
+        if specialist_id in _CORE_PIPELINE_SPECIALISTS:
+            return "core_pipeline", "Question, schema, and bounded query context"
+        if specialist_id in _DATA_ELIGIBLE_SPECIALISTS:
+            return "data_eligible", _SPECIALIST_INPUT_REQUIREMENTS[specialist_id]
+        return "workspace_only", _SPECIALIST_INPUT_REQUIREMENTS.get(
+            specialist_id,
+            "Open the dedicated workspace to supply its required evidence",
+        )
+
     async def run(
         self,
         user_question: str,
@@ -145,11 +188,14 @@ class AgentPipeline:
         for spec_id in specialist_ids:
             spec = specialist_registry.metadata(spec_id)
             if spec is not None:
+                route_mode, input_requirement = self._specialist_route_details(spec_id)
                 specialists_info.append({
                     "id": spec_id,
                     "name": spec.name,
                     "capabilities": spec.capabilities,
                     "available": spec.available,
+                    "route_mode": route_mode,
+                    "input_requirement": input_requirement,
                 })
         yield {
             "type": "specialist_routing",
@@ -478,5 +524,4 @@ class AgentPipeline:
                 "specialist_results": specialist_results,
             },
         }
-
 
