@@ -875,3 +875,13 @@ private configuration. No worker service will be deleted.
   so the audit cannot report a passing SQL control without direct evidence.
   Focused SQL validator, security-audit, and evaluation API tests passed:
   `35 passed` on Windows Python 3.11; scoped Ruff passed.
+
+## Readiness probe isolation (2026-12-04)
+
+- The Render-facing `/ready` endpoint now bypasses the application rate-limit
+  bucket alongside `/health`. This prevents unauthenticated traffic sharing a
+  proxy address from causing a readiness probe to be treated as a tenant API
+  request. The endpoint still performs its bounded metadata-database check;
+  only request-counting is exempt.
+- Focused health, header, metrics, and rate-limit coverage passed: `12 passed`
+  on Windows Python 3.11; scoped Ruff passed.
