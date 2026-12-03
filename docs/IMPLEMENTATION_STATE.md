@@ -800,3 +800,19 @@ private configuration. No worker service will be deleted.
   and verifies it can resolve the parent session before the final history row
   is written. Targeted query/session/document/routing tests passed: `21
   passed` on Windows Python 3.11; scoped Ruff passed.
+
+## Visual capability and specialist guidance (2026-12-03)
+
+- The dashboard now presents all supported workspaces in four visual evidence
+  paths: prepare evidence, investigate, verify reliability, and operate and
+  decide. Each destination states the exact input a user needs to bring and
+  the evidence/result it produces, so its use is discoverable without a
+  separate documentation visit.
+- Specialist prompts are visible alongside the launcher. A user can draft an
+  example forecast, anomaly, text, driver, causal, or dashboard question in
+  one click. During a chat, a live specialist-coverage panel now distinguishes
+  deterministic selection, pending evidence eligibility, local completion,
+  and isolated-worker completion; it does not claim a specialist ran when the
+  result shape did not support it.
+- Frontend lint, TypeScript validation, and the production build passed on
+  Windows Node/Next.js (`npm run lint`, `npx tsc --noEmit`, `npm run build`).
