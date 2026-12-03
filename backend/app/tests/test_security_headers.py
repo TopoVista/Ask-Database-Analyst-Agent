@@ -166,3 +166,24 @@ async def test_ready_checks_metadata_database(client):
     assert response.status_code == 200
     assert response.json()["status"] == "ready"
 
+
+async def test_metrics_is_opt_in_and_exposes_only_aggregate_operational_data(client, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setenv("METRICS_TOKEN", "test-metrics-token")
+    get_settings.cache_clear()
+    try:
+        assert (await client.get("/metrics")).status_code == 404
+        assert (await client.get("/metrics", headers={"Authorization": "Bearer wrong"})).status_code == 404
+        response = await client.get(
+            "/metrics", headers={"Authorization": "Bearer test-metrics-token"}
+        )
+        assert response.status_code == 200, response.text
+        assert response.headers["content-type"].startswith("text/plain; version=0.0.4")
+        assert "metrictrace_build_info" in response.text
+        assert "metrictrace_metrics_database_available 1" in response.text
+        assert "workspace" not in response.text.lower()
+        assert "credential" not in response.text.lower()
+    finally:
+        get_settings.cache_clear()
+
