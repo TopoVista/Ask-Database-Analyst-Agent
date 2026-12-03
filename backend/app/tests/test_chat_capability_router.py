@@ -1,4 +1,8 @@
-from app.services.chat_capability_router import plan_chat_capabilities, resolve_chat_capabilities
+from app.services.chat_capability_router import (
+    plan_chat_capabilities,
+    plan_plugin_recommendations,
+    resolve_chat_capabilities,
+)
 
 
 def test_routes_join_audit_from_question_with_connection():
@@ -86,4 +90,27 @@ def test_resolver_refuses_to_choose_between_multiple_replay_sources():
 
     assert routes[0]["status"] == "needs_evidence_selection"
     assert "will not guess" in routes[0]["reason"]
+
+
+def test_plugin_recommendation_is_advisory_for_a_connected_but_disabled_source():
+    recommendations = plan_plugin_recommendations(
+        "Correlate this revenue change with launches on our calendar",
+        plugins=[{"id": "gcalendar", "connected": True, "enabled": False}],
+    )
+
+    assert recommendations == [{
+        "plugin_id": "gcalendar",
+        "title": "Google Calendar",
+        "status": "available_to_enable",
+        "reason": "Google Calendar may provide corroborating evidence for this question. Enable it in chat to include bounded read-only context.",
+    }]
+
+
+def test_plugin_recommendation_never_repeats_an_enabled_source():
+    recommendations = plan_plugin_recommendations(
+        "Search the incident Slack channel for context",
+        plugins=[{"id": "slack", "connected": True, "enabled": True}],
+    )
+
+    assert recommendations == []
 
