@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Awaitable, Callable
+from tempfile import SpooledTemporaryFile
 from typing import Any
 
 from app.config import get_settings
 
 ASGIApp = Callable[[dict[str, Any], Callable[[], Awaitable[dict[str, Any]]], Callable[[dict[str, Any]], Awaitable[None]]], Awaitable[None]]
-
-
-class RequestBodyTooLarge(RuntimeError):
-    """Raised before an oversized streamed body reaches a route parser."""
 
 
 class RequestSizeLimitMiddleware:
@@ -24,8 +22,9 @@ class RequestSizeLimitMiddleware:
     multipart parser has a chance to validate it.
     """
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, limit_resolver: Callable[[], int] | None = None) -> None:
         self.app = app
+        self.limit_resolver = limit_resolver or (lambda: get_settings().max_request_body_bytes)
 
     @staticmethod
     async def _send_error(send, *, status: int, detail: str, code: str, request_id: str | None) -> None:
@@ -50,8 +49,7 @@ class RequestSizeLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
-        settings = get_settings()
-        limit = settings.max_request_body_bytes
+        limit = self.limit_resolver()
         headers = dict(scope.get("headers", []))
         declared_length = headers.get(b"content-length")
         state = scope.get("state") or {}
@@ -77,34 +75,63 @@ class RequestSizeLimitMiddleware:
                 )
                 return
 
+        # FastAPI normalizes receive-side parser exceptions to a generic 400
+        # before an outer ASGI wrapper can format them. Preflight the body and
+        # replay it only after it fits the cap so both chunked and declared
+        # requests retain the same 413 contract. A small in-memory spool rolls
+        # over to a temporary file, avoiding a second multi-megabyte in-memory
+        # allocation on the constrained hosted service.
         received = 0
-        response_started = False
+        spool_limit = min(limit, 1_048_576)
+        with SpooledTemporaryFile(max_size=spool_limit, mode="w+b") as body_spool:
+            while True:
+                message = await receive()
+                if message["type"] == "http.disconnect":
+                    break
+                if message["type"] != "http.request":
+                    continue
 
-        async def limited_receive():
-            nonlocal received
-            message = await receive()
-            if message["type"] == "http.request":
-                received += len(message.get("body", b""))
+                chunk = message.get("body", b"")
+                received += len(chunk)
                 if received > limit:
-                    raise RequestBodyTooLarge
-            return message
+                    await self._send_error(
+                        send,
+                        status=413,
+                        detail="Request body exceeds the configured limit.",
+                        code="payload_too_large",
+                        request_id=request_id,
+                    )
+                    return
+                if chunk:
+                    body_spool.write(chunk)
+                if not message.get("more_body", False):
+                    break
 
-        async def tracking_send(message):
-            nonlocal response_started
-            if message["type"] == "http.response.start":
-                response_started = True
-            await send(message)
+            body_spool.seek(0)
+            replayed = 0
+            sent_empty_body = False
+            request_lifecycle_complete = asyncio.Event()
 
-        try:
-            await self.app(scope, limited_receive, tracking_send)
-        except RequestBodyTooLarge:
-            # Request parsers consume their body before sending a response;
-            # retain the guard defensively in case a future route streams.
-            if not response_started:
-                await self._send_error(
-                    send,
-                    status=413,
-                    detail="Request body exceeds the configured limit.",
-                    code="payload_too_large",
-                    request_id=request_id,
-                )
+            async def replay_receive():
+                nonlocal replayed, sent_empty_body
+                if replayed < received:
+                    chunk = body_spool.read(min(65_536, received - replayed))
+                    replayed += len(chunk)
+                    return {
+                        "type": "http.request",
+                        "body": chunk,
+                        "more_body": replayed < received,
+                    }
+                if not sent_empty_body:
+                    # Send the conventional terminal request message once.
+                    # StreamingResponse may subsequently wait on ``receive``
+                    # for a real client disconnect, so do not manufacture one.
+                    sent_empty_body = True
+                    return {"type": "http.request", "body": b"", "more_body": False}
+                await request_lifecycle_complete.wait()
+                # The event is never set during a normal request; this return
+                # is present only to satisfy the ASGI message contract when a
+                # surrounding cancellation mechanism wakes the coroutine.
+                return {"type": "http.disconnect"}
+
+            await self.app(scope, replay_receive, send)
