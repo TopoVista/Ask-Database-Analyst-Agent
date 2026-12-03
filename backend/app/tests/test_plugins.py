@@ -53,6 +53,25 @@ async def test_plugins_catalog_and_webhook_lifecycle(client):
 
 
 @pytest.mark.asyncio
+async def test_plugin_write_action_requires_explicit_confirmation(client):
+    connect = await client.post(
+        "/api/v1/plugins/slack/connect",
+        json={
+            "token": "https://hooks.slack.com/services/T00000/B00000/XXXXXXXX",
+            "auth_type": "webhook",
+        },
+    )
+    assert connect.status_code == 200
+
+    action = await client.post(
+        "/api/v1/plugins/slack/action",
+        json={"action": "post_message", "params": {"text": "Do not send"}},
+    )
+    assert action.status_code == 409
+    assert "Explicit confirmation" in action.json()["detail"]
+
+
+@pytest.mark.asyncio
 async def test_plugin_catalog_advertises_only_implemented_actions(client):
     response = await client.get("/api/v1/plugins")
     assert response.status_code == 200, response.text
@@ -60,4 +79,3 @@ async def test_plugin_catalog_advertises_only_implemented_actions(client):
     assert plugins["gmail"]["capabilities"] == ["search_emails"]
     assert plugins["gcalendar"]["capabilities"] == ["list_events"]
     assert plugins["notion"]["capabilities"] == ["search_pages"]
-
