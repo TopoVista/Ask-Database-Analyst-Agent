@@ -70,6 +70,10 @@ class Settings(BaseSettings):
     # Uploads are temporary working files, never application persistence.
     uploads_dir: str = "/tmp/ask-database-uploads"
     max_upload_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024)
+    # Applies before JSON/form/multipart parsing. Kept above the maximum
+    # supported file size to accommodate multipart framing, but bounded for
+    # the 512 MB Render service.
+    max_request_body_bytes: int = Field(default=24 * 1024 * 1024, ge=1024 * 1024, le=32 * 1024 * 1024)
     # Optional isolated worker services.  Leaving these blank preserves the
     # local-first, single-service execution path.  When configured, the API
     # uses the workers for document extraction and the assigned specialist
@@ -146,4 +150,3 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
-
