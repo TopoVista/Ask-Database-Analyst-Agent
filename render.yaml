@@ -19,6 +19,11 @@ services:
       - key: OPENAI_API_KEY
         sync: false
 
+      # Optional: enables the aggregate-only, bearer-protected /metrics
+      # endpoint for an operator-managed Prometheus-compatible scraper.
+      - key: METRICS_TOKEN
+        sync: false
+
       # ── App tuning ────────────────────────────────────────────────────────
       - key: ENVIRONMENT
         value: production
