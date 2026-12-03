@@ -864,3 +864,14 @@ private configuration. No worker service will be deleted.
   inspection was performed. The source state and its local validation must not
   be represented as deployed functionality until an authorized deployment
   action occurs and the resulting revision is observed.
+
+## SQL read-only audit evidence (2026-12-04)
+
+- The security audit now verifies the actual AST SQL validator using fixed
+  probes instead of checking obsolete executor attributes. The probes require
+  a simple `SELECT` to pass and a direct write, a write-containing CTE, and a
+  blocked PostgreSQL function to be rejected.
+- A mismatch or an inability to run the validator is a high-severity finding,
+  so the audit cannot report a passing SQL control without direct evidence.
+  Focused SQL validator, security-audit, and evaluation API tests passed:
+  `35 passed` on Windows Python 3.11; scoped Ruff passed.
