@@ -31,6 +31,12 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
   const queryClient = useQueryClient();
   const { enabledPlugins, togglePlugin, setEnabledPlugins } = useChatStore();
 
+  useEffect(() => {
+    const openPicker = () => setOpen(true);
+    window.addEventListener("metrictrace:open-plugins", openPicker);
+    return () => window.removeEventListener("metrictrace:open-plugins", openPicker);
+  }, []);
+
   const {
     data: plugins = [],
     isLoading,
@@ -360,3 +366,4 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
     </>
   );
 }
+
