@@ -918,3 +918,17 @@ private configuration. No worker service will be deleted.
   local fallback. Focused specialist API/worker tests passed: `9 passed` on
   Windows Python 3.11; scoped Ruff, frontend lint, TypeScript checking, and
   the production build passed.
+
+## Private-worker body limits (2026-12-04)
+
+- The isolated specialist and document-evidence Render services now use the
+  same streaming-aware request-size guard as the main API. Both declared and
+  chunked oversized requests are rejected before JSON, multipart, or Pydantic
+  parsing; specialist workers use their 4 MB limit and document workers retain
+  bounded base64-envelope headroom.
+- The guard preflights into a small spooled buffer before replaying the request
+  to the application. This preserves a stable `413 payload_too_large` result
+  even where FastAPI would otherwise turn a body-reader exception into `400`,
+  while keeping SSE document responses open after their upload body is read.
+  Focused worker, request-size, document-stream, query, and gateway coverage
+  passed: `13 passed` on Windows Python 3.11; scoped Ruff passed.
