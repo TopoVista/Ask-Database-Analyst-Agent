@@ -831,3 +831,14 @@ private configuration. No worker service will be deleted.
   the stable `payload_too_large` contract. Document uploads retain their own
   tighter file-level validation. Focused body-limit/gateway/query tests passed:
   `17 passed` on Windows Python 3.11; scoped Ruff passed.
+
+## Streamed chat error presentation (2026-12-03)
+
+- Query streaming, document upload streaming, and investigation execution now
+  reuse the frontend's structured error parser. Backend JSON details such as
+  `{"detail":"Method Not Allowed"}` are converted into a readable recovery
+  message rather than rendered as raw response JSON in chat.
+- The parser retains a safe status/request-ID diagnostic path and maps
+  authentication, validation, payload-limit, unavailable-service, timeout,
+  and interrupted-stream failures to user-facing next actions without exposing
+  response bodies, credentials, or stack traces.
