@@ -14,7 +14,10 @@ from app.models.session import QuerySession
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.query import QueryRequest
 from app.services.connection_service import ConnectionService
-from app.services.chat_capability_router import resolve_chat_capabilities
+from app.services.chat_capability_router import (
+    plan_plugin_recommendations,
+    resolve_chat_capabilities,
+)
 from app.services.metrictrace_service import MetricTraceService
 from app.services.plugin_service import PluginService
 from app.config import get_settings
@@ -113,9 +116,21 @@ async def run_query(
     replay_catalog = await MetricTraceService(db).replay_workspace_for_user(user)
     replay_options = replay_catalog["options"]
 
+    plugin_service = PluginService(db)
+    plugin_catalog = [
+        item.model_dump()
+        for item in await plugin_service.list_plugins(user.id)
+    ]
+    enabled_plugin_ids = set(request.enabled_plugins)
+    for plugin in plugin_catalog:
+        plugin["enabled"] = str(plugin.get("id")) in enabled_plugin_ids
+    plugin_recommendations = plan_plugin_recommendations(
+        request.question,
+        plugins=plugin_catalog,
+    )
+
     plugin_contexts: list[dict] = []
     if request.enabled_plugins:
-        plugin_service = PluginService(db)
         plugin_contexts = await plugin_service.fetch_chat_context(
             user_id=user.id,
             plugin_ids=request.enabled_plugins,
@@ -140,6 +155,8 @@ async def run_query(
                 if isinstance(resolved_inputs, dict):
                     resolved_inputs["workspace_id"] = replay_catalog["workspace_id"]
             yield f"data: {json.dumps({'type': 'capability.plan', 'data': {'routes': routes}})}\n\n"
+            if plugin_recommendations:
+                yield f"data: {json.dumps({'type': 'plugin.recommendations', 'data': {'recommendations': plugin_recommendations}})}\n\n"
             if plugin_contexts:
                 yield f"data: {json.dumps({'type': 'plugin_context', 'data': {'plugins': plugin_contexts}}, default=str)}\n\n"
             async with _get_agent_semaphore():
