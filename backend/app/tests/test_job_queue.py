@@ -52,6 +52,10 @@ async def test_worker_interruption_retries_then_exhausts_without_reclaiming_term
         first_token = first.fencing_token
         await queue.fail(job.id, "terminated-worker", first_token, "worker_interrupted", "terminated")
         assert job.status == "RETRY_WAIT"
+        assert job.error == {
+            "category": "worker_interrupted",
+            "message": "The worker was interrupted before completion.",
+        }
         job.scheduled_at = utcnow() - timedelta(seconds=1)
         await db.flush()
 
@@ -79,3 +83,22 @@ async def test_cancelled_job_fences_a_worker_that_already_claimed_it(client):
         assert job.status == "CANCELLED"
         with pytest.raises(StaleLeaseError):
             await queue.succeed(job.id, "worker-a", claimed.fencing_token, {"published": True})
+
+
+@pytest.mark.asyncio
+async def test_queue_never_persists_raw_failure_text(client):
+    from app.models.database import get_sessionmaker
+
+    async with get_sessionmaker()() as db:
+        workspace = Workspace(name="safe error test")
+        db.add(workspace)
+        await db.flush()
+        queue = DurableJobQueue(db, lease_seconds=5)
+        job = await queue.enqueue(workspace.id, "SNAPSHOT_CAPTURE", {"source_id": "x"}, "capture:safe-error")
+        claimed = await queue.claim("worker-a")
+        assert claimed is not None
+        await queue.fail(job.id, "worker-a", claimed.fencing_token, "transient", "postgresql://reader:secret@host/db")
+        assert job.error is not None
+        assert "secret" not in str(job.error)
+        assert job.error["message"] == "The job encountered a temporary execution failure."
+
