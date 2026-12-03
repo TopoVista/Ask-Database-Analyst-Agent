@@ -126,9 +126,11 @@ async def execute_plugin_action(
             plugin_id=plugin_id,
             action=payload.action,
             params=payload.params,
+            state_change_authorized=payload.confirmed,
         )
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=safe_error(exc, limit=200)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Plugin action failed: {safe_error(exc, limit=200)}") from exc
-
