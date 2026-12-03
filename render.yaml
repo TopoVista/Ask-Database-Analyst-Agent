@@ -94,6 +94,11 @@ services:
       - key: MAX_QUERY_RESULT_BYTES
         value: "1048576"
 
+      # File uploads have their own 20 MB validation; this earlier ceiling
+      # also protects every JSON/form endpoint from oversized request bodies.
+      - key: MAX_REQUEST_BODY_BYTES
+        value: "25165824"
+
       - key: MAX_SPECIALIST_ROWS
         value: "250"
 
@@ -236,4 +241,3 @@ services:
         value: production
       - key: WORKER_MAX_REQUEST_BYTES
         value: "4194304"
-
