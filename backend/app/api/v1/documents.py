@@ -14,7 +14,6 @@ from app.config import get_settings
 from app.dependencies import get_current_user, get_db
 from app.models.database import get_sessionmaker
 from app.models.query_history import QueryHistory
-from app.models.session import QuerySession
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.documents import DocumentDetailRead, DocumentSummaryRead
 from app.services.connection_service import ConnectionService
@@ -28,6 +27,7 @@ from app.services.document_investigation import (
 )
 from app.services.metrictrace_service import MetricTraceService
 from app.services.user_service import ensure_user
+from app.services.query_session_service import SessionAccessError, get_or_create_query_session
 from app.tools.schema_inspector import SchemaInspector
 
 logger = structlog.get_logger(__name__)
@@ -224,16 +224,16 @@ async def analyze_pdf(
         raise HTTPException(status_code=422, detail="session_id must be a UUID") from exc
 
     if connection_uuid is not None:
-        existing_session = await db.get(QuerySession, session_uuid)
-        if existing_session is None:
-            db.add(
-                QuerySession(
-                    id=session_uuid,
-                    user_id=user.id,
-                    connection_id=connection_uuid,
-                    title=f"Doc: {primary_detail.filename[:80]}",
-                )
+        try:
+            await get_or_create_query_session(
+                db,
+                session_id=session_uuid,
+                user_id=user.id,
+                connection_id=connection_uuid,
+                title=f"Doc: {primary_detail.filename[:80]}",
             )
+        except SessionAccessError as exc:
+            raise HTTPException(status_code=404, detail="Session not found") from exc
     await db.commit()
 
     active_question = (
@@ -440,3 +440,4 @@ async def delete_document(
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
     await db.commit()
+
