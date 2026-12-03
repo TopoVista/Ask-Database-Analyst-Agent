@@ -513,3 +513,34 @@ async def test_workspace_audit_captures_governance_actions_without_sql_or_eviden
     assert all("SELECT" not in str(event["metadata"]) for event in events)
     assert all("amount_inr" not in str(event["metadata"]) for event in events)
 
+
+async def test_capture_status_hides_legacy_error_text_and_storage_path(client):
+    from uuid import UUID, uuid4
+
+    from app.models.database import get_sessionmaker
+    from app.models.metrictrace import DurableJob
+
+    fixture = (await client.post("/api/v1/metrictrace/demo")).json()
+    source = (await client.get(f"/api/v1/metrictrace/sources?workspace_id={fixture['workspace_id']}")).json()["sources"][0]
+    async with get_sessionmaker()() as db:
+        job = DurableJob(
+            workspace_id=UUID(fixture["workspace_id"]),
+            job_type="SNAPSHOT_CAPTURE",
+            input_payload={"source_id": source["id"]},
+            idempotency_key=f"capture:legacy:{uuid4()}",
+            status="FAILED",
+            error={"category": "transient", "message": "postgresql://reader:secret@db.example.test/prod"},
+            result_reference={"dataset_version_id": "version-1", "row_count": 5, "byte_size": 100, "manifest_uri": "workspaces/secret/manifest.json"},
+        )
+        db.add(job)
+        await db.commit()
+    response = await client.get(
+        f"/api/v1/metrictrace/sources/{source['id']}/captures/{job.id}?workspace_id={fixture['workspace_id']}"
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["error"] == {"category": "transient", "message": "The job encountered a temporary execution failure."}
+    assert body["result"] == {"dataset_version_id": "version-1", "row_count": 5, "byte_size": 100}
+    assert "secret" not in str(body)
+    assert "manifest_uri" not in str(body)
+
