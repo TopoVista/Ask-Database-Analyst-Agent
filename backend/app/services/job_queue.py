@@ -19,6 +19,17 @@ TERMINAL = {"SUCCEEDED", "FAILED", "CANCELLED"}
 RETRYABLE = {"transient", "storage_unavailable", "worker_interrupted", "resource_exhausted"}
 
 
+def public_failure_message(category: str) -> str:
+    """Return a stable browser-safe failure message for durable job status."""
+    return {
+        "storage_unavailable": "Historical storage is temporarily unavailable.",
+        "resource_exhausted": "The job exceeded an execution resource limit.",
+        "worker_interrupted": "The worker was interrupted before completion.",
+        "transient": "The job encountered a temporary execution failure.",
+        "permanent": "The job could not be completed.",
+    }.get(category, "The job could not be completed.")
+
+
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -84,7 +95,9 @@ class DurableJobQueue:
 
     async def fail(self, job_id: UUID, worker_id: str, fencing_token: int, category: str, message: str) -> DurableJob:
         job = await self._owned(job_id, worker_id, fencing_token)
-        job.error = {"category": category, "message": message}
+        # Driver and storage exception text can embed connection strings or
+        # object paths. Durable jobs are tenant-readable, so do not retain it.
+        job.error = {"category": category, "message": public_failure_message(category)}
         if category in RETRYABLE and job.attempt_count < job.max_attempts:
             delay = min(300, 2 ** job.attempt_count) + random.uniform(0, 1)
             job.status, job.scheduled_at = "RETRY_WAIT", utcnow() + timedelta(seconds=delay)
@@ -113,3 +126,4 @@ class DurableJobQueue:
         if not job or job.cancellation_requested or job.status != "RUNNING" or job.lease_owner != worker_id or job.fencing_token != fencing_token or not expires_at or expires_at <= now:
             raise StaleLeaseError("Worker lease is no longer authoritative.")
         return job
+
