@@ -896,3 +896,13 @@ private configuration. No worker service will be deleted.
 - Focused specialist-routing and query API regressions passed: `8 passed` on
   Windows Python 3.11; scoped Ruff passed. Frontend lint, TypeScript checking,
   and the production build passed on Windows Node/Next.js.
+
+## Full regression verification (2026-12-04)
+
+- The Alembic migration-bridge regression no longer pins a historical head
+  revision. It now confirms that an upgrade beginning at the version-table
+  expansion revision reaches the repository's configured Alembic head, so
+  later additive migrations cannot make the check fail spuriously.
+- Full backend regression passed on Windows Python 3.11: `364 passed, 2
+  skipped in 197.51s`. The skips remain environment-gated integration cases;
+  they are not counted as completed live infrastructure validation.
