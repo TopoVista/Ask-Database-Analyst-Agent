@@ -931,4 +931,6 @@ private configuration. No worker service will be deleted.
   even where FastAPI would otherwise turn a body-reader exception into `400`,
   while keeping SSE document responses open after their upload body is read.
   Focused worker, request-size, document-stream, query, and gateway coverage
-  passed: `13 passed` on Windows Python 3.11; scoped Ruff passed.
+  passed: `13 passed` on Windows Python 3.11; scoped Ruff passed. Full backend
+  regression after this shared-gateway change passed: `366 passed, 2 skipped
+  in 203.87s`; the skips remain environment-gated integration cases.
