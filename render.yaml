@@ -8,13 +8,16 @@ services:
     dockerContext: ./backend
     plan: free
     region: oregon
-    healthCheckPath: /health
+    # Readiness verifies the required metadata database instead of reporting a
+    # live process as healthy while it cannot serve tenant requests.
+    healthCheckPath: /ready
     numInstances: 1
 
     envVars:
-      # ── Required secrets (set in Render dashboard, never commit) ──────────
+      # ── Optional AI enhancement (set in Render dashboard, never commit) ──
+      # The deterministic local-first fallback remains available without it.
       - key: OPENAI_API_KEY
-        sync: false          # injected from Render environment group
+        sync: false
 
       # ── App tuning ────────────────────────────────────────────────────────
       - key: ENVIRONMENT
@@ -85,3 +88,4 @@ services:
 
       - key: PYTHONOPTIMIZE
         value: "1"
+
