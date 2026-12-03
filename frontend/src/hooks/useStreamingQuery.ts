@@ -5,6 +5,7 @@ import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { API_URL } from "@/lib/constants";
 import { submitReplay } from "@/lib/api";
 import { consumeEventStream } from "@/lib/streaming";
+import { parseApiErrorResponse } from "@/lib/errors";
 import { useChatStore } from "@/stores/chatStore";
 import type { AgentStep, DashboardResult, QueryResult } from "@/types/agent";
 import type { SpecialistCoverage } from "@/components/chat/SpecialistActivityPanel";
@@ -99,8 +100,10 @@ export function useStreamingQuery() {
         });
 
         if (!response.ok) {
-          const text = await response.text();
-          throw new Error(text || `HTTP ${response.status}`);
+          throw await parseApiErrorResponse(response, {
+            endpoint: "/api/v1/queries/run",
+            hasConnection: true,
+          });
         }
 
         await consumeEventStream(response, (event) => {
