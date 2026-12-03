@@ -26,6 +26,13 @@ export interface ChatCapabilityRoute {
   requires_confirmation?: boolean;
 }
 
+export interface PluginRecommendation {
+  plugin_id: string;
+  title: string;
+  status: "available_to_enable" | "available_to_connect";
+  reason: string;
+}
+
 function isReplayCandidate(value: unknown): value is ChatReplayCandidate {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
@@ -46,6 +53,7 @@ export function useStreamingQuery() {
   const [currentResults, setCurrentResults] = useState<QueryResult[] | null>(null);
   const [currentDashboard, setCurrentDashboard] = useState<DashboardResult | null>(null);
   const [capabilityRoutes, setCapabilityRoutes] = useState<ChatCapabilityRoute[]>([]);
+  const [pluginRecommendations, setPluginRecommendations] = useState<PluginRecommendation[]>([]);
   const [replayCandidate, setReplayCandidate] = useState<ChatReplayCandidate | null>(null);
   const [isSubmittingReplay, setIsSubmittingReplay] = useState(false);
   const [replaySubmissionError, setReplaySubmissionError] = useState<string | null>(null);
@@ -59,6 +67,7 @@ export function useStreamingQuery() {
       setCurrentResults(null);
       setCurrentDashboard(null);
       setCapabilityRoutes([]);
+      setPluginRecommendations([]);
       setReplayCandidate(null);
       setReplaySubmissionError(null);
 
@@ -119,6 +128,25 @@ export function useStreamingQuery() {
                   {
                     step: "plugin_context",
                     message: `${p.name}: ${p.summary}`,
+                    timestamp: Date.now(),
+                  },
+                ]);
+              }
+              break;
+            }
+            case "plugin.recommendations": {
+              const recommendations = (event.data?.recommendations ?? []) as PluginRecommendation[];
+              setPluginRecommendations(recommendations);
+              break;
+            }
+            case "specialist_routing": {
+              const specialists = (event.data?.specialists ?? []) as { name?: string }[];
+              if (specialists.length) {
+                setCurrentSteps((prev) => [
+                  ...prev,
+                  {
+                    step: "specialist_routing",
+                    message: `Selected specialist coverage: ${specialists.map((specialist) => specialist.name ?? "analysis").join(", ")}.`,
                     timestamp: Date.now(),
                   },
                 ]);
@@ -220,6 +248,7 @@ export function useStreamingQuery() {
     currentResults,
     currentDashboard,
     capabilityRoutes,
+    pluginRecommendations,
     replayCandidate,
     isSubmittingReplay,
     replaySubmissionError,
