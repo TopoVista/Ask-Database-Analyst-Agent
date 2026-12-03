@@ -747,3 +747,25 @@ private configuration. No worker service will be deleted.
   bounded worker assignments and `/health` checks. Applying a Blueprint is an
   external deployment action and was deliberately not performed.
 
+## Context-bounded specialist and connector routing (2026-12-03)
+
+- Chat now combines classified analytical intent with explicit request signals
+  (forecast, anomaly, text sentiment, predictive model, causal effect, and
+  dashboard) before selecting specialist coverage. A specialist runs only when
+  successful query results provide its required bounded input shape.
+- At most three distinct specialists run per chat request. Mapped specialists
+  are dispatched to their isolated Render service with the server-held shared
+  token; a free-tier wake-up/unavailability falls back to the same deterministic
+  local implementation. Their bounded evidence is supplied to final insight
+  synthesis rather than being rendered as an unused side result.
+- Chat emits optional connector recommendations for relevant questions. A
+  recommendation only opens the existing plugin picker: it never connects,
+  enables, queries, or posts to a provider automatically.
+- The execution boundary deliberately adopts the useful Lattix agent-runtime
+  pattern (plan → bounded executor → evidence evaluation → approval gate), not
+  its generic task framework. MetricTrace retains tenant-scoped authorization,
+  deterministic routing, durable audit/approval routes, and the existing
+  untrusted-plugin-context envelope.
+- Validation on Windows Python 3.11: focused routing/worker/API regression
+  suite `20 passed`; frontend `npm run build` passed.
+
