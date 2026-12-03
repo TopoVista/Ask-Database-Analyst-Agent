@@ -20,12 +20,14 @@ class InsightAgent(BaseAgent):
         query_results: list[dict],
         analysis: dict,
         similar_queries: list[dict] | None = None,
+        specialist_results: list[dict] | None = None,
     ) -> str:
         return f"""Question: {user_question}
 Intent: {json.dumps(intent, default=str)}
 Plan: {json.dumps(plan, default=str)}
 Query results: {json.dumps(mask_pii_in_query_results(query_results), default=str)[:8000]}
 Analysis: {json.dumps(analysis, default=str)}
+Specialist evidence: {json.dumps((specialist_results or [])[:3], default=str)[:6000]}
 Similar queries: {json.dumps(similar_queries or [], default=str)}
 """
 
@@ -37,6 +39,7 @@ Similar queries: {json.dumps(similar_queries or [], default=str)}
         query_results: list[dict],
         analysis: dict,
         similar_queries: list[dict] | None = None,
+        specialist_results: list[dict] | None = None,
     ) -> str:
         prompt = self._build_prompt(
             user_question=user_question,
@@ -45,6 +48,7 @@ Similar queries: {json.dumps(similar_queries or [], default=str)}
             query_results=query_results,
             analysis=analysis,
             similar_queries=similar_queries,
+            specialist_results=specialist_results,
         )
         return await self.llm.complete(
             system_prompt=INSIGHT_SYSTEM_PROMPT,
@@ -62,6 +66,7 @@ Similar queries: {json.dumps(similar_queries or [], default=str)}
         query_results: list[dict],
         analysis: dict,
         similar_queries: list[dict] | None = None,
+        specialist_results: list[dict] | None = None,
     ):
         prompt = self._build_prompt(
             user_question=user_question,
@@ -70,9 +75,11 @@ Similar queries: {json.dumps(similar_queries or [], default=str)}
             query_results=query_results,
             analysis=analysis,
             similar_queries=similar_queries,
+            specialist_results=specialist_results,
         )
         async for token in self.llm.stream_complete(
             system_prompt=INSIGHT_SYSTEM_PROMPT,
             user_prompt=prompt,
         ):
             yield token
+
