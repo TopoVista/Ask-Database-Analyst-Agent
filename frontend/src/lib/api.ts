@@ -1,4 +1,5 @@
 import { API_URL } from "@/lib/constants";
+import { parseApiErrorResponse } from "@/lib/errors";
 import type { ConnectionCreate, ConnectionRead, QueryHistoryRead, SessionRead, SchemaResponse } from "@/types/api";
 
 async function readJsonResponse<T>(response: Response): Promise<T> {
@@ -652,8 +653,11 @@ export async function analyzePdf(
   });
 
   if (!response.ok) {
-    const text = await response.text().catch(() => `HTTP ${response.status}`);
-    throw new Error(text || `HTTP ${response.status}`);
+    throw await parseApiErrorResponse(response, {
+      endpoint: "/api/v1/documents/analyze",
+      hasAttachments: true,
+      hasConnection: Boolean(connectionId),
+    });
   }
 
   return response;
@@ -800,8 +804,7 @@ export async function executeInvestigation(
   const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
   const response = await fetch(url, { method: "POST", headers });
   if (!response.ok) {
-    const text = await response.text().catch(() => `HTTP ${response.status}`);
-    throw new Error(text || `HTTP ${response.status}`);
+    throw await parseApiErrorResponse(response, { endpoint: `/api/v1/investigations/${id}/execute` });
   }
   return response;
 }
