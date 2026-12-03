@@ -10,7 +10,6 @@ from app.agents.pipeline import AgentPipeline
 from app.dependencies import get_current_user, get_db
 from app.models.database import get_sessionmaker
 from app.models.query_history import QueryHistory
-from app.models.session import QuerySession
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.query import QueryRequest
 from app.services.connection_service import ConnectionService
@@ -22,6 +21,7 @@ from app.services.metrictrace_service import MetricTraceService
 from app.services.plugin_service import PluginService
 from app.config import get_settings
 from app.services.user_service import ensure_user
+from app.services.query_session_service import SessionAccessError, get_or_create_query_session
 
 router = APIRouter(prefix="/queries", tags=["queries"])
 _agent_semaphore: asyncio.Semaphore | None = None
@@ -106,10 +106,16 @@ async def run_query(
         session_uuid = UUID(str(session_id))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="connection_id and session_id must be UUIDs") from exc
-    existing_session = await db.get(QuerySession, session_uuid)
-    if existing_session is None:
-        db.add(QuerySession(id=session_uuid, user_id=user.id, connection_id=connection_uuid, title=request.question[:120]))
-        await db.flush()
+    try:
+        await get_or_create_query_session(
+            db,
+            session_id=session_uuid,
+            user_id=user.id,
+            connection_id=connection_uuid,
+            title=request.question[:120],
+        )
+    except SessionAccessError as exc:
+        raise HTTPException(status_code=404, detail="Session not found") from exc
 
     pipeline = AgentPipeline()
     sessionmaker = get_sessionmaker()
