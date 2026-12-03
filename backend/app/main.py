@@ -21,6 +21,7 @@ from app.config import get_settings
 from app.db_migrations import ensure_schema_current
 from app.middleware.rate_limiter import RateLimiterMiddleware
 from app.middleware.request_logger import RequestLoggerMiddleware
+from app.middleware.request_size import RequestSizeLimitMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.models.database import dispose_engine, get_engine
 from app.models.metrictrace import DurableJob, RuntimeHeartbeat
@@ -103,6 +104,12 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(
+    # Add before the response-decorating middleware below. Starlette applies
+    # middleware in reverse registration order, preserving CORS/security/
+    # request-ID headers on a body-size rejection.
+    RequestSizeLimitMiddleware,
+)
 app.add_middleware(
     RateLimiterMiddleware,
 )
@@ -272,4 +279,3 @@ async def prometheus_metrics(request: Request):
         )
     lines.append("metrictrace_metrics_database_available 1")
     return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4; charset=utf-8")
-
