@@ -63,6 +63,12 @@ def _specialist_payload(spec: Any, cls: type | None) -> dict[str, Any]:
     """Expose callable skill names, not the broader capability labels."""
     methods = _registered_skills(cls()) if cls is not None else {}
     skills = sorted(methods)
+    if cls is None:
+        execution_preference = "pipeline"
+    else:
+        from app.services.worker_client import specialist_worker_url
+
+        execution_preference = "isolated_worker" if specialist_worker_url(spec.id) else "local"
     return {
         "id": spec.id,
         "name": spec.name,
@@ -72,6 +78,7 @@ def _specialist_payload(spec: Any, cls: type | None) -> dict[str, Any]:
         "tools": spec.tools,
         "available": spec.available,
         "direct_invocation": cls is not None,
+        "execution_preference": execution_preference,
         "skills": skills,
         "skill_inputs": {name: _skill_inputs(methods[name]) for name in skills},
     }
