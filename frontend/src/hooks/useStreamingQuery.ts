@@ -7,6 +7,7 @@ import { submitReplay } from "@/lib/api";
 import { consumeEventStream } from "@/lib/streaming";
 import { useChatStore } from "@/stores/chatStore";
 import type { AgentStep, DashboardResult, QueryResult } from "@/types/agent";
+import type { SpecialistCoverage } from "@/components/chat/SpecialistActivityPanel";
 
 export interface ChatReplayCandidate {
   workspace_id: string;
@@ -54,6 +55,7 @@ export function useStreamingQuery() {
   const [currentDashboard, setCurrentDashboard] = useState<DashboardResult | null>(null);
   const [capabilityRoutes, setCapabilityRoutes] = useState<ChatCapabilityRoute[]>([]);
   const [pluginRecommendations, setPluginRecommendations] = useState<PluginRecommendation[]>([]);
+  const [specialistCoverage, setSpecialistCoverage] = useState<SpecialistCoverage[]>([]);
   const [replayCandidate, setReplayCandidate] = useState<ChatReplayCandidate | null>(null);
   const [isSubmittingReplay, setIsSubmittingReplay] = useState(false);
   const [replaySubmissionError, setReplaySubmissionError] = useState<string | null>(null);
@@ -68,6 +70,7 @@ export function useStreamingQuery() {
       setCurrentDashboard(null);
       setCapabilityRoutes([]);
       setPluginRecommendations([]);
+      setSpecialistCoverage([]);
       setReplayCandidate(null);
       setReplaySubmissionError(null);
 
@@ -140,7 +143,10 @@ export function useStreamingQuery() {
               break;
             }
             case "specialist_routing": {
-              const specialists = (event.data?.specialists ?? []) as { name?: string }[];
+              const specialists = (event.data?.specialists ?? []) as SpecialistCoverage[];
+              setSpecialistCoverage(
+                specialists.filter((specialist) => typeof specialist.id === "string" && typeof specialist.name === "string"),
+              );
               if (specialists.length) {
                 setCurrentSteps((prev) => [
                   ...prev,
@@ -181,6 +187,13 @@ export function useStreamingQuery() {
               break;
             case "specialist_result":
               specialistResults = [...specialistResults, event.data];
+              if (typeof event.data?.specialist === "string") {
+                setSpecialistCoverage((previous) => previous.map((specialist) => specialist.id === event.data.specialist ? {
+                  ...specialist,
+                  resultAvailable: true,
+                  executionMode: typeof event.data.execution_mode === "string" ? event.data.execution_mode : "local_fallback",
+                } : specialist));
+              }
               if (event.data.specialist === "dashboard_expert") {
                 setCurrentDashboard(event.data.result as DashboardResult);
               }
@@ -249,10 +262,10 @@ export function useStreamingQuery() {
     currentDashboard,
     capabilityRoutes,
     pluginRecommendations,
+    specialistCoverage,
     replayCandidate,
     isSubmittingReplay,
     replaySubmissionError,
     confirmReplayCandidate,
   };
 }
-
