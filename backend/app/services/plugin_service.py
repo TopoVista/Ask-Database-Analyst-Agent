@@ -286,8 +286,14 @@ class PluginService:
         plugin_id: str,
         action: str,
         params: dict[str, Any] | None = None,
+        *,
+        state_change_authorized: bool = False,
     ) -> PluginActionResponse:
         params = params or {}
+        if self._action_requires_confirmation(plugin_id, action) and not state_change_authorized:
+            raise PermissionError(
+                f"Explicit confirmation is required before '{plugin_id}.{action}' can change external state."
+            )
         conn = await self._get_connection(user_id, plugin_id)
         if not conn or conn.status != "connected":
             raise ValueError(f"Plugin '{plugin_id}' is not connected.")
@@ -313,6 +319,11 @@ class PluginService:
             return await self._run_notion_action(creds["token"], action, params)
 
         raise ValueError(f"Unsupported plugin: {plugin_id}")
+
+    @staticmethod
+    def _action_requires_confirmation(plugin_id: str, action: str) -> bool:
+        """Declare connector writes centrally so new callers fail closed."""
+        return (plugin_id, action) in {("slack", "post_message")}
 
     async def fetch_chat_context(
         self,
@@ -730,4 +741,3 @@ class PluginService:
                     items=items,
                 )
             raise ValueError(f"Unsupported Notion action: {action}")
-
