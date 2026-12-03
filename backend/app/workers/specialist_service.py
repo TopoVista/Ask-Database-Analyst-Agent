@@ -6,26 +6,18 @@ import inspect
 import os
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from app.config import get_settings
+from app.middleware.request_size import RequestSizeLimitMiddleware
 from app.workers.common import enforce_specialist_limits, require_worker_token
 
 app = FastAPI(title="MetricTrace Specialist Worker", version="2.0.0", docs_url=None)
-
-
-@app.middleware("http")
-async def reject_oversized_bodies(request: Request, call_next):
-    content_length = request.headers.get("content-length")
-    if content_length:
-        try:
-            if int(content_length) > get_settings().worker_max_request_bytes:
-                return JSONResponse(status_code=413, content={"detail": "Worker request exceeds its memory-safe limit."})
-        except ValueError:
-            return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header."})
-    return await call_next(request)
+app.add_middleware(
+    RequestSizeLimitMiddleware,
+    limit_resolver=lambda: get_settings().worker_max_request_bytes,
+)
 
 
 class Invocation(BaseModel):
