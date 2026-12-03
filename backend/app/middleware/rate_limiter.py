@@ -11,6 +11,7 @@ from starlette.responses import JSONResponse
 from app.config import get_settings
 
 _COUNTS: dict[str, int] = defaultdict(int)
+_UNLIMITED_OPERATIONAL_PATHS = frozenset({"/health", "/ready", "/docs", "/openapi.json"})
 
 
 class RateLimiterMiddleware(BaseHTTPMiddleware):
@@ -40,7 +41,7 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         # optional skip paths
-        if request.url.path in {"/health", "/docs", "/openapi.json"}:
+        if request.url.path in _UNLIMITED_OPERATIONAL_PATHS:
             return await call_next(request)
 
         now = time.time()
@@ -86,4 +87,3 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
         for name, value in rate_headers.items():
             response.headers.setdefault(name, value)
         return response
-
