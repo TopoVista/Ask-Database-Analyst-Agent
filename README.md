@@ -97,7 +97,7 @@ Architecture: browser → Vercel Next.js `/api/*` proxy → Render FastAPI → m
 
 ### Render
 
-Create a web service from `render.yaml`. Set `DATABASE_URL` to the managed PostgreSQL connection URL and `OPENAI_API_KEY` if OpenAI-backed responses are required. Set `ALLOWED_ORIGINS` to your local and production frontend origins. The container respects Render's `PORT`, uses one Uvicorn worker, and uses a conservative primary-database pool (2 connections plus one overflow). `GET /health` is a lightweight liveness check.
+Create a web service from `render.yaml`. Set `DATABASE_URL` to the managed PostgreSQL connection URL and `OPENAI_API_KEY` only when OpenAI-backed responses are required; deterministic local-first analysis remains available without it. Set `ALLOWED_ORIGINS` to your local and production frontend origins. The container respects Render's `PORT`, uses one Uvicorn worker, and uses a conservative primary-database pool (2 connections plus one overflow). `GET /health` is a lightweight liveness check; `GET /ready` verifies the metadata database and is the Render health-check target.
 
 The managed PostgreSQL database stores application state and session history. No Redis, Chroma, worker service, document-retrieval service, or additional Render service is required.
 
@@ -111,3 +111,4 @@ alembic upgrade head
 ### Vercel
 
 Import `frontend/` as the Vercel project root. Set `BACKEND_API_URL=https://your-render-service.onrender.com` in Vercel's server-side environment variables, plus the Clerk values already required by the app. Do not expose backend URLs, database URLs, or provider keys through `NEXT_PUBLIC_*`. The catch-all proxy preserves request methods, status codes, headers, and streaming response bodies.
+
