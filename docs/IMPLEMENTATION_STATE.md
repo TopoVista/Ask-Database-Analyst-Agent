@@ -814,5 +814,8 @@ private configuration. No worker service will be deleted.
   deterministic selection, pending evidence eligibility, local completion,
   and isolated-worker completion; it does not claim a specialist ran when the
   result shape did not support it.
+- The direct Specialists workspace now distinguishes pipeline-only roles from
+  directly invokable skills, presents a three-step usage guide, and reports
+  the actual local versus isolated-worker execution mode with each result.
 - Frontend lint, TypeScript validation, and the production build passed on
   Windows Node/Next.js (`npm run lint`, `npx tsc --noEmit`, `npm run build`).
