@@ -1,8 +1,18 @@
 version: "1"
 
+envVarGroups:
+  # Shared only by the API and the isolated execution services.  Supply this
+  # once when creating a new Blueprint; never commit its value.
+  - name: metrictrace-worker-auth
+    envVars:
+      - key: WORKER_SHARED_TOKEN
+        sync: false
+
 services:
   - type: web
-    name: ask-database-analyst
+    # Match the existing production service so a Blueprint update reconciles
+    # it instead of creating a second API service.
+    name: Autonomous-Decision-Intelligence-Engine
     runtime: docker
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
@@ -13,6 +23,8 @@ services:
     healthCheckPath: /ready
     numInstances: 1
 
+    envVarGroups:
+      - fromGroup: metrictrace-worker-auth
     envVars:
       # ── Optional AI enhancement (set in Render dashboard, never commit) ──
       # The deterministic local-first fallback remains available without it.
@@ -22,6 +34,15 @@ services:
       # Optional: enables the aggregate-only, bearer-protected /metrics
       # endpoint for an operator-managed Prometheus-compatible scraper.
       - key: METRICS_TOKEN
+        sync: false
+
+      # Optional isolated-executor routing. These values are configured in
+      # Render and point only at the five named services below. A blank value
+      # preserves the deterministic local-first path for smaller installs.
+      - key: RAG_WORKER_URL
+        sync: false
+
+      - key: SPECIALIST_WORKER_URLS
         sync: false
 
       # ── App tuning ────────────────────────────────────────────────────────
@@ -93,4 +114,126 @@ services:
 
       - key: PYTHONOPTIMIZE
         value: "1"
+
+  # These services remain web services because the existing free-tier
+  # deployment uses their public /health checks. Their execution endpoints
+  # require WORKER_SHARED_TOKEN; browser clients never call them directly.
+  - type: web
+    name: di-model-specialist
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: >-
+      sh -c 'exec uvicorn app.workers.specialist_service:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --loop uvloop'
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    numInstances: 1
+    envVarGroups:
+      - fromGroup: metrictrace-worker-auth
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: WORKER_SPECIALISTS
+        value: ml_scientist,causal_analyst
+      - key: WORKER_MAX_REQUEST_BYTES
+        value: "4194304"
+      - key: MAX_SPECIALIST_ROWS
+        value: "250"
+      - key: MAX_SPECIALIST_COLUMNS
+        value: "5"
+
+  - type: web
+    name: di-forecast-specialist
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: >-
+      sh -c 'exec uvicorn app.workers.specialist_service:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --loop uvloop'
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    numInstances: 1
+    envVarGroups:
+      - fromGroup: metrictrace-worker-auth
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: WORKER_SPECIALISTS
+        value: time_series_forecaster
+      - key: WORKER_MAX_REQUEST_BYTES
+        value: "4194304"
+      - key: MAX_SPECIALIST_ROWS
+        value: "250"
+      - key: MAX_SPECIALIST_COLUMNS
+        value: "5"
+
+  - type: web
+    name: di-anomaly-specialist
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: >-
+      sh -c 'exec uvicorn app.workers.specialist_service:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --loop uvloop'
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    numInstances: 1
+    envVarGroups:
+      - fromGroup: metrictrace-worker-auth
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: WORKER_SPECIALISTS
+        value: anomaly_advanced
+      - key: WORKER_MAX_REQUEST_BYTES
+        value: "4194304"
+      - key: MAX_SPECIALIST_ROWS
+        value: "250"
+      - key: MAX_SPECIALIST_COLUMNS
+        value: "5"
+
+  - type: web
+    name: di-nlp-specialist
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: >-
+      sh -c 'exec uvicorn app.workers.specialist_service:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --loop uvloop'
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    numInstances: 1
+    envVarGroups:
+      - fromGroup: metrictrace-worker-auth
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: WORKER_SPECIALISTS
+        value: nlp_text_analyst
+      - key: WORKER_MAX_REQUEST_BYTES
+        value: "4194304"
+      - key: MAX_SPECIALIST_ROWS
+        value: "250"
+      - key: MAX_SPECIALIST_COLUMNS
+        value: "5"
+
+  - type: web
+    name: di-rag-worker
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    dockerCommand: >-
+      sh -c 'exec uvicorn app.workers.rag_service:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --loop uvloop'
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    numInstances: 1
+    envVarGroups:
+      - fromGroup: metrictrace-worker-auth
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: WORKER_MAX_REQUEST_BYTES
+        value: "4194304"
 
