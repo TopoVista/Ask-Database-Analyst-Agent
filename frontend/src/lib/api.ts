@@ -873,10 +873,10 @@ export async function executePluginAction(
   action: string,
   params: Record<string, unknown> = {},
   token?: string | null,
+  confirmed = false,
 ): Promise<PluginActionResponse> {
   return apiFetch<PluginActionResponse>(`/api/v1/plugins/${pluginId}/action`, token, {
     method: "POST",
-    body: JSON.stringify({ action, params }),
+    body: JSON.stringify({ action, params, confirmed }),
   });
 }
-
