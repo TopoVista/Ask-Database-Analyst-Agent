@@ -41,6 +41,10 @@ class PluginOAuthStartResponse(BaseModel):
 class PluginActionRequest(BaseModel):
     action: str = Field(min_length=1, max_length=64)
     params: dict[str, Any] = Field(default_factory=dict)
+    # A connector may expose both read and write capabilities.  Callers must
+    # opt in to each write invocation; a connection alone is not consent to
+    # post or otherwise change data in the provider.
+    confirmed: bool = False
 
 
 class PluginActionResponse(BaseModel):
