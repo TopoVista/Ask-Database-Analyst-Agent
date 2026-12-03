@@ -3,6 +3,7 @@ from __future__ import annotations
 from app.services.redaction import (
     is_sensitive_column,
     mask_pii_in_query_results,
+    mask_pii_in_specialist_results,
     redact_query_results,
     redact_row,
     redact_rows,
@@ -87,3 +88,22 @@ def test_mask_pii_in_query_results_returns_same_shape():
     assert len(out) == 1
     assert out[0]["task_id"] == "T1"
     assert "rows" in out[0]
+
+
+def test_specialist_evidence_redacts_nested_identifiers_and_free_text():
+    results = [{
+        "specialist": "nlp_text_analyst",
+        "result": {
+            "summary": "Contact alex@example.com or +1 (555) 234-5678 for details.",
+            "customer_email": "alex@example.com",
+            "metrics": [{"amount": 12.5}],
+        },
+    }]
+
+    out = mask_pii_in_specialist_results(results)
+
+    assert out[0]["result"]["customer_email"] == "[REDACTED]"
+    assert "alex@example.com" not in out[0]["result"]["summary"]
+    assert "555" not in out[0]["result"]["summary"]
+    assert out[0]["result"]["metrics"][0]["amount"] == 12.5
+
