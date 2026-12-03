@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -22,6 +22,8 @@ import { InvestigationReport } from "@/components/investigation/InvestigationRep
 import { ReplayConfirmationCard } from "./ReplayConfirmationCard";
 import { CapabilityRoutePanel } from "./CapabilityRoutePanel";
 import { PluginRecommendationPanel } from "./PluginRecommendationPanel";
+import { CapabilityExplorer } from "./CapabilityExplorer";
+import { SpecialistActivityPanel } from "./SpecialistActivityPanel";
 import { formatDate } from "@/lib/utils";
 
 const STARTER_WORKFLOWS = [
@@ -86,6 +88,7 @@ export function ChatInterface() {
     currentDashboard: queryDashboard,
     capabilityRoutes,
     pluginRecommendations,
+    specialistCoverage,
     replayCandidate,
     isSubmittingReplay,
     replaySubmissionError,
@@ -269,6 +272,8 @@ export function ChatInterface() {
               </div>
             </section>
 
+            <CapabilityExplorer onDraftPrompt={setPromptValue} />
+
             {/* Real recent investigations (shown only when present) */}
             {recentItems.length > 0 && (
               <section aria-label="Recent investigations" className="space-y-2">
@@ -334,6 +339,8 @@ export function ChatInterface() {
                 </div>
 
                 {isStreaming && <ThinkingSteps steps={currentSteps} />}
+
+                <SpecialistActivityPanel specialists={specialistCoverage} isStreaming={isStreaming} />
 
                 {replayCandidate && (
                   <ReplayConfirmationCard
@@ -463,4 +470,3 @@ export function ChatInterface() {
     </div>
   );
 }
-
