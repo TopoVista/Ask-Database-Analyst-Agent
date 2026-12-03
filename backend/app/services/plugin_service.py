@@ -24,15 +24,14 @@ GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo"
 PLUGIN_CATALOG: dict[str, dict[str, Any]] = {
     "gmail": {
         "name": "Gmail",
-        "description": "Search incident emails and send investigation summaries.",
+        "description": "Search incident emails for relevant investigation context.",
         "category": "Google Workspace",
         "auth_type": "oauth2",
         "scopes": [
             "https://www.googleapis.com/auth/gmail.readonly",
-            "https://www.googleapis.com/auth/gmail.send",
             "https://www.googleapis.com/auth/userinfo.email",
         ],
-        "capabilities": ["search_emails", "send_summary"],
+        "capabilities": ["search_emails"],
         "setup_hint": "Connect with Google OAuth 2.0 (requires GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET on the server).",
     },
     "gcalendar": {
@@ -42,10 +41,9 @@ PLUGIN_CATALOG: dict[str, dict[str, Any]] = {
         "auth_type": "oauth2",
         "scopes": [
             "https://www.googleapis.com/auth/calendar.readonly",
-            "https://www.googleapis.com/auth/calendar.events",
             "https://www.googleapis.com/auth/userinfo.email",
         ],
-        "capabilities": ["list_events", "create_event"],
+        "capabilities": ["list_events"],
         "setup_hint": "Connect with Google OAuth 2.0 (requires GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET on the server).",
     },
     "gsheets": {
@@ -86,11 +84,11 @@ PLUGIN_CATALOG: dict[str, dict[str, Any]] = {
     },
     "notion": {
         "name": "Notion",
-        "description": "Search postmortems & metric docs or publish investigation notes.",
+        "description": "Search postmortems and metric documentation.",
         "category": "Knowledge",
         "auth_type": "token",
         "scopes": ["read_content", "insert_content"],
-        "capabilities": ["search_pages", "create_note"],
+        "capabilities": ["search_pages"],
         "token_label": "Notion Internal Integration Secret (ntn_... / secret_...)",
         "supports_webhook": False,
         "setup_hint": "Create an internal integration in Notion and paste its secret token.",
@@ -150,10 +148,12 @@ class PluginService:
         meta = PLUGIN_CATALOG.get(plugin_id)
         if not meta:
             raise ValueError(f"Unknown plugin: {plugin_id}")
+        if meta["auth_type"] != "token":
+            raise ValueError(f"Plugin '{plugin_id}' requires its configured OAuth connection flow.")
 
         clean_token = token.strip()
         resolved_label = account_label.strip() if account_label else None
-        effective_auth_type = auth_type
+        effective_auth_type = "token"
 
         if plugin_id == "slack":
             if clean_token.startswith("https://hooks.slack.com/"):
