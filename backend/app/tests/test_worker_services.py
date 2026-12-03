@@ -62,3 +62,32 @@ async def test_specialist_worker_runs_only_its_assigned_skill(monkeypatch):
     assert response.status_code == 200
     assert response.json()["result"]["label"] == "positive"
     assert denied.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_worker_body_limits_reject_declared_and_chunked_payloads(monkeypatch):
+    worker_limit = 65_536
+    monkeypatch.setenv("WORKER_MAX_REQUEST_BYTES", str(worker_limit))
+    get_settings.cache_clear()
+
+    async def oversized_chunks():
+        yield b'{"skill":"sentiment","params":{"text":"'
+        yield b"x" * 32_769
+        yield b"x" * 32_769
+        yield b'"}}'
+
+    async with AsyncClient(transport=ASGITransport(app=specialist_worker), base_url="http://worker") as client:
+        declared = await client.post(
+            "/v1/specialists/nlp_text_analyst/invoke",
+            content=b"x" * (worker_limit + 1),
+            headers={"X-Worker-Token": "worker-test-token", "Content-Type": "application/json"},
+        )
+        chunked = await client.post(
+            "/v1/specialists/nlp_text_analyst/invoke",
+            content=oversized_chunks(),
+            headers={"X-Worker-Token": "worker-test-token", "Content-Type": "application/json"},
+        )
+
+    assert declared.status_code == 413
+    assert chunked.status_code == 413
+    assert declared.json()["error"]["code"] == "payload_too_large"
