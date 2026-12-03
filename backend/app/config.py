@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     clerk_issuer: str = ""
     encryption_key: str = ""
     sentry_dsn: str = ""
+    # Optional bearer token for the aggregate Prometheus/OpenMetrics endpoint.
+    # Leaving this blank keeps the endpoint unavailable instead of exposing
+    # operational aggregates by default.
+    metrics_token: str = ""
     environment: str = "development"
     log_level: str = "INFO"
     allowed_origins: str = Field(
