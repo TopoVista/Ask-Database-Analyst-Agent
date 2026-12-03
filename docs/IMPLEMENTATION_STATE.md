@@ -945,3 +945,15 @@ private configuration. No worker service will be deleted.
   to a worker. Focused specialist API coverage passed: `8 passed` on Windows
   Python 3.11; frontend lint, TypeScript checking, and the production build
   passed.
+
+## Frontend upload-proxy resource boundary (2026-12-04)
+
+- The Next.js API proxy now validates declared and streamed request bodies
+  before buffering them for method-preserving upstream forwarding. It has the
+  same 24 MB default ceiling as the backend, accepts only a safe 1–32 MB
+  `MAX_PROXY_BODY_BYTES` override, and returns the stable
+  `payload_too_large` contract for oversized uploads.
+- The current source exports `POST` for `/api/[...path]` and forwards document
+  analysis to `/api/v1/documents/analyze`; the earlier deployed `405` cannot
+  be attributed to a missing current proxy method. Frontend lint, TypeScript
+  checking, and the production build passed.
