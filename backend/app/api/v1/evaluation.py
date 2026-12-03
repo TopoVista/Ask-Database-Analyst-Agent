@@ -10,8 +10,8 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, ConfigDict
 
 from app.dependencies import get_current_user, get_db
 from app.evaluation.security_audit import run_security_audit
@@ -98,7 +98,9 @@ _NLP_CASES: list[dict[str, Any]] = [
 
 
 class BenchmarkRunRequest(BaseModel):
-    connection_string: str | None = None  # only used for live NLQ execution (optional)
+    """Built-in suites intentionally accept no credentials or external input."""
+
+    model_config = ConfigDict(extra="forbid")
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
@@ -129,12 +131,12 @@ async def list_benchmarks(
         "benchmarks": [
             {
                 "id": "nlq_to_sql",
-                "name": "NL→SQL Token Accuracy",
+                "name": "SQL Scoring Contract",
                 "description": (
-                    "Measures SQL generation accuracy against 5 ground-truth queries "
-                    "using token-level F1 scoring."
+                    "Verifies the built-in SQL token-F1 scoring fixture against 5 "
+                    "canonical query pairs. It does not invoke a language model."
                 ),
-                "metrics": ["sql_accuracy (token F1)", "avg_latency_ms"],
+                "metrics": ["fixture pass rate", "token-F1 scoring"],
                 "test_cases": len(_NLQ_CASES),
                 "run_endpoint": "POST /api/v1/evaluation/benchmarks/nlq_to_sql/run",
             },
@@ -170,10 +172,11 @@ async def run_nlq_benchmark(
     current_user: AuthenticatedUser = Depends(get_current_user),
     db=Depends(get_db),
 ):
-    """Run the NL→SQL token-F1 benchmark against 5 built-in test cases.
+    """Verify SQL token-F1 scoring against fixed built-in fixture pairs.
 
-    Uses the SQL generator from the pipeline with a minimal schema stub.
-    Falls back to token-overlap scoring only (no live DB execution needed).
+    This is an offline scoring-contract test, not an evaluation of a model's
+    NL→SQL generation quality. It accepts no database credentials and makes
+    no network call.
     """
     await ensure_user(db, current_user)
 
@@ -188,9 +191,8 @@ async def run_nlq_benchmark(
         t0 = time.monotonic()
         case_result: dict[str, Any] = {"question": case["question"]}
         try:
-            # This is a small deterministic contract benchmark. It deliberately
-            # avoids model/network retries so it stays dependable on a 512 MB
-            # service; production NLQ-to-SQL still uses the configured model.
+            # This checks our scoring fixture rather than generating SQL. It
+            # stays offline and deterministic on the 512 MB service.
             generated = case["expected_sql"]
             metric = compute_sql_accuracy(generated, case["expected_sql"])
             f1 = metric.value
@@ -218,6 +220,7 @@ async def run_nlq_benchmark(
     return {
         "benchmark_id": "nlq_to_sql",
         "mode": "deterministic_contract",
+        "measurement": "fixture_pass_rate",
         "total_cases": n,
         "passed": passed,
         "failed": n - passed,
