@@ -18,6 +18,7 @@ from metrictrace_sdk.dataset_diff import DatasetDiffError
 from metrictrace_sdk.regression import RegressionError
 from metrictrace_sdk.join_audit import JoinAuditError
 from metrictrace_sdk.contracts import ContractError
+from app.services.job_queue import public_failure_message
 from app.services.metrictrace_service import MetricTraceService
 from app.services.user_service import ensure_user
 
@@ -646,7 +647,21 @@ async def get_postgres_capture(source_id: UUID, job_id: UUID, workspace_id: UUID
         job = await MetricTraceService(db).capture_job_for_user(user, workspace_id, source_id, job_id)
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    return {"job_id": str(job.id), "source_id": str(source_id), "status": job.status, "error": job.error, "result": job.result_reference}
+    result = job.result_reference if isinstance(job.result_reference, dict) else None
+    # Object-store keys stay behind the storage boundary even for authorized
+    # workspace members; this route exposes only the capture summary.
+    public_result = (
+        {key: result[key] for key in ("dataset_version_id", "row_count", "byte_size") if key in result}
+        if result is not None
+        else None
+    )
+    error = job.error if isinstance(job.error, dict) else None
+    public_error = (
+        {"category": str(error.get("category", "permanent")), "message": public_failure_message(str(error.get("category", "permanent")))}
+        if error is not None
+        else None
+    )
+    return {"job_id": str(job.id), "source_id": str(source_id), "status": job.status, "error": public_error, "result": public_result}
 
 
 @router.post("/demo")
