@@ -117,6 +117,11 @@ async def run_query(
     except SessionAccessError as exc:
         raise HTTPException(status_code=404, detail="Session not found") from exc
 
+    # Query history is persisted through a separate short-lived session while
+    # the SSE response is still open.  Persist the parent first so PostgreSQL
+    # can enforce QueryHistory.session_id's foreign key during that stream.
+    await db.commit()
+
     pipeline = AgentPipeline()
     sessionmaker = get_sessionmaker()
     replay_catalog = await MetricTraceService(db).replay_workspace_for_user(user)
@@ -218,4 +223,3 @@ async def run_query(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
-
