@@ -194,8 +194,8 @@ async def test_queued_notification_uses_only_the_owner_connector_and_minimal_inc
 
         captured: dict = {}
 
-        async def fake_execute_action(_self, user_id, plugin_id, action, params):
-            captured.update({"user_id": user_id, "plugin_id": plugin_id, "action": action, "params": params})
+        async def fake_execute_action(_self, user_id, plugin_id, action, params, **kwargs):
+            captured.update({"user_id": user_id, "plugin_id": plugin_id, "action": action, "params": params, **kwargs})
             return type("Response", (), {"summary": "Posted"})()
 
         monkeypatch.setattr("app.services.metrictrace_service.PluginService.execute_action", fake_execute_action)
@@ -204,7 +204,7 @@ async def test_queued_notification_uses_only_the_owner_connector_and_minimal_inc
         assert captured["user_id"] == user.id
         assert captured["plugin_id"] == "slack"
         assert captured["action"] == "post_message"
+        assert captured["state_change_authorized"] is True
         assert captured["params"]["channel"] == "metric-alerts"
         assert "Sensitive source failure" in captured["params"]["text"]
         assert "must-not-send" not in captured["params"]["text"]
-
