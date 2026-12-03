@@ -220,7 +220,7 @@ export async function invokeSpecialist(
   params: Record<string, unknown>,
   token?: string | null
 ) {
-  return apiFetch<{ specialist_id: string; skill: string; result: unknown; execution_mode?: "isolated_worker" }>(
+  return apiFetch<{ specialist_id: string; skill: string; result: unknown; execution_mode?: "isolated_worker" | "local" | "local_fallback" }>(
     `/api/v1/specialists/${specialistId}/invoke`,
     token,
     {
