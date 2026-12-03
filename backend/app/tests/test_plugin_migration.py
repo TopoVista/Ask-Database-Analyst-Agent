@@ -14,6 +14,11 @@ from alembic.script import ScriptDirectory
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
 
+def _configured_alembic_head() -> str:
+    config = Config(str(BACKEND_ROOT / "alembic" / "alembic.ini"))
+    return ScriptDirectory.from_config(config).get_current_head()
+
+
 def test_fresh_alembic_upgrade_creates_plugin_connections(tmp_path):
     database = tmp_path / "migration-check.db"
     environment = os.environ.copy()
@@ -79,4 +84,4 @@ def test_upgrade_from_revision_013_reaches_head_through_version_bridge(tmp_path)
     with sqlite3.connect(database) as connection:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
 
-    assert version == "020_add_plugin_connections"
+    assert version == _configured_alembic_head()
