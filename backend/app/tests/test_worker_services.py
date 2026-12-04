@@ -32,9 +32,10 @@ async def test_document_worker_requires_token_and_returns_deterministic_analysis
         response = await client.post(
             "/v1/documents/analyze",
             json=body,
-            headers={"X-Worker-Token": "worker-test-token"},
+            headers={"X-Worker-Token": "worker-test-token", "X-Request-ID": "investigation-doc-123"},
         )
     assert response.status_code == 200
+    assert response.headers["X-Request-ID"] == "investigation-doc-123"
     result = response.json()
     assert result["file_type"] == "csv"
     assert result["tables"][0]["columns"] == ["region", "revenue"]
@@ -52,7 +53,7 @@ async def test_specialist_worker_runs_only_its_assigned_skill(monkeypatch):
         response = await client.post(
             "/v1/specialists/nlp_text_analyst/invoke",
             json={"skill": "sentiment", "params": {"text": "This is excellent"}},
-            headers={"X-Worker-Token": "worker-test-token"},
+            headers={"X-Worker-Token": "worker-test-token", "X-Request-ID": "investigation-skill-123"},
         )
         denied = await client.post(
             "/v1/specialists/anomaly_advanced/invoke",
@@ -60,6 +61,7 @@ async def test_specialist_worker_runs_only_its_assigned_skill(monkeypatch):
             headers={"X-Worker-Token": "worker-test-token"},
         )
     assert response.status_code == 200
+    assert response.headers["X-Request-ID"] == "investigation-skill-123"
     assert response.json()["result"]["label"] == "positive"
     assert denied.status_code == 404
 
