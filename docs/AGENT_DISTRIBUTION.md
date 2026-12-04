@@ -22,6 +22,11 @@ and authenticated remote lineage inspection. Local data tools require explicit
 `METRICTRACE_ALLOWED_DATA_DIRS`; remote lineage requires a configured API URL
 and token. No placeholder MCP tools are shipped.
 
+Local MCP execution is deliberately constrained for single-service operation:
+callers may request at most 60 seconds, four threads, and a 64/128/256/512 MB
+DuckDB memory limit. Authorized input is capped at 256 MB; unsupported values
+are rejected rather than being passed through to the worker.
+
 The `skills/` tree is a local, portable skill source tree. It is not evidence
 of Agensi compatibility or approval. Agensi requirements were rechecked on
 2026-11-29 and are recorded in
