@@ -22,8 +22,10 @@ import io
 import json
 import re
 import tempfile
+import zipfile
 from pathlib import Path
 from uuid import UUID, uuid4
+from xml.etree import ElementTree
 
 import duckdb
 import structlog
@@ -54,7 +56,12 @@ MAX_TABLES_PER_DOC = 25
 MAX_CLAIMS_PER_DOC = 40
 PARSING_TIMEOUT_SECONDS = 15.0
 
-SUPPORTED_EXTENSIONS = {".pdf", ".csv", ".parquet", ".json", ".txt", ".md", ".sql"}
+SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".csv", ".parquet", ".json", ".txt", ".md", ".sql"}
+MAX_DOCX_ARCHIVE_ENTRIES = 400
+MAX_DOCX_UNCOMPRESSED_BYTES = 20 * 1024 * 1024
+MAX_DOCX_COMPRESSION_RATIO = 100
+_WORD_NAMESPACE = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_WORD = {"w": _WORD_NAMESPACE}
 
 _PROMPT_INJECTION_PATTERNS = [
     re.compile(r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions", re.IGNORECASE),
@@ -101,6 +108,7 @@ def detect_file_type(filename: str) -> str:
         )
     return {
         ".pdf": "pdf",
+        ".docx": "docx",
         ".csv": "csv",
         ".parquet": "parquet",
         ".json": "json",
@@ -116,6 +124,10 @@ def validate_magic_bytes(file_type: str, raw_bytes: bytes) -> None:
     if file_type == "pdf":
         if not raw_bytes.lstrip().startswith(b"%PDF-"):
             raise DocumentValidationError("File signature does not match a valid PDF document.")
+    elif file_type == "docx":
+        if not raw_bytes.startswith(b"PK"):
+            raise DocumentValidationError("File signature does not match a valid DOCX document.")
+        _safe_docx_document_xml(raw_bytes)
     elif file_type == "parquet":
         if not raw_bytes.startswith(b"PAR1"):
             raise DocumentValidationError("File signature does not match a valid Parquet file.")
@@ -131,6 +143,113 @@ def validate_magic_bytes(file_type: str, raw_bytes: bytes) -> None:
                 json.loads(decoded)
             except json.JSONDecodeError as exc:
                 raise DocumentValidationError(f"Invalid JSON document: {exc}") from exc
+
+
+def _safe_docx_document_xml(raw_bytes: bytes) -> bytes:
+    """Read only the DOCX main XML after bounded archive validation.
+
+    DOCX is a ZIP container.  Uploaded archives are untrusted, so validate
+    archive shape and decompression size before parsing its document text.
+    """
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as archive:
+            entries = archive.infolist()
+            if len(entries) > MAX_DOCX_ARCHIVE_ENTRIES:
+                raise DocumentValidationError("DOCX archive contains too many files.")
+            if not {"[Content_Types].xml", "word/document.xml"}.issubset(archive.namelist()):
+                raise DocumentValidationError("DOCX archive is missing its required document content.")
+            total_size = 0
+            for entry in entries:
+                if entry.is_dir():
+                    continue
+                if entry.flag_bits & 0x1:
+                    raise DocumentValidationError("Encrypted DOCX files are not supported.")
+                if entry.filename.startswith(("/", "\\")) or ".." in Path(entry.filename).parts:
+                    raise DocumentValidationError("DOCX archive contains an unsafe file path.")
+                total_size += entry.file_size
+                if total_size > MAX_DOCX_UNCOMPRESSED_BYTES:
+                    raise DocumentValidationError("DOCX archive expands beyond the allowed document limit.")
+                if entry.compress_size and entry.file_size > entry.compress_size * MAX_DOCX_COMPRESSION_RATIO:
+                    raise DocumentValidationError("DOCX archive has an unsafe compression ratio.")
+            return archive.read("word/document.xml")
+    except DocumentValidationError:
+        raise
+    except (OSError, RuntimeError, zipfile.BadZipFile) as exc:
+        raise DocumentValidationError("Could not read the DOCX document archive.") from exc
+
+
+def _docx_text(element: ElementTree.Element) -> str:
+    """Extract Word text without evaluating embedded objects or external links."""
+    parts: list[str] = []
+    for node in element.iter():
+        if node.tag == f"{{{_WORD_NAMESPACE}}}t" and node.text:
+            parts.append(node.text)
+        elif node.tag == f"{{{_WORD_NAMESPACE}}}tab":
+            parts.append("\t")
+        elif node.tag in {f"{{{_WORD_NAMESPACE}}}br", f"{{{_WORD_NAMESPACE}}}cr"}:
+            parts.append("\n")
+    return "".join(parts).strip()
+
+
+def _extract_docx(
+    raw_bytes: bytes,
+) -> tuple[list[DocumentPageSchema], list[DocumentTableSchema], str, str, list[str]]:
+    """Extract bounded DOCX paragraphs/tables with explicit page-boundary limits."""
+    try:
+        root = ElementTree.fromstring(_safe_docx_document_xml(raw_bytes))
+    except ElementTree.ParseError as exc:
+        raise DocumentValidationError("DOCX document XML is invalid.") from exc
+
+    paragraphs = [_docx_text(paragraph) for paragraph in root.findall(".//w:p", _WORD)]
+    text = "\n".join(paragraph for paragraph in paragraphs if paragraph)
+    warnings = ["docx_page_boundaries_unavailable"]
+    if len(text) > MAX_EXTRACTED_CHARS:
+        text = text[:MAX_EXTRACTED_CHARS]
+        warnings.append("document_text_budget_reached")
+
+    tables: list[DocumentTableSchema] = []
+    for index, table in enumerate(root.findall(".//w:tbl", _WORD)[:MAX_TABLES_PER_DOC], start=1):
+        rows = [
+            [_docx_text(cell) for cell in row.findall("./w:tc", _WORD)]
+            for row in table.findall("./w:tr", _WORD)
+        ]
+        rows = [row for row in rows if row]
+        if not rows:
+            continue
+        width = max(len(row) for row in rows)
+        headers = [value.strip() or f"column_{position}" for position, value in enumerate(rows[0], start=1)]
+        headers.extend(f"column_{position}" for position in range(len(headers) + 1, width + 1))
+        tables.append(
+            DocumentTableSchema(
+                table_id=f"T{index}",
+                page_number=1,
+                columns=headers,
+                rows=[row + [""] * (width - len(row)) for row in rows[1:21]],
+                extraction_method="docx_xml",
+                verified=True,
+                warnings=["DOCX does not retain stable rendered page boundaries."],
+            )
+        )
+
+    if not text:
+        warnings.append("docx_contains_no_extractable_text_may_require_ocr")
+        readiness_status = "ocr_required"
+        extraction_status = "image_only_or_empty"
+    else:
+        readiness_status = "ready"
+        extraction_status = "text_based"
+    pages = [
+        DocumentPageSchema(
+            page_number=1,
+            char_count=len(text),
+            extracted_text=text,
+            extraction_method="docx_xml",
+            is_likely_scanned=not bool(text),
+            has_table_like_text=bool(tables),
+            warnings=list(warnings),
+        )
+    ]
+    return pages, tables, extraction_status, readiness_status, warnings
 
 
 def scan_prompt_injections(text: str) -> list[str]:
@@ -615,6 +734,8 @@ def analyze_document_content(
     if file_type == "pdf":
         pages, extraction_status, readiness_status, parse_warnings = _extract_pdf_pages(raw_bytes)
         existing_tables: list[DocumentTableSchema] = []
+    elif file_type == "docx":
+        pages, existing_tables, extraction_status, readiness_status, parse_warnings = _extract_docx(raw_bytes)
     else:
         pages, existing_tables, extraction_status, readiness_status, parse_warnings = _extract_structured_file(
             file_type, raw_bytes
