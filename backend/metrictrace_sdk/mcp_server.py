@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import time
+import re
 from pathlib import Path
 
 from metrictrace_sdk.core import validate_metric_sql as validate_sql
@@ -45,11 +46,26 @@ def _authorized_roots() -> tuple[str, ...]:
     return roots
 
 
+_MAX_MCP_TIMEOUT_SECONDS = 60
+_MAX_MCP_THREADS = 4
+_MAX_MCP_INPUT_BYTES = 256 * 1024 * 1024
+_MEMORY_LIMIT = re.compile(r"^(64|128|256|512)\s*(?:MB|MiB)$", re.IGNORECASE)
+
+
 def _limits(timeout_seconds: float, memory_limit: str, threads: int) -> LocalReplayLimits:
-    if timeout_seconds <= 0 or threads <= 0:
-        raise ValueError("timeout_seconds and threads must be positive.")
+    """Return process-safe local limits; MCP callers cannot relax these caps."""
+    if not 0 < timeout_seconds <= _MAX_MCP_TIMEOUT_SECONDS:
+        raise ValueError(f"timeout_seconds must be between 0 and {_MAX_MCP_TIMEOUT_SECONDS}.")
+    if not 1 <= threads <= _MAX_MCP_THREADS:
+        raise ValueError(f"threads must be between 1 and {_MAX_MCP_THREADS}.")
+    match = _MEMORY_LIMIT.fullmatch(memory_limit.strip())
+    if not match:
+        raise ValueError("memory_limit must be one of 64MB, 128MB, 256MB, or 512MB.")
     return LocalReplayLimits(
-        timeout_seconds=timeout_seconds, memory_limit=memory_limit, threads=threads
+        timeout_seconds=timeout_seconds,
+        memory_limit=f"{match.group(1)}MB",
+        threads=threads,
+        max_input_bytes=_MAX_MCP_INPUT_BYTES,
     )
 
 
