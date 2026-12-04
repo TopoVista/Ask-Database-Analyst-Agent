@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
 type Values = Record<string, string>;
+const DIRECT_CSV_MAX_BYTES = 1024 * 1024;
 const field = (name: string, kind: SpecialistInput["kind"], required = true, defaultValue: unknown = null): SpecialistInput => ({ name, kind, required, default: defaultValue });
 const FALLBACK_INPUTS: Record<string, SpecialistInput[]> = {
   assemble_dashboard: [field("query_results", "rows"), field("dashboard_title", "text", false, "Analysis Dashboard")],
@@ -135,20 +136,34 @@ function SpecialistUseGuide() {
   return <section aria-labelledby="specialist-guide-title" className="rounded-[6px] border border-border bg-panel"><div className="border-b border-border px-5 py-3"><h2 id="specialist-guide-title" className="text-sm font-semibold text-fg">How to use specialists</h2><p className="mt-0.5 text-xs text-muted-fg">Choose automatic routing for an investigation, or a direct skill when you already know the focused analysis you need.</p></div><ol className="grid divide-y divide-border md:grid-cols-3 md:divide-x md:divide-y-0">{steps.map((step, index) => { const Icon = step.icon; return <li key={step.title} className="flex gap-3 px-5 py-4"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] border border-border bg-panel-secondary text-accent"><Icon className="h-3.5 w-3.5" aria-hidden="true" /></span><div><p className="text-[11px] uppercase tracking-[0.16em] text-muted-fg">Step {index + 1}</p><h3 className="mt-1 text-[13px] font-medium text-fg">{step.title}</h3><p className="mt-1 text-[11.5px] leading-5 text-fg-secondary">{step.detail}</p></div></li>; })}</ol></section>;
 }
 
-function SkillForm({ inputs, values, onChange, onUpload: suppliedUpload }: { inputs: SpecialistInput[]; values: Values; onChange: (name: string, value: string) => void; onUpload?: (name: string, file?: File) => void }) {
+function SkillForm({ inputs, values, onChange, onUpload: suppliedUpload }: { inputs: SpecialistInput[]; values: Values; onChange: (name: string, value: string) => void; onUpload?: (name: string, file?: File) => void | Promise<void> }) {
+  const [uploadStatus, setUploadStatus] = useState<{ name: string; tone: "error" | "success"; message: string } | null>(null);
   if (!inputs.length) return null;
-  const onUpload = suppliedUpload ?? (async (name: string, file?: File) => {
-    if (!file || file.size > 1024 * 1024) return;
-    if (!file.name.toLowerCase().endsWith(".csv") && file.type && file.type !== "text/csv") return;
-    onChange(name, (await file.text()).replace(/^\uFEFF/, ""));
-  });
+  const handleUpload = async (name: string, file?: File) => {
+    if (!file) return;
+    if (file.size > DIRECT_CSV_MAX_BYTES) {
+      setUploadStatus({ name, tone: "error", message: "Choose a CSV file smaller than 1 MB, or paste a smaller sample." });
+      return;
+    }
+    if (!file.name.toLowerCase().endsWith(".csv") || (file.type && file.type !== "text/csv" && file.type !== "application/vnd.ms-excel")) {
+      setUploadStatus({ name, tone: "error", message: "Only .csv files can be used by this direct specialist input." });
+      return;
+    }
+    try {
+      if (suppliedUpload) await suppliedUpload(name, file);
+      else onChange(name, (await file.text()).replace(/^\uFEFF/, ""));
+      setUploadStatus({ name, tone: "success", message: `${file.name} loaded locally. Review or edit the CSV before running.` });
+    } catch {
+      setUploadStatus({ name, tone: "error", message: "The CSV could not be read in this browser. Paste its contents instead." });
+    }
+  };
   return <div className="grid gap-4 md:grid-cols-2">{inputs.map((input) => {
     const value = values[input.name] ?? (input.default == null ? "" : String(input.default));
     const csv = input.kind === "rows";
     const list = input.kind === "list";
     if (input.kind === "object") return <p key={input.name} className="md:col-span-2 text-xs text-muted-fg">{humanize(input.name)} is optional and is produced by the preceding specialist result.</p>;
     const label = input.name === "query_results" ? "Data rows" : humanize(input.name);
-    return <label key={input.name} className={csv || input.name === "text" || list ? "space-y-2 md:col-span-2" : "space-y-2"}><span className="text-xs font-medium text-fg">{label}{input.required ? " *" : ""}</span>{input.kind === "boolean" ? <select value={value || "false"} onChange={(event) => onChange(input.name, event.target.value)} className="h-11 w-full rounded-[6px] border border-border bg-[rgba(8,14,24,0.92)] px-4 text-sm text-fg"><option value="false">No</option><option value="true">Yes</option></select> : csv || input.name === "text" || list ? <Textarea className="resize-none" value={value} onChange={(event) => onChange(input.name, event.target.value)} placeholder={csv ? "region,revenue\nNorth,420\nSouth,280" : list ? "One value per line or comma-separated" : `Enter ${label.toLowerCase()}`} /> : <Input type={input.kind === "number" ? "number" : "text"} value={value} onChange={(event) => onChange(input.name, event.target.value)} />}{csv && <><span className="block text-xs text-muted-fg">Paste CSV: the first row is column names. This becomes the data table for the specialist.</span><span className="flex flex-wrap items-center gap-3"><span className="inline-flex cursor-pointer rounded-[6px] border border-border bg-panel-secondary px-3 py-2 text-xs font-medium text-fg transition hover:-translate-y-0.5 hover:border-accent/50 hover:bg-accent/10">Choose CSV file<input className="sr-only" type="file" accept=".csv,text/csv" onChange={(event) => onUpload(input.name, event.target.files?.[0])}/></span><span className="text-xs text-muted-fg">Read only in your browser; it is not uploaded or stored.</span></span></>}</label>;
+    return <label key={input.name} className={csv || input.name === "text" || list ? "space-y-2 md:col-span-2" : "space-y-2"}><span className="text-xs font-medium text-fg">{label}{input.required ? " *" : ""}</span>{input.kind === "boolean" ? <select value={value || "false"} onChange={(event) => onChange(input.name, event.target.value)} className="h-11 w-full rounded-[6px] border border-border bg-[rgba(8,14,24,0.92)] px-4 text-sm text-fg"><option value="false">No</option><option value="true">Yes</option></select> : csv || input.name === "text" || list ? <Textarea className="resize-none" value={value} onChange={(event) => onChange(input.name, event.target.value)} placeholder={csv ? "region,revenue\nNorth,420\nSouth,280" : list ? "One value per line or comma-separated" : `Enter ${label.toLowerCase()}`} /> : <Input type={input.kind === "number" ? "number" : "text"} value={value} onChange={(event) => onChange(input.name, event.target.value)} />}{csv && <><span className="block text-xs text-muted-fg">Paste CSV: the first row is column names. This becomes the data table for the specialist.</span><span className="flex flex-wrap items-center gap-3"><span className="inline-flex cursor-pointer rounded-[6px] border border-border bg-panel-secondary px-3 py-2 text-xs font-medium text-fg transition hover:-translate-y-0.5 hover:border-accent/50 hover:bg-accent/10">Choose CSV file<input className="sr-only" type="file" accept=".csv,text/csv" onChange={(event) => { const file = event.target.files?.[0]; event.currentTarget.value = ""; void handleUpload(input.name, file); }}/></span><span className="text-xs text-muted-fg">Read only in your browser; it is not uploaded or stored.</span></span>{uploadStatus?.name === input.name && <span role={uploadStatus.tone === "error" ? "alert" : "status"} aria-live="polite" className={`block text-xs ${uploadStatus.tone === "error" ? "text-danger" : "text-success"}`}>{uploadStatus.message}</span>}</>}</label>;
   })}</div>;
 }
 
