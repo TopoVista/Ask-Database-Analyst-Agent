@@ -1106,3 +1106,17 @@ private configuration. No worker service will be deleted.
 - Focused worker-client, specialist-routing, and specialist API coverage plus
   scoped Ruff passed: `16 passed` on Windows Python 3.11. No Render service,
   environment variable, secret, or deployment was changed.
+
+## DOCX investigation uploads (2026-12-04)
+
+- Chat attachments and the document service now support ordinary `.docx`
+  reports through the same deterministic evidence pipeline as PDFs. DOCX ZIP
+  containers are checked for required content, encryption, path traversal,
+  entry count, decompression size, and compression ratio before XML text/table
+  extraction. Word has no stable rendered page boundary in this path, so the
+  resulting evidence states that limitation explicitly rather than fabricating
+  PDF-like page citations.
+- Legacy binary `.doc` and image-only DOCX documents remain rejected or marked
+  OCR-required; no unsafe converter or external service was introduced.
+- Scoped document/worker tests passed: `10 passed`; frontend lint, TypeScript
+  checking, and the production build passed on Windows Node/Next.js.
