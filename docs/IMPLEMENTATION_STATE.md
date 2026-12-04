@@ -997,3 +997,16 @@ private configuration. No worker service will be deleted.
   preventing concurrent investigations from sharing an identifier. Focused
   Ruff and worker/request-size/security regression coverage passed: `18
   passed` on Windows Python 3.11.
+
+## Free-tier worker recovery (2026-12-04)
+
+- A configured isolated worker that returns an HTTP failure, times out, or
+  yields an invalid response now enters a short process-local cooldown. During
+  that bounded interval MetricTrace goes directly to the same deterministic
+  local fallback instead of making every eligible request wait for a sleeping
+  Render worker.
+- The cooldown is keyed only by the server-configured worker URL, holds no
+  tenant payload or credential, resets after a valid worker response, and is
+  configurable from one to 300 seconds (15 seconds by default). Focused Ruff
+  and worker/specialist/document tests passed: `17 passed` on Windows Python
+  3.11.
