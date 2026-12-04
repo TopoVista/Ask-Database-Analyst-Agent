@@ -315,8 +315,7 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
 
                         {!plugin.connected && plugin.auth_type === "oauth2" && !plugin.oauth_configured && (
                           <p className="pl-11 text-[11.5px] text-warning">
-                            Server OAuth not configured yet: add <code className="font-mono">GOOGLE_CLIENT_ID</code> and{" "}
-                            <code className="font-mono">GOOGLE_CLIENT_SECRET</code> to <code className="font-mono">backend/.env</code>.
+                            Google connection is not enabled for this MetricTrace instance. Ask a workspace administrator to configure Google OAuth; it cannot be enabled from this browser.
                           </p>
                         )}
 
@@ -366,4 +365,3 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
     </>
   );
 }
-
