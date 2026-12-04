@@ -1076,3 +1076,13 @@ private configuration. No worker service will be deleted.
 - A read-only production check at this time still reports staging revision
   `182b7b458d1c`; no deployment was triggered. Frontend lint, TypeScript
   checking, and the production build passed on Windows Node/Next.js.
+
+## Workspace audit visibility (2026-12-04)
+
+- System Health now surfaces the existing owner-only append-only audit history
+  for recent sensitive workspace operations. The UI intentionally displays only
+  the operation type, resource category, and timestamp; resource IDs and audit
+  metadata remain out of the browser surface. It reuses the established API
+  client contract rather than adding a duplicate endpoint wrapper.
+- Frontend lint, TypeScript checking, and the production build passed on
+  Windows Node/Next.js.
