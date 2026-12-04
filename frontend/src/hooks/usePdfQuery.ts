@@ -19,6 +19,7 @@ import type { AgentStep, DashboardResult, QueryResult } from "@/types/agent";
 import type { CapabilityStatus } from "@/components/investigation/CapabilityStatusPanel";
 import type { ArtifactData } from "@/components/investigation/ArtifactViewer";
 import type { InvestigationReportData } from "@/components/investigation/InvestigationReport";
+import type { ParsedAttachment } from "@/components/investigation/DocumentAttachmentsPanel";
 
 export function usePdfQuery() {
   const [isStreaming, setIsStreaming]             = useState(false);
@@ -27,6 +28,7 @@ export function usePdfQuery() {
   const [currentDashboard, setCurrentDashboard]   = useState<DashboardResult | null>(null);
   const [pdfContext, setPdfContext]                = useState<PdfContextEvent | null>(null);
   const [documentParsed, setDocumentParsed]       = useState<DocumentParsedEvent | null>(null);
+  const [attachmentsParsed, setAttachmentsParsed] = useState<ParsedAttachment[]>([]);
   const [businessContext, setBusinessContext]     = useState<BusinessContext | null>(null);
   const [capabilities, setCapabilities]           = useState<CapabilityStatus[]>([]);
   const [artifacts, setArtifacts]                 = useState<ArtifactData[]>([]);
@@ -46,6 +48,7 @@ export function usePdfQuery() {
       setCurrentDashboard(null);
       setPdfContext(null);
       setDocumentParsed(null);
+      setAttachmentsParsed([]);
       setBusinessContext(null);
       setCapabilities([]);
       setArtifacts([]);
@@ -98,6 +101,11 @@ export function usePdfQuery() {
                   timestamp: Date.now(),
                 },
               ]);
+              break;
+            }
+            case "attachments.parsed": {
+              const parsed = Array.isArray(event.data) ? event.data as ParsedAttachment[] : [];
+              setAttachmentsParsed(parsed.filter((attachment) => typeof attachment?.document_id === "string" && typeof attachment?.filename === "string"));
               break;
             }
             case "pdf_context": {
@@ -235,10 +243,10 @@ export function usePdfQuery() {
     currentDashboard,
     pdfContext,
     documentParsed,
+    attachmentsParsed,
     businessContext,
     capabilities,
     artifacts,
     investigationReport,
   };
 }
-
