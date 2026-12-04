@@ -1,6 +1,17 @@
 from app.agents.pipeline import AgentPipeline
 
 
+def test_specialist_timeout_reserves_time_for_fallback_and_final_answer(monkeypatch):
+    class Settings:
+        agent_timeout_seconds = 60
+        worker_timeout_seconds = 20
+
+    monkeypatch.setattr("app.agents.pipeline.get_settings", lambda: Settings())
+    monkeypatch.setattr("app.agents.pipeline.time.monotonic", lambda: 145.0)
+
+    assert AgentPipeline._remaining_specialist_timeout(100.0) == 3.0
+
+
 def test_specialist_selection_combines_intent_with_explicit_request_signals():
     specialists = AgentPipeline._select_specialists(
         "Forecast this unusual revenue spike and show a dashboard",
