@@ -1095,3 +1095,14 @@ private configuration. No worker service will be deleted.
   settings cannot relax these bounds or inject arbitrary DuckDB configuration.
 - Focused Ruff, MCP limit, and stdio protocol coverage passed: `7 passed` on
   Windows Python 3.11.
+
+## Render worker deadline budgeting (2026-12-04)
+
+- Existing isolated Render specialist services remain eligible for server-only
+  execution, but each remote specialist call is now capped by the remaining
+  chat deadline after reserving time for deterministic local fallback and the
+  final evidence-backed answer. This prevents serial free-tier cold starts
+  from consuming the complete request budget.
+- Focused worker-client, specialist-routing, and specialist API coverage plus
+  scoped Ruff passed: `16 passed` on Windows Python 3.11. No Render service,
+  environment variable, secret, or deployment was changed.
