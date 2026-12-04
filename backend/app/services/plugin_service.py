@@ -32,7 +32,7 @@ PLUGIN_CATALOG: dict[str, dict[str, Any]] = {
             "https://www.googleapis.com/auth/userinfo.email",
         ],
         "capabilities": ["search_emails"],
-        "setup_hint": "Connect with Google OAuth 2.0 (requires GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET on the server).",
+        "setup_hint": "Requires a workspace administrator to enable Google OAuth for this MetricTrace instance.",
     },
     "gcalendar": {
         "name": "Google Calendar",
@@ -44,7 +44,7 @@ PLUGIN_CATALOG: dict[str, dict[str, Any]] = {
             "https://www.googleapis.com/auth/userinfo.email",
         ],
         "capabilities": ["list_events"],
-        "setup_hint": "Connect with Google OAuth 2.0 (requires GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET on the server).",
+        "setup_hint": "Requires a workspace administrator to enable Google OAuth for this MetricTrace instance.",
     },
     "gsheets": {
         "name": "Google Sheets",
@@ -57,7 +57,7 @@ PLUGIN_CATALOG: dict[str, dict[str, Any]] = {
             "https://www.googleapis.com/auth/userinfo.email",
         ],
         "capabilities": ["list_sheets", "read_sheet"],
-        "setup_hint": "Connect with Google OAuth 2.0 (requires GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET on the server).",
+        "setup_hint": "Requires a workspace administrator to enable Google OAuth for this MetricTrace instance.",
     },
     "gdrive": {
         "name": "Google Drive",
@@ -69,7 +69,7 @@ PLUGIN_CATALOG: dict[str, dict[str, Any]] = {
             "https://www.googleapis.com/auth/userinfo.email",
         ],
         "capabilities": ["search_files"],
-        "setup_hint": "Connect with Google OAuth 2.0 (requires GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET on the server).",
+        "setup_hint": "Requires a workspace administrator to enable Google OAuth for this MetricTrace instance.",
     },
     "slack": {
         "name": "Slack",
@@ -197,7 +197,7 @@ class PluginService:
             raise ValueError(f"Plugin '{plugin_id}' does not use Google OAuth 2.0")
         if not self._is_google_oauth_configured():
             raise RuntimeError(
-                "Google OAuth 2.0 is not configured on the server. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in backend/.env."
+                "Google OAuth is not enabled for this MetricTrace instance. Ask a workspace administrator to configure it."
             )
 
         state_payload = json.dumps(
