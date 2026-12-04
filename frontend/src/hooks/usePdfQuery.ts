@@ -20,6 +20,7 @@ import type { CapabilityStatus } from "@/components/investigation/CapabilityStat
 import type { ArtifactData } from "@/components/investigation/ArtifactViewer";
 import type { InvestigationReportData } from "@/components/investigation/InvestigationReport";
 import type { ParsedAttachment } from "@/components/investigation/DocumentAttachmentsPanel";
+import type { SpecialistCoverage } from "@/components/chat/SpecialistActivityPanel";
 
 export function usePdfQuery() {
   const [isStreaming, setIsStreaming]             = useState(false);
@@ -29,6 +30,7 @@ export function usePdfQuery() {
   const [pdfContext, setPdfContext]                = useState<PdfContextEvent | null>(null);
   const [documentParsed, setDocumentParsed]       = useState<DocumentParsedEvent | null>(null);
   const [attachmentsParsed, setAttachmentsParsed] = useState<ParsedAttachment[]>([]);
+  const [specialistCoverage, setSpecialistCoverage] = useState<SpecialistCoverage[]>([]);
   const [businessContext, setBusinessContext]     = useState<BusinessContext | null>(null);
   const [capabilities, setCapabilities]           = useState<CapabilityStatus[]>([]);
   const [artifacts, setArtifacts]                 = useState<ArtifactData[]>([]);
@@ -49,6 +51,7 @@ export function usePdfQuery() {
       setPdfContext(null);
       setDocumentParsed(null);
       setAttachmentsParsed([]);
+      setSpecialistCoverage([]);
       setBusinessContext(null);
       setCapabilities([]);
       setArtifacts([]);
@@ -149,10 +152,22 @@ export function usePdfQuery() {
               break;
             case "specialist_result":
               specialistResults = [...specialistResults, event.data];
+              if (typeof event.data?.specialist === "string") {
+                setSpecialistCoverage((previous) => previous.map((specialist) => specialist.id === event.data.specialist ? {
+                  ...specialist,
+                  resultAvailable: true,
+                  executionMode: typeof event.data.execution_mode === "string" ? event.data.execution_mode : "local_fallback",
+                } : specialist));
+              }
               if (event.data.specialist === "dashboard_expert") {
                 setCurrentDashboard(event.data.result as DashboardResult);
               }
               break;
+            case "specialist_routing": {
+              const specialists = (event.data?.specialists ?? []) as SpecialistCoverage[];
+              setSpecialistCoverage(specialists.filter((specialist) => typeof specialist.id === "string" && typeof specialist.name === "string"));
+              break;
+            }
             case "capability.plan": {
               // The document endpoint emits a bare array; older streams used
               // an object wrapper. Support both contracts during migration.
@@ -244,6 +259,7 @@ export function usePdfQuery() {
     pdfContext,
     documentParsed,
     attachmentsParsed,
+    specialistCoverage,
     businessContext,
     capabilities,
     artifacts,
