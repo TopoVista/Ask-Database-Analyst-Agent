@@ -22,7 +22,7 @@ definition movement, and exposes the evidence used for that conclusion.
   reports over authorized immutable evidence.
 - Local-first typed Python SDK, JSON-first CLI, and stdio MCP server, plus
   optional isolated specialist workers with bounded local fallback.
-- Document ingestion for PDF, CSV, Parquet, JSON, SQL, and text; structured
+- Document ingestion for PDF, DOCX, CSV, Parquet, JSON, SQL, and text; structured
   evidence is used only after prompt-injection screening and ownership checks.
 
 ## Explicitly not implemented
@@ -33,7 +33,8 @@ validates bounded event metadata and checkpoints only. It does not provide
 catalog lineage, runtime-plan lineage, dynamic-SQL lineage, or row-level
 lineage.
 
-OCR for scanned/encrypted PDFs, remote replay re-execution, distributed-worker
+OCR for scanned/encrypted PDFs and image-only DOCX files, legacy binary `.doc`
+conversion, remote replay re-execution, distributed-worker
 capacity measurement, OpenTelemetry export, non-Slack notification targets,
 and an external production-SLO/retention system remain unimplemented. Live
 PostgreSQL and MinIO validation is environment-gated; source support must not
