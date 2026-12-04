@@ -1052,3 +1052,15 @@ private configuration. No worker service will be deleted.
   the upload order, selected role, file type, and readiness state that the chat
   now renders. Focused Ruff and document-intelligence coverage passed: `5
   passed` on Windows Python 3.11.
+
+## Document specialist coverage (2026-12-04)
+
+- The document-investigation stream can delegate to the same specialist
+  pipeline as database chat. The document hook now retains its routed
+  specialists and their result/execution state, and the chat selects the
+  appropriate coverage panel for the active document versus query run. This
+  prevents a completed document stream from hiding the specialist evidence
+  simply because streaming has ended.
+- Frontend lint, TypeScript checking, and the production build passed on
+  Windows Node/Next.js. The frontend UI engineering guidance kept the existing
+  accessible specialist panel as the single visible execution surface.
