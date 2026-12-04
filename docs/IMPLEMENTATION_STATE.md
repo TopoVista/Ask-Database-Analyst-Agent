@@ -1033,3 +1033,14 @@ private configuration. No worker service will be deleted.
 - The picker discloses both limits and its error gives the actual combined
   size. Frontend lint, TypeScript checking, and the production build passed on
   Windows Node/Next.js.
+
+## Multi-file evidence visibility (2026-12-04)
+
+- The document-analysis stream already emitted metadata for every companion
+  attachment, but the chat only surfaced the primary file. It now renders an
+  evidence list for all parsed attachments with their assigned role, format,
+  size, document/table context, readiness state, and parsing warning when one
+  exists. This list describes the files actually parsed for the current run;
+  it does not claim they were queried from a connected database.
+- Frontend lint, TypeScript checking, and the production build passed on
+  Windows Node/Next.js.
