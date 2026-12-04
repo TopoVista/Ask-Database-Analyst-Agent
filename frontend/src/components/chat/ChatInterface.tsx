@@ -73,6 +73,7 @@ export function ChatInterface() {
   const [promptValue, setPromptValue] = useState("");
   const [attachments, setAttachments] = useState<File[]>([]);
   const [mode, setMode] = useState<InvestigationMode>("auto");
+  const [activeRunKind, setActiveRunKind] = useState<"document" | "query" | null>(null);
 
   const recentInvestigations = useQuery({
     queryKey: ["investigations", "recent"],
@@ -103,6 +104,7 @@ export function ChatInterface() {
     currentDashboard: pdfDashboard,
     documentParsed,
     attachmentsParsed,
+    specialistCoverage: documentSpecialistCoverage,
     businessContext,
     capabilities,
     artifacts,
@@ -154,6 +156,7 @@ export function ChatInterface() {
     selectedMode: InvestigationMode,
   ) => {
     if (submittedFiles.length > 0) {
+      setActiveRunKind("document");
       setAttachments([]);
       await runPdfQuery(submittedFiles, activeConnectionId, question || null, selectedMode);
       return;
@@ -169,6 +172,7 @@ export function ChatInterface() {
       return;
     }
 
+    setActiveRunKind("query");
     await runQuery(question, activeConnectionId!);
   };
 
@@ -176,6 +180,7 @@ export function ChatInterface() {
   const recentItems = (recentInvestigations.data ?? []).slice(0, 4);
   const hasInspectorContent = Boolean(businessContext || documentParsed);
   const hasInvestigationArtifacts = capabilities.length > 0 || artifacts.length > 0 || Boolean(investigationReport);
+  const visibleSpecialistCoverage = activeRunKind === "document" ? documentSpecialistCoverage : specialistCoverage;
   const handleConfirmReplay = async () => {
     const replay = await confirmReplayCandidate();
     if (replay?.replay_id) {
@@ -342,7 +347,7 @@ export function ChatInterface() {
 
                 {isStreaming && <ThinkingSteps steps={currentSteps} />}
 
-                <SpecialistActivityPanel specialists={specialistCoverage} isStreaming={isStreaming} />
+                <SpecialistActivityPanel specialists={visibleSpecialistCoverage} isStreaming={isStreaming} />
 
                 {replayCandidate && (
                   <ReplayConfirmationCard
