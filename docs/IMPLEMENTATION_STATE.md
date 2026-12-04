@@ -1010,3 +1010,15 @@ private configuration. No worker service will be deleted.
   configurable from one to 300 seconds (15 seconds by default). Focused Ruff
   and worker/specialist/document tests passed: `17 passed` on Windows Python
   3.11.
+
+## Specialist CSV input feedback (2026-12-04)
+
+- The Specialist Workbench's local CSV chooser now gives a visible success
+  state after it loads a file into the editable input, and accessible error
+  feedback for files larger than 1 MB, non-CSV files, or browser read failures.
+  It resets the native chooser after each attempt so the same corrected file
+  can be selected again. Direct-workbench files remain browser-local until the
+  user explicitly runs the selected read-only skill.
+- Frontend lint, TypeScript checking, and the production build passed on
+  Windows Node/Next.js. The frontend UI engineering guidance informed the
+  visible loading/error states and keyboard-native file control.
