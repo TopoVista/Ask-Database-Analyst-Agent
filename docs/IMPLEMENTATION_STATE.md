@@ -1064,3 +1064,15 @@ private configuration. No worker service will be deleted.
 - Frontend lint, TypeScript checking, and the production build passed on
   Windows Node/Next.js. The frontend UI engineering guidance kept the existing
   accessible specialist panel as the single visible execution surface.
+
+## Deployed build identity (2026-12-04)
+
+- System Health now reads the existing safe `/api/v1/version` contract and
+  displays the active backend revision, environment, application/API contract
+  versions, and Python runtime. It is deliberately read-only and keeps build
+  timestamp/credentials/worker URLs out of the dashboard. This lets operators
+  distinguish a healthy queue from a stale deployment without equating pushed
+  source with deployed code.
+- A read-only production check at this time still reports staging revision
+  `182b7b458d1c`; no deployment was triggered. Frontend lint, TypeScript
+  checking, and the production build passed on Windows Node/Next.js.
