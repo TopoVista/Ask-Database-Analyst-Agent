@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 
@@ -48,6 +50,14 @@ def _build_text_pdf(pages: list[str]) -> bytes:
         f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
     )
     return bytes(buf)
+
+
+def _stream_events(body: str) -> list[dict]:
+    return [
+        json.loads(chunk.removeprefix("data: "))
+        for chunk in body.split("\n\n")
+        if chunk.startswith("data: ")
+    ]
 
 
 @pytest.mark.asyncio
@@ -143,6 +153,30 @@ async def test_document_only_analyze_streams_evidence_without_database_connectio
     assert "pdf_context" in body
     assert "unverified_document_claim" in body
     assert "document_only" in body
+
+
+@pytest.mark.asyncio
+async def test_multi_file_analysis_streams_each_parsed_attachment_with_its_explicit_role(client):
+    report = _build_text_pdf(["Revenue declined by 25% in Q3 2026."])
+    orders = b"order_id,region,revenue\n1,US,1200\n2,EU,850\n"
+    resp = await client.post(
+        "/api/v1/documents/analyze",
+        files=[
+            ("file", ("q3-report.pdf", report, "application/pdf")),
+            ("files", ("orders.csv", orders, "text/csv")),
+        ],
+        data={
+            "attachment_roles": json.dumps({"q3-report.pdf": "incident report", "orders.csv": "current data"}),
+            "question": "Reconcile the reported revenue change with current orders.",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    attachments = next(event["data"] for event in _stream_events(resp.text) if event["type"] == "attachments.parsed")
+    assert [item["filename"] for item in attachments] == ["q3-report.pdf", "orders.csv"]
+    assert [item["role"] for item in attachments] == ["incident report", "current data"]
+    assert attachments[0]["file_type"] == "pdf"
+    assert attachments[1]["file_type"] == "csv"
+    assert all(item["readiness_status"] == "ready" for item in attachments)
 
 
 @pytest.mark.asyncio
