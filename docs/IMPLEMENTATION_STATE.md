@@ -1044,3 +1044,11 @@ private configuration. No worker service will be deleted.
   it does not claim they were queried from a connected database.
 - Frontend lint, TypeScript checking, and the production build passed on
   Windows Node/Next.js.
+
+## Multi-file stream contract verification (2026-12-04)
+
+- Added an API regression covering a PDF plus CSV investigation with explicit
+  attachment roles. It proves the streamed `attachments.parsed` event preserves
+  the upload order, selected role, file type, and readiness state that the chat
+  now renders. Focused Ruff and document-intelligence coverage passed: `5
+  passed` on Windows Python 3.11.
