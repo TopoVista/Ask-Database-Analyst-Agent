@@ -11,7 +11,7 @@ export interface AttachmentValidationError {
   message: string;
 }
 
-export const SUPPORTED_EXTENSIONS = [".pdf", ".csv", ".parquet", ".json", ".txt", ".md"];
+export const SUPPORTED_EXTENSIONS = [".pdf", ".docx", ".csv", ".parquet", ".json", ".txt", ".md"];
 export const MAX_ATTACHMENT_MB = 10;
 export const MAX_ATTACHMENT_BYTES = MAX_ATTACHMENT_MB * 1024 * 1024;
 // The Next.js proxy accepts a 24 MB body. Reserve room for multipart framing
@@ -142,7 +142,7 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
                 Attach investigation files
               </h3>
               <p className="text-[11px] text-muted-fg">
-                PDF reports, CSV/Parquet datasets, JSON, or text notes (works with or without a DB)
+                PDF or DOCX reports, CSV/Parquet datasets, JSON, or text notes (works with or without a DB)
               </p>
             </div>
           </div>
@@ -203,7 +203,7 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
                 {dragging ? "Drop files to attach" : "Drop files here or click to browse"}
               </p>
               <p className="mt-1 text-xs text-muted-fg">
-                Supported: PDF, CSV, Parquet, JSON, TXT, MD · max {MAX_ATTACHMENT_MB} MB each / {MAX_TOTAL_ATTACHMENT_MB} MB total
+                Supported: PDF, DOCX, CSV, Parquet, JSON, TXT, MD · max {MAX_ATTACHMENT_MB} MB each / {MAX_TOTAL_ATTACHMENT_MB} MB total
               </p>
             </div>
           </div>
