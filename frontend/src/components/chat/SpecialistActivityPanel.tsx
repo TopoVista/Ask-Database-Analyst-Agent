@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Activity, Brain, CheckCircle2, Cpu, LineChart, Loader2, PanelTop, Search } from "lucide-react";
 
 export type SpecialistCoverage = {
@@ -20,6 +21,21 @@ const ICONS: Record<string, typeof Brain> = {
   causal_analyst: Brain,
   dashboard_expert: PanelTop,
 };
+
+const WORKSPACE_DESTINATIONS: Record<string, string> = {
+  time_series_forecaster: "/specialists",
+  anomaly_advanced: "/specialists",
+  nlp_text_analyst: "/specialists",
+  ml_scientist: "/specialists",
+  causal_analyst: "/specialists",
+  dashboard_expert: "/specialists",
+};
+
+function routeModeLabel(specialist: SpecialistCoverage) {
+  if (specialist.route_mode === "core_pipeline") return "Chat stage";
+  if (specialist.route_mode === "workspace_only") return "Focused workspace";
+  return "Uses query evidence";
+}
 
 function executionLabel(specialist: SpecialistCoverage, isStreaming: boolean) {
   if (specialist.resultAvailable) return specialist.executionMode === "isolated_worker" ? "Completed in isolated worker" : "Completed locally";
@@ -49,9 +65,10 @@ export function SpecialistActivityPanel({ specialists, isStreaming }: { speciali
             <li key={specialist.id} className="flex items-start gap-3 px-4 py-3">
               <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[5px] border border-border bg-panel-secondary text-info"><Icon className="h-3.5 w-3.5" aria-hidden="true" /></span>
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="text-sm font-medium text-fg">{specialist.name}</p><span className="text-[11px] text-muted-fg">{specialist.capabilities.slice(0, 2).join(" · ") || "Pipeline role"}</span></div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="text-sm font-medium text-fg">{specialist.name}</p><span className="rounded-[3px] border border-border bg-panel-secondary px-1.5 py-0.5 text-[10.5px] text-muted-fg">{routeModeLabel(specialist)}</span><span className="text-[11px] text-muted-fg">{specialist.capabilities.slice(0, 2).join(" · ") || "Pipeline role"}</span></div>
                 <p className="mt-1 flex items-center gap-1.5 text-xs text-fg-secondary">{completed ? <CheckCircle2 className="h-3.5 w-3.5 text-success" aria-hidden="true" /> : isStreaming ? <Loader2 className="h-3.5 w-3.5 animate-spin text-info" aria-hidden="true" /> : <span className="h-1.5 w-1.5 rounded-full bg-muted-fg" aria-hidden="true" />}{executionLabel(specialist, isStreaming)}</p>
                 {specialist.input_requirement ? <p className="mt-1.5 text-[11px] leading-4 text-muted-fg"><span className="font-medium text-fg-secondary">Needs:</span> {specialist.input_requirement}</p> : null}
+                {specialist.route_mode === "workspace_only" && WORKSPACE_DESTINATIONS[specialist.id] ? <Link href={WORKSPACE_DESTINATIONS[specialist.id]} className="mt-2 inline-flex text-[11px] font-medium text-accent hover:underline">Open focused workbench</Link> : null}
               </div>
             </li>
           );
