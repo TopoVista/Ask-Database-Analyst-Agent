@@ -60,6 +60,7 @@ _SPECIALIST_INPUT_REQUIREMENTS = {
     "dashboard_expert": "At least one successful query result",
     "business_simulator": "A controlled scenario configured in Simulation",
 }
+_SPECIALIST_FINALIZATION_RESERVE_SECONDS = 12.0
 
 
 class AgentPipeline:
@@ -81,6 +82,7 @@ class AgentPipeline:
         skill: str,
         params: dict[str, Any],
         local_fallback: Callable[[], Awaitable[Any]],
+        timeout_seconds: float,
     ) -> tuple[Any, str]:
         """Run a selected specialist remotely when assigned, then safely fall back.
 
@@ -97,12 +99,29 @@ class AgentPipeline:
                         specialist_id,
                         skill,
                         params,
+                        timeout_seconds=timeout_seconds,
                     ),
                     "isolated_worker",
                 )
             except WorkerUnavailableError:
                 logger.warning("specialist_worker_fallback", specialist_id=specialist_id)
         return await local_fallback(), "local_fallback"
+
+    @staticmethod
+    def _remaining_specialist_timeout(started_at: float) -> float:
+        """Reserve time for local fallback and the final evidence-backed answer.
+
+        Render free-tier workers can be asleep.  Every individual worker call
+        may be healthy eventually, but serial cold starts must not consume the
+        full chat deadline and prevent a deterministic local result.
+        """
+        settings = get_settings()
+        remaining = (
+            settings.agent_timeout_seconds
+            - (time.monotonic() - started_at)
+            - _SPECIALIST_FINALIZATION_RESERVE_SECONDS
+        )
+        return max(1.0, min(settings.worker_timeout_seconds, remaining))
 
     @staticmethod
     def _numeric_values(rows: list[dict], column: str) -> list[float]:
@@ -326,6 +345,7 @@ class AgentPipeline:
                         "full_analysis",
                         {"values": values, "column_name": column},
                         lambda: TimeSeriesSpecialist().full_analysis(values, column_name=column),
+                        self._remaining_specialist_timeout(start_time),
                     )
                     item = record("time_series_forecaster", value, column=column, execution_mode=execution_mode)
                     yield {"type": "specialist_result", "data": item}
@@ -340,6 +360,7 @@ class AgentPipeline:
                     "detect_anomalies",
                     {"data": rows, "columns": numeric_columns},
                     lambda: AnomalySpecialist().detect_anomalies(rows, columns=numeric_columns),
+                    self._remaining_specialist_timeout(start_time),
                 )
                 item = record("anomaly_advanced", value, columns=numeric_columns, execution_mode=execution_mode)
                 yield {"type": "specialist_result", "data": item}
@@ -357,6 +378,7 @@ class AgentPipeline:
                         "analyze_column",
                         {"values": values, "column_name": column},
                         lambda: NLPSpecialist().analyze_column(values, column_name=column),
+                        self._remaining_specialist_timeout(start_time),
                     )
                     item = record("nlp_text_analyst", value, column=column, execution_mode=execution_mode)
                     yield {"type": "specialist_result", "data": item}
@@ -372,6 +394,7 @@ class AgentPipeline:
                     "train_model",
                     {"data": rows, "target": target, "features": features},
                     lambda: MLSpecialist().train_model(rows, target=target, features=features),
+                    self._remaining_specialist_timeout(start_time),
                 )
                 item = record("ml_scientist", value, target=target, features=features, execution_mode=execution_mode)
                 yield {"type": "specialist_result", "data": item}
@@ -392,6 +415,7 @@ class AgentPipeline:
                         "estimate_causal_effect",
                         {"data": rows, "treatment": treatment, "outcome": outcome, "confounders": []},
                         lambda: CausalSpecialist().estimate_causal_effect(rows, treatment=treatment, outcome=outcome, confounders=[]),
+                        self._remaining_specialist_timeout(start_time),
                     )
                     item = record("causal_analyst", value, treatment=treatment, outcome=outcome, execution_mode=execution_mode)
                     yield {"type": "specialist_result", "data": item}
@@ -408,6 +432,7 @@ class AgentPipeline:
                 "assemble_dashboard",
                 {"query_results": query_results},
                 lambda: DashboardSpecialist().assemble_dashboard(query_results),
+                self._remaining_specialist_timeout(start_time),
             )
             item = record("dashboard_expert", value, execution_mode=execution_mode)
             yield {"type": "specialist_result", "data": item}
