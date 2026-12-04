@@ -82,6 +82,10 @@ class Settings(BaseSettings):
     specialist_worker_urls: str = ""
     worker_shared_token: str = ""
     worker_timeout_seconds: float = Field(default=20.0, gt=0, le=60.0)
+    # A sleeping/free-tier worker can otherwise add its full timeout to every
+    # request. After an unavailable response, route to the deterministic local
+    # implementation briefly before probing that worker again.
+    worker_unavailable_cooldown_seconds: float = Field(default=15.0, ge=1.0, le=300.0)
     worker_max_request_bytes: int = Field(default=4 * 1024 * 1024, ge=64 * 1024, le=10 * 1024 * 1024)
     # Development adapter. Production must point this at mounted durable storage
     # or use the S3 adapter before publishing historical versions.
