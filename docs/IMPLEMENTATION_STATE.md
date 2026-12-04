@@ -1022,3 +1022,14 @@ private configuration. No worker service will be deleted.
 - Frontend lint, TypeScript checking, and the production build passed on
   Windows Node/Next.js. The frontend UI engineering guidance informed the
   visible loading/error states and keyboard-native file control.
+
+## Multi-file upload boundary (2026-12-04)
+
+- Document selection and direct drag-and-drop now enforce a 20 MB combined
+  attachment ceiling as well as the existing 10 MB per-file ceiling. This
+  leaves headroom below the 24 MB proxy/body limit for multipart framing and
+  prevents a multi-file document investigation from failing only after the
+  user starts an upload.
+- The picker discloses both limits and its error gives the actual combined
+  size. Frontend lint, TypeScript checking, and the production build passed on
+  Windows Node/Next.js.
