@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Activity, CircleAlert, Clock3, GitCommitHorizontal, RefreshCw } from "lucide-react";
+import { Activity, CircleAlert, ClipboardList, Clock3, GitCommitHorizontal, RefreshCw } from "lucide-react";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import {
   Card,
@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { getDeploymentVersion, getReplayWorkspace, getSystemHealth } from "@/lib/api";
+import { getDeploymentVersion, getReplayWorkspace, getSystemHealth, listWorkspaceAuditEvents } from "@/lib/api";
 
 function formatTimestamp(value: string | null) {
   if (!value) return "None pending";
@@ -41,6 +41,12 @@ export default function SystemHealthPage() {
     queryFn: getDeploymentVersion,
     retry: false,
     staleTime: 60_000,
+  });
+  const audit = useQuery({
+    queryKey: ["metrictrace", "audit-events", workspace.data?.workspace_id],
+    queryFn: async () => listWorkspaceAuditEvents(workspace.data!.workspace_id, 20, await getToken()),
+    enabled: Boolean(workspace.data?.workspace_id),
+    retry: false,
   });
   const queue = health.data?.queue;
   const components = health.data?.components ?? [];
@@ -174,6 +180,25 @@ export default function SystemHealthPage() {
                   </p>
                 )}
               </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <ClipboardList className="h-4 w-4 text-muted-fg" />
+                Recent sensitive operations
+              </CardTitle>
+              <CardDescription>
+                Owner-only, append-only workspace audit history. Resource IDs and metadata are intentionally not shown here.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {audit.isLoading ? <p className="text-sm text-muted-fg">Loading authorized audit history…</p> : audit.isError ? <p className="text-sm text-muted-fg">Audit history is unavailable for this workspace.</p> : audit.data?.events.length ? <div className="divide-y divide-border" role="list">
+                {audit.data.events.map((event) => <div key={event.id} role="listitem" className="flex flex-col gap-1 py-3 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-4 first:pt-0 last:pb-0">
+                  <span className="font-medium text-fg">{event.event_type.replaceAll(".", " · ")}</span>
+                  <span className="text-xs text-muted-fg">{event.resource_type.replaceAll("_", " ")} · {formatTimestamp(event.created_at)}</span>
+                </div>)}
+              </div> : <p className="text-sm text-muted-fg">No sensitive workspace operations have been recorded yet.</p>}
             </CardContent>
           </Card>
           <Card>
