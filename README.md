@@ -64,7 +64,7 @@ python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt -r requirements-dev.txt
 alembic upgrade head
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8011
 ```
 
 ### Frontend
@@ -79,7 +79,7 @@ npm run dev
 Frontend env notes:
 - Leave `NEXT_PUBLIC_API_URL` empty to use the built-in Next.js `/api/*` proxy.
 - Set only server-side `BACKEND_API_URL` to the FastAPI origin the proxy should forward to.
-- For local development, use `BACKEND_API_URL=http://127.0.0.1:8000`.
+- For local development, use `BACKEND_API_URL=http://127.0.0.1:8011`.
 - For Vercel, leave browser traffic on the same origin and set `BACKEND_API_URL` to your Render service URL (for example, `https://your-service.onrender.com`). Do not set a `NEXT_PUBLIC_BACKEND_API_URL`.
 - Only set `NEXT_PUBLIC_USE_DIRECT_API=true` if you intentionally want the browser to call the backend origin directly.
 
@@ -93,13 +93,13 @@ Frontend env notes:
 
 ## Deployment
 
-Architecture: browser → Vercel Next.js `/api/*` proxy → Render FastAPI → managed PostgreSQL / AI provider.
+Architecture: browser → Vercel Next.js `/api/*` proxy → Render FastAPI → managed PostgreSQL / AI provider. The API can also make authenticated, server-only calls to the isolated document and specialist services declared in the Blueprint; browser clients never receive their URLs or worker token.
 
 ### Render
 
 Create a web service from `render.yaml`. Set `DATABASE_URL` to the managed PostgreSQL connection URL and `OPENAI_API_KEY` only when OpenAI-backed responses are required; deterministic local-first analysis remains available without it. Set `ALLOWED_ORIGINS` to your local and production frontend origins. The container respects Render's `PORT`, uses one Uvicorn worker, and uses a conservative primary-database pool (2 connections plus one overflow). `GET /health` is a lightweight liveness check; `GET /ready` verifies the metadata database and is the Render health-check target.
 
-The managed PostgreSQL database stores application state and session history. No Redis, Chroma, worker service, document-retrieval service, or additional Render service is required.
+The managed PostgreSQL database stores application state and session history. No Redis or Chroma service is required. For a single-service local-first installation, leave `RAG_WORKER_URL` and `SPECIALIST_WORKER_URLS` blank and the API uses bounded local execution. The supplied Blueprint deliberately preserves the existing five free-tier isolated worker services; configure only their server-side URLs and shared token when you want those optional execution paths.
 
 Run migrations as a one-off release/manual command before the first deploy:
 
@@ -111,4 +111,3 @@ alembic upgrade head
 ### Vercel
 
 Import `frontend/` as the Vercel project root. Set `BACKEND_API_URL=https://your-render-service.onrender.com` in Vercel's server-side environment variables, plus the Clerk values already required by the app. Do not expose backend URLs, database URLs, or provider keys through `NEXT_PUBLIC_*`. The catch-all proxy preserves request methods, status codes, headers, and streaming response bodies.
-
