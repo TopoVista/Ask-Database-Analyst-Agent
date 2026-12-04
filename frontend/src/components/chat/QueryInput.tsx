@@ -3,7 +3,7 @@
 import { useState, useRef } from "react";
 import { ArrowUp, FileText, Loader2, Paperclip, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatFileBytes, validateAttachment } from "./PdfUploadButton";
+import { formatFileBytes, validateAttachment, validateAttachmentTotal } from "./PdfUploadButton";
 import { PluginPicker } from "./PluginPicker";
 
 export type InvestigationMode = "auto" | "guided" | "expert";
@@ -102,6 +102,18 @@ export function QueryInput({
         return;
       }
       valid.push(file);
+    }
+    const seen = new Set(attachments.map((file) => `${file.name}:${file.size}`));
+    const combined = [...attachments, ...valid.filter((file) => {
+      const key = `${file.name}:${file.size}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })];
+    const totalError = validateAttachmentTotal(combined);
+    if (totalError) {
+      setValidationError(totalError);
+      return;
     }
     setValidationError(null);
     onAddAttachments(valid);
