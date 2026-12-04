@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Activity, CircleAlert, Clock3, RefreshCw } from "lucide-react";
+import { Activity, CircleAlert, Clock3, GitCommitHorizontal, RefreshCw } from "lucide-react";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import {
   Card,
@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { getReplayWorkspace, getSystemHealth } from "@/lib/api";
+import { getDeploymentVersion, getReplayWorkspace, getSystemHealth } from "@/lib/api";
 
 function formatTimestamp(value: string | null) {
   if (!value) return "None pending";
@@ -35,6 +35,12 @@ export default function SystemHealthPage() {
     enabled: Boolean(workspace.data?.workspace_id),
     retry: false,
     refetchInterval: 15_000,
+  });
+  const deployment = useQuery({
+    queryKey: ["deployment-version"],
+    queryFn: getDeploymentVersion,
+    retry: false,
+    staleTime: 60_000,
   });
   const queue = health.data?.queue;
   const components = health.data?.components ?? [];
@@ -80,6 +86,26 @@ export default function SystemHealthPage() {
             Refresh
           </Button>
         </CardHeader>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <GitCommitHorizontal className="h-4 w-4 text-muted-fg" />
+            Deployed build identity
+          </CardTitle>
+          <CardDescription>
+            Read-only metadata from the active backend. It identifies what is deployed; it does not grant deployment access.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {deployment.isLoading ? <p className="text-sm text-muted-fg">Reading deployed build metadata…</p> : deployment.data ? <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <div><dt className="text-xs text-muted-fg">Revision</dt><dd className="mt-1 font-mono text-fg">{deployment.data.commit_sha ?? "Not supplied"}</dd></div>
+            <div><dt className="text-xs text-muted-fg">Environment</dt><dd className="mt-1 capitalize text-fg">{deployment.data.environment}</dd></div>
+            <div><dt className="text-xs text-muted-fg">App / contract</dt><dd className="mt-1 font-mono text-fg">v{deployment.data.app_version} · {deployment.data.api_contract_version}</dd></div>
+            <div><dt className="text-xs text-muted-fg">Runtime</dt><dd className="mt-1 font-mono text-fg">Python {deployment.data.python_version}</dd></div>
+          </dl> : <p className="text-sm text-muted-fg">Build identity is unavailable from the active backend.</p>}
+        </CardContent>
       </Card>
 
       {workspace.isLoading || health.isLoading ? (
@@ -191,4 +217,3 @@ export default function SystemHealthPage() {
     </section>
   );
 }
-
