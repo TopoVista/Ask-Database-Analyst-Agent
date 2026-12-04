@@ -970,3 +970,19 @@ private configuration. No worker service will be deleted.
   safe language. Plugin/chat-routing coverage passed: `16 passed` on Windows
   Python 3.11; scoped Ruff, frontend lint, TypeScript checking, and the
   production build passed.
+
+## Visual evidence routing (2026-12-04)
+
+- Connector recommendations in chat now use the same self-contained official
+  provider marks as the connector picker and explicitly distinguish a source
+  that is connected-but-off from one that still requires a connection. Opening
+  the panel remains an advisory action only; it never enables, connects, or
+  queries a provider by itself.
+- Evidence-aware capability cards now show whether they are ready for review,
+  need approval, need a connection, or need evidence selection. Specialist
+  cards disclose their execution context (chat stage, query-evidence analysis,
+  or focused workspace) and link to the focused workbench when that is the
+  appropriate next step. This makes the selected feature combination visible
+  without treating it as an opaque agent decision.
+- Frontend lint, TypeScript checking, and the optimized production build passed
+  on Windows Node/Next.js after the change.
