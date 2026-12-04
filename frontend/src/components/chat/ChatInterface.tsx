@@ -19,6 +19,7 @@ import { PdfUploadButton } from "./PdfUploadButton";
 import { CapabilityStatusPanel } from "@/components/investigation/CapabilityStatusPanel";
 import { ArtifactViewer } from "@/components/investigation/ArtifactViewer";
 import { InvestigationReport } from "@/components/investigation/InvestigationReport";
+import { DocumentAttachmentsPanel } from "@/components/investigation/DocumentAttachmentsPanel";
 import { ReplayConfirmationCard } from "./ReplayConfirmationCard";
 import { CapabilityRoutePanel } from "./CapabilityRoutePanel";
 import { PluginRecommendationPanel } from "./PluginRecommendationPanel";
@@ -101,6 +102,7 @@ export function ChatInterface() {
     currentResults: pdfResults,
     currentDashboard: pdfDashboard,
     documentParsed,
+    attachmentsParsed,
     businessContext,
     capabilities,
     artifacts,
@@ -393,6 +395,8 @@ export function ChatInterface() {
                     />
                   </div>
                 )}
+
+                {attachmentsParsed.length > 0 && <DocumentAttachmentsPanel attachments={attachmentsParsed} />}
 
                 {currentResults && (
                   <ResultsPanel results={currentResults} dashboard={currentDashboard} />
