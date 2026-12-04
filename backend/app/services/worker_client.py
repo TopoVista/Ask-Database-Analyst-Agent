@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 
 from app.config import get_settings
+from app.middleware.request_logger import request_id_context
 from app.schemas.documents import DocumentAnalysisResult
 
 
@@ -32,10 +33,13 @@ class _WorkerClient:
     async def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         if not self.settings.worker_shared_token:
             raise WorkerUnavailableError("Worker routing is enabled but WORKER_SHARED_TOKEN is not configured.")
+        headers = {"X-Worker-Token": self.settings.worker_shared_token}
+        if request_id := request_id_context.get():
+            headers["X-Request-ID"] = request_id
         try:
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(self.settings.worker_timeout_seconds),
-                headers={"X-Worker-Token": self.settings.worker_shared_token},
+                headers=headers,
             ) as client:
                 response = await client.post(f"{self.base_url}{path}", json=payload)
         except httpx.HTTPError as exc:
