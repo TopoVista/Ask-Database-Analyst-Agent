@@ -30,7 +30,7 @@ const ROLE_LABELS: Record<AttachmentRole, string> = {
 function inferRole(file: File): AttachmentRole {
   const name = file.name.toLowerCase();
   if (name.endsWith(".sql")) return name.includes("base") || name.includes("old") ? "baseline_sql" : "candidate_sql";
-  if (file.type === "application/pdf") return "document";
+  if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".docx")) return "document";
   if (name.includes("base") || name.includes("old") || name.includes("before")) return "baseline_data";
   if (name.includes("current") || name.includes("new") || name.includes("after")) return "current_data";
   if (name.includes("settl") || name.includes("reconcil")) return "settlement";
@@ -39,7 +39,7 @@ function inferRole(file: File): AttachmentRole {
 }
 
 function fileIcon(file: File) {
-  if (file.type === "application/pdf") return <FileText className="h-4 w-4 text-accent" strokeWidth={1.5} />;
+  if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".docx")) return <FileText className="h-4 w-4 text-accent" strokeWidth={1.5} />;
   if (file.name.endsWith(".sql")) return <Database className="h-4 w-4 text-info" strokeWidth={1.5} />;
   return <FileSpreadsheet className="h-4 w-4 text-success" strokeWidth={1.5} />;
 }
@@ -112,13 +112,13 @@ export function AttachmentUploader({ attachments, onChange, disabled }: Props) {
         <Upload className="h-5 w-5 text-muted-fg" strokeWidth={1.5} />
         <div className="text-center">
           <p className="text-[13px] font-medium text-fg">Drop files or click to browse</p>
-          <p className="mt-0.5 text-[12px] text-muted-fg">PDF · CSV · Parquet · JSON · SQL</p>
+          <p className="mt-0.5 text-[12px] text-muted-fg">PDF · DOCX · CSV · Parquet · JSON · SQL</p>
         </div>
         <input
           ref={inputRef}
           type="file"
           multiple
-          accept=".pdf,.csv,.parquet,.json,.sql,.txt"
+          accept=".pdf,.docx,.csv,.parquet,.json,.sql,.txt"
           className="hidden"
           onChange={(e) => { if (e.target.files) addFiles(Array.from(e.target.files)); }}
         />
