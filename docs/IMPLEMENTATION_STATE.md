@@ -986,3 +986,14 @@ private configuration. No worker service will be deleted.
   without treating it as an opaque agent decision.
 - Frontend lint, TypeScript checking, and the optimized production build passed
   on Windows Node/Next.js after the change.
+
+## Worker correlation boundaries (2026-12-04)
+
+- A public API request ID now flows to its configured private specialist or
+  document-evidence worker as a correlation header. The worker records and
+  returns the same ID, so a support investigation can join main-service and
+  worker logs without disclosing a worker URL, token, payload, or tenant data.
+- The request ID is held in a task-local context and reset after each request,
+  preventing concurrent investigations from sharing an identifier. Focused
+  Ruff and worker/request-size/security regression coverage passed: `18
+  passed` on Windows Python 3.11.
