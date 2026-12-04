@@ -14,6 +14,11 @@ export interface AttachmentValidationError {
 export const SUPPORTED_EXTENSIONS = [".pdf", ".csv", ".parquet", ".json", ".txt", ".md"];
 export const MAX_ATTACHMENT_MB = 10;
 export const MAX_ATTACHMENT_BYTES = MAX_ATTACHMENT_MB * 1024 * 1024;
+// The Next.js proxy accepts a 24 MB body. Reserve room for multipart framing
+// so a valid set of individual 10 MB files cannot fail later without an
+// explanation at the point of selection.
+export const MAX_TOTAL_ATTACHMENT_MB = 20;
+export const MAX_TOTAL_ATTACHMENT_BYTES = MAX_TOTAL_ATTACHMENT_MB * 1024 * 1024;
 
 export function formatFileBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -32,6 +37,14 @@ export function validateAttachment(file: File): string | null {
   }
   if (file.size < 20) {
     return "File appears to be empty.";
+  }
+  return null;
+}
+
+export function validateAttachmentTotal(files: File[]): string | null {
+  const total = files.reduce((sum, file) => sum + file.size, 0);
+  if (total > MAX_TOTAL_ATTACHMENT_BYTES) {
+    return `Combined attachments exceed the ${MAX_TOTAL_ATTACHMENT_MB} MB investigation limit (${formatFileBytes(total)}).`;
   }
   return null;
 }
@@ -72,20 +85,23 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
       }
       accepted.push(file);
     }
-    setError(null);
-    setStaged((prev) => {
-      const seen = new Set(prev.map((f) => `${f.name}:${f.size}`));
-      const next = [...prev];
-      for (const file of accepted) {
-        const key = `${file.name}:${file.size}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          next.push(file);
-        }
+    const seen = new Set(staged.map((f) => `${f.name}:${f.size}`));
+    const next = [...staged];
+    for (const file of accepted) {
+      const key = `${file.name}:${file.size}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        next.push(file);
       }
-      return next;
-    });
-  }, []);
+    }
+    const totalError = validateAttachmentTotal(next);
+    if (totalError) {
+      setError(totalError);
+      return;
+    }
+    setError(null);
+    setStaged(next);
+  }, [staged]);
 
   const handleDrop = useCallback(
     (e: React.DragEvent) => {
@@ -187,7 +203,7 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
                 {dragging ? "Drop files to attach" : "Drop files here or click to browse"}
               </p>
               <p className="mt-1 text-xs text-muted-fg">
-                Supported: PDF, CSV, Parquet, JSON, TXT, MD · max {MAX_ATTACHMENT_MB} MB per file
+                Supported: PDF, CSV, Parquet, JSON, TXT, MD · max {MAX_ATTACHMENT_MB} MB each / {MAX_TOTAL_ATTACHMENT_MB} MB total
               </p>
             </div>
           </div>
