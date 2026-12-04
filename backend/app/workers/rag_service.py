@@ -14,6 +14,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from app.config import get_settings
+from app.middleware.request_logger import RequestLoggerMiddleware
 from app.middleware.request_size import RequestSizeLimitMiddleware
 from app.services.document_intelligence import DocumentValidationError, analyze_document_content
 from app.workers.common import require_worker_token
@@ -26,6 +27,7 @@ app.add_middleware(
     RequestSizeLimitMiddleware,
     limit_resolver=lambda: get_settings().worker_max_request_bytes * 2,
 )
+app.add_middleware(RequestLoggerMiddleware)
 
 
 class AnalyzeRequest(BaseModel):
