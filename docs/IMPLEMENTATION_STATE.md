@@ -1086,3 +1086,12 @@ private configuration. No worker service will be deleted.
   client contract rather than adding a duplicate endpoint wrapper.
 - Frontend lint, TypeScript checking, and the production build passed on
   Windows Node/Next.js.
+
+## MCP local resource caps (2026-12-04)
+
+- The local MCP replay/metric execution path now enforces a maximum 60-second
+  timeout, four worker threads, a 256 MB authorized-input ceiling, and one of
+  four validated DuckDB memory limits (64/128/256/512 MB). Agent-supplied
+  settings cannot relax these bounds or inject arbitrary DuckDB configuration.
+- Focused Ruff, MCP limit, and stdio protocol coverage passed: `7 passed` on
+  Windows Python 3.11.
