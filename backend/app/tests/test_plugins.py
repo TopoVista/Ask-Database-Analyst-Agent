@@ -41,6 +41,8 @@ async def test_plugins_catalog_and_webhook_lifecycle(client):
     # 5. Google OAuth start without configured client_id returns clear 503
     oauth_resp = await client.get("/api/v1/plugins/oauth/google/start?plugin_id=gmail")
     assert oauth_resp.status_code in {200, 503}
+    if oauth_resp.status_code == 503:
+        assert "workspace administrator" in oauth_resp.json()["detail"]
 
     # 6. OAuth-only integrations cannot be incorrectly stored as token
     # connections through the generic endpoint.
@@ -79,3 +81,4 @@ async def test_plugin_catalog_advertises_only_implemented_actions(client):
     assert plugins["gmail"]["capabilities"] == ["search_emails"]
     assert plugins["gcalendar"]["capabilities"] == ["list_events"]
     assert plugins["notion"]["capabilities"] == ["search_pages"]
+    assert "workspace administrator" in plugins["gmail"]["setup_hint"]
