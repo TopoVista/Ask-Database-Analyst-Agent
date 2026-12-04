@@ -39,7 +39,13 @@ class _WorkerClient:
         self.base_url = base_url.rstrip("/")
         self.settings = get_settings()
 
-    async def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    async def _post(
+        self,
+        path: str,
+        payload: dict[str, Any],
+        *,
+        timeout_seconds: float | None = None,
+    ) -> dict[str, Any]:
         if not self.settings.worker_shared_token:
             raise WorkerUnavailableError("Worker routing is enabled but WORKER_SHARED_TOKEN is not configured.")
         retry_after = _unavailable_until.get(self.base_url, 0.0)
@@ -48,9 +54,12 @@ class _WorkerClient:
         headers = {"X-Worker-Token": self.settings.worker_shared_token}
         if request_id := request_id_context.get():
             headers["X-Request-ID"] = request_id
+        timeout = self.settings.worker_timeout_seconds
+        if timeout_seconds is not None:
+            timeout = min(timeout, max(0.1, timeout_seconds))
         try:
             async with httpx.AsyncClient(
-                timeout=httpx.Timeout(self.settings.worker_timeout_seconds),
+                timeout=httpx.Timeout(timeout),
                 headers=headers,
             ) as client:
                 response = await client.post(f"{self.base_url}{path}", json=payload)
@@ -76,10 +85,18 @@ class _WorkerClient:
 
 
 class SpecialistWorkerClient(_WorkerClient):
-    async def invoke(self, specialist_id: str, skill: str, params: dict[str, Any]) -> Any:
+    async def invoke(
+        self,
+        specialist_id: str,
+        skill: str,
+        params: dict[str, Any],
+        *,
+        timeout_seconds: float | None = None,
+    ) -> Any:
         result = await self._post(
             f"/v1/specialists/{specialist_id}/invoke",
             {"skill": skill, "params": params},
+            timeout_seconds=timeout_seconds,
         )
         return result.get("result")
 
