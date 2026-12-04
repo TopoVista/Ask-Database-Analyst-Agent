@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import json
+import io
+import zipfile
+from xml.sax.saxutils import escape
 
 import pytest
+
+from app.services.document_intelligence import DocumentValidationError, analyze_document_content
 
 
 def _build_text_pdf(pages: list[str]) -> bytes:
@@ -52,6 +57,34 @@ def _build_text_pdf(pages: list[str]) -> bytes:
     return bytes(buf)
 
 
+def _build_docx(paragraphs: list[str], table_rows: list[list[str]] | None = None) -> bytes:
+    body = "".join(
+        f"<w:p><w:r><w:t>{escape(paragraph)}</w:t></w:r></w:p>"
+        for paragraph in paragraphs
+    )
+    if table_rows:
+        body += "<w:tbl>" + "".join(
+            "<w:tr>" + "".join(
+                f"<w:tc><w:p><w:r><w:t>{escape(cell)}</w:t></w:r></w:p></w:tc>"
+                for cell in row
+            ) + "</w:tr>"
+            for row in table_rows
+        ) + "</w:tbl>"
+    document_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f"<w:body>{body}<w:sectPr/></w:body></w:document>"
+    )
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "[Content_Types].xml",
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
+        )
+        archive.writestr("word/document.xml", document_xml)
+    return output.getvalue()
+
+
 def _stream_events(body: str) -> list[dict]:
     return [
         json.loads(chunk.removeprefix("data: "))
@@ -97,6 +130,42 @@ async def test_structured_pdf_ingestion_preserves_page_citations_and_claims(clie
         f"/api/v1/documents/{doc['id']}?workspace_id=00000000-0000-0000-0000-000000000000"
     )
     assert foreign.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_docx_ingestion_extracts_text_and_tables_without_claiming_rendered_pages(client):
+    docx_bytes = _build_docx(
+        ["Q3 revenue declined by 25% while order volume increased by 12%."],
+        [["Region", "Revenue"], ["North", "1200"], ["South", "850"]],
+    )
+
+    response = await client.post(
+        "/api/v1/documents/ingest",
+        files={
+            "file": (
+                "q3_report.docx",
+                docx_bytes,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    document = response.json()
+    assert document["file_type"] == "docx"
+    assert document["readiness_status"] == "ready"
+    assert "25%" in document["pages"][0]["extracted_text"]
+    assert "docx_page_boundaries_unavailable" in document["warnings"]
+    assert document["tables"][0]["columns"] == ["Region", "Revenue"]
+    assert document["tables"][0]["rows"] == [["North", "1200"], ["South", "850"]]
+
+
+def test_docx_zip_expansion_is_rejected_before_xml_parsing(monkeypatch):
+    monkeypatch.setattr("app.services.document_intelligence.MAX_DOCX_UNCOMPRESSED_BYTES", 200)
+    docx_bytes = _build_docx(["A" * 1_000])
+
+    with pytest.raises(DocumentValidationError, match="expands beyond"):
+        analyze_document_content(document_id="test-doc", filename="large.docx", raw_bytes=docx_bytes)
 
 
 @pytest.mark.asyncio
