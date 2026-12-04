@@ -957,3 +957,16 @@ private configuration. No worker service will be deleted.
   analysis to `/api/v1/documents/analyze`; the earlier deployed `405` cannot
   be attributed to a missing current proxy method. Frontend lint, TypeScript
   checking, and the production build passed.
+
+## Connector configuration clarity (2026-12-04)
+
+- Read-only deployed inspection confirmed the Plugin panel itself loads. Its
+  Google connectors are correctly disabled because the server has no Google
+  OAuth configuration; Slack and Notion remain connectable. No credentials,
+  configuration, or connections were changed during inspection.
+- The source no longer tells browser users to edit `backend/.env`. It explains
+  that a workspace administrator must enable Google OAuth on the MetricTrace
+  instance, while API setup hints and unavailable-OAuth errors use the same
+  safe language. Plugin/chat-routing coverage passed: `16 passed` on Windows
+  Python 3.11; scoped Ruff, frontend lint, TypeScript checking, and the
+  production build passed.
