@@ -13,12 +13,8 @@ import {
 } from "@/lib/api";
 import { useChatStore } from "@/stores/chatStore";
 import { cn } from "@/lib/utils";
-import { CONNECTOR_LOGOS, type ConnectorLogoData } from "./connectorLogos";
-
-function ConnectorLogo({ logo }: { logo?: ConnectorLogoData }) {
-  if (!logo) return <Plug className="h-4 w-4 text-muted-fg" strokeWidth={1.6} aria-hidden="true" />;
-  return <svg viewBox="0 0 24 24" className="h-4 w-4" fill={logo.color} aria-hidden="true" focusable="false"><path d={logo.path} /></svg>;
-}
+import { ConnectorLogo } from "./ConnectorLogo";
+import { CONNECTOR_LOGOS } from "./connectorLogos";
 
 export function PluginPicker({ disabled }: { disabled?: boolean }) {
   const [open, setOpen] = useState(false);
