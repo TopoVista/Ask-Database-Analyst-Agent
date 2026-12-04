@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, ShieldCheck } from "lucide-react";
+import { ArrowRight, CheckCircle2, CircleAlert, CircleDashed, ShieldCheck } from "lucide-react";
 import type { ChatCapabilityRoute } from "@/hooks/useStreamingQuery";
 
 const DESTINATIONS: Record<string, string> = {
@@ -25,6 +25,13 @@ function actionLabel(route: ChatCapabilityRoute): string {
   return "Open workspace";
 }
 
+function routeStatus(route: ChatCapabilityRoute) {
+  if (route.status === "ready_for_confirmation") return { label: "Ready to review", Icon: CheckCircle2, className: "text-success" };
+  if (route.status === "needs_confirmation") return { label: "Approval needed", Icon: CircleAlert, className: "text-warning" };
+  if (route.status === "needs_connection") return { label: "Data connection needed", Icon: CircleDashed, className: "text-muted-fg" };
+  return { label: "Evidence selection needed", Icon: CircleDashed, className: "text-muted-fg" };
+}
+
 export function CapabilityRoutePanel({ routes }: { routes: ChatCapabilityRoute[] }) {
   const actionable = routes.filter((route) => route.capability_id !== "sql_investigation" && DESTINATIONS[route.capability_id]);
   if (!actionable.length) return null;
@@ -44,7 +51,11 @@ export function CapabilityRoutePanel({ routes }: { routes: ChatCapabilityRoute[]
         {actionable.map((route) => (
           <li key={route.capability_id} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              <p className="text-sm font-medium text-fg">{route.title}</p>
+              {(() => {
+                const status = routeStatus(route);
+                const Icon = status.Icon;
+                return <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="text-sm font-medium text-fg">{route.title}</p><span className={`inline-flex items-center gap-1 text-[11px] ${status.className}`}><Icon className="h-3.5 w-3.5" aria-hidden="true" />{status.label}</span></div>;
+              })()}
               <p className="mt-0.5 text-xs leading-5 text-fg-secondary">{route.reason}</p>
             </div>
             <Link
@@ -60,4 +71,3 @@ export function CapabilityRoutePanel({ routes }: { routes: ChatCapabilityRoute[]
     </section>
   );
 }
-
