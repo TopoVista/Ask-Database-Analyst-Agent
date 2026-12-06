@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from typing import Any
 
@@ -12,6 +13,43 @@ from sqlalchemy.pool import NullPool
 from app.config import get_settings
 
 logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Log-safe exception summariser
+# ---------------------------------------------------------------------------
+# asyncpg embeds the full DSN (including password) in several exception
+# messages (InvalidPasswordError, ConnectionDoesNotExistError, etc.).
+# This pattern strips any substring that looks like a connection URL before
+# the message is written to a log handler or rendered in an error response.
+#
+# It matches:
+#   postgresql+asyncpg://user:secret@host:5432/db
+#   postgres://user:secret@host/db
+#   postgresql://host/db          (no credentials)
+#
+# The replacement keeps the scheme and host so the log entry is still useful
+# for routing the alert, without leaking credentials.
+
+_DSN_RE = re.compile(
+    r"(postgresql(?:\+\w+)?|postgres)://"   # scheme
+    r"(?:[^:@/\s]+(?::[^@/\s]*)?@)?"        # optional user[:pass]@
+    r"([^/?\s]*)"                            # host[:port]
+    r"(?:/[^\s]*)?"                          # optional /database[?...]
+,
+    re.IGNORECASE,
+)
+
+
+def _redact_exc_summary(exc: BaseException, max_chars: int = 200) -> str:
+    """Return a sanitised, length-capped string representation of *exc*.
+
+    Any substring matching a PostgreSQL connection URL is replaced with
+    ``<dsn:scheme://host>``.  The result never contains a password, role
+    name, or database name from the DSN.
+    """
+    raw = str(exc)
+    redacted = _DSN_RE.sub(lambda m: f"<dsn:{m.group(1)}://{m.group(2)}>", raw)
+    return redacted[:max_chars]
 
 # ---------------------------------------------------------------------------
 # Batch pg_catalog queries

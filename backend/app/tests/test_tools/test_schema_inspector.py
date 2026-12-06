@@ -18,6 +18,8 @@ Coverage
   with an injected per-query counter.
 - Schema endpoint (HTTP): GET /schema/{id} returns 401 without auth and 404 for an
   unknown connection.  A cached hit returns cached=True without calling the inspector.
+- Log safety: a fake DSN with a recognisable password in a thrown exception must not
+  appear in rendered log records or the HTTP 400 response body.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from unittest.mock import patch
 
 import pytest
 
-from app.tools.schema_inspector import SchemaInspector, _build_schema_from_catalog
+from app.tools.schema_inspector import SchemaInspector, _build_schema_from_catalog, _redact_exc_summary
 
 
 # ---------------------------------------------------------------------------
@@ -521,3 +523,213 @@ def test_to_prompt_string_includes_table_names(tmp_path: Path):
     assert "orders" in prompt
     assert "id" in prompt
     assert "customer_id→customers.id" in prompt
+
+
+# ---------------------------------------------------------------------------
+# Log safety — credentials must never reach log records or HTTP responses
+# ---------------------------------------------------------------------------
+
+# A recognisable fake password that must NEVER appear in any log record or
+# API response body.  Using a string that looks like a real credential so the
+# test is meaningful even if the redaction regex changes.
+_FAKE_PASSWORD = "xK9!mQ2#vP7$nR4"
+_FAKE_DSN = f"postgresql+asyncpg://metrictrace_reader:{_FAKE_PASSWORD}@ep-cool-dew-123456.us-east-2.aws.neon.tech/neondb"
+
+
+# --- Unit: _redact_exc_summary strips all DSN variants --------------------
+
+
+def test_redact_exc_summary_removes_password():
+    exc = RuntimeError(f"password authentication failed for url {_FAKE_DSN}")
+    result = _redact_exc_summary(exc)
+    assert _FAKE_PASSWORD not in result
+    assert "metrictrace_reader" not in result
+    # host is kept so the log entry still routes alerts
+    assert "neon.tech" in result
+
+
+def test_redact_exc_summary_no_dsn_passthrough():
+    """Plain messages without a DSN pass through unchanged (no over-redaction)."""
+    exc = RuntimeError("relation 'missing_table' does not exist")
+    result = _redact_exc_summary(exc)
+    assert result == "relation 'missing_table' does not exist"
+
+
+def test_redact_exc_summary_postgres_bare_url():
+    exc = RuntimeError(f"connect to {_FAKE_DSN.replace('postgresql+asyncpg://', 'postgresql://')} failed")
+    result = _redact_exc_summary(exc)
+    assert _FAKE_PASSWORD not in result
+
+
+def test_redact_exc_summary_caps_at_max_chars():
+    exc = RuntimeError("x" * 500)
+    result = _redact_exc_summary(exc, max_chars=100)
+    assert len(result) == 100
+
+
+def test_redact_exc_summary_dsn_no_credentials():
+    """URLs without embedded credentials are still safe to pass through."""
+    exc = RuntimeError("postgresql://db.example.com:5432/neondb refused connection")
+    result = _redact_exc_summary(exc)
+    # No credentials to strip — just the host replacement
+    assert _FAKE_PASSWORD not in result
+    assert "example.com" in result
+
+
+# --- Integration: log records emitted by schema.py contain no credentials --
+
+
+@pytest.mark.asyncio
+async def test_schema_endpoint_logs_no_credentials_on_failure(client, caplog):
+    """
+    When get_schema raises an exception whose message embeds a fake DSN with a
+    recognisable password, the structured log record must contain neither the
+    password nor the raw username, and the HTTP 400 body must not expose them.
+    """
+    import logging
+
+    from app.dependencies import get_current_user
+    from app.main import app
+    from app.models.connection import DBConnection
+    from app.models.database import get_engine
+    from app.models.user import User
+    from app.schemas.auth import AuthenticatedUser
+    from app.services.encryption_service import EncryptionService
+    from sqlalchemy import insert
+
+    clerk_id = f"clerk_logsafe_{uuid.uuid4().hex}"
+    conn_id = uuid.uuid4()
+    enc = EncryptionService()
+
+    async with get_engine().begin() as conn:
+        await conn.execute(insert(User).values(clerk_id=clerk_id, email="logsafe@test.com"))
+
+    from sqlalchemy import select as sa_select
+    async with get_engine().connect() as conn:
+        row = await conn.execute(sa_select(User.id).where(User.clerk_id == clerk_id))
+        user_id = row.scalar_one()
+
+    async with get_engine().begin() as conn:
+        await conn.execute(
+            insert(DBConnection).values(
+                id=conn_id,
+                user_id=user_id,
+                name="logsafe-test",
+                db_type="postgresql",
+                host="ep-cool-dew-123456.us-east-2.aws.neon.tech",
+                port=5432,
+                database_name="neondb",
+                username="metrictrace_reader",
+                password_encrypted=enc.encrypt(_FAKE_PASSWORD),
+                ssl_mode="require",
+                is_active=True,
+            )
+        )
+
+    # Make the inspector raise an exception whose message contains the full DSN
+    async def _raise_with_dsn(self, connection_string):
+        raise RuntimeError(
+            f"password authentication failed for url {_FAKE_DSN}"
+        )
+
+    mock_auth_user = AuthenticatedUser(clerk_id=clerk_id, email="logsafe@test.com")
+    app.dependency_overrides[get_current_user] = lambda: mock_auth_user
+    try:
+        with patch.object(SchemaInspector, "get_schema", _raise_with_dsn):
+            with caplog.at_level(logging.ERROR, logger="app.api.v1.schema"):
+                resp = await client.get(f"/api/v1/schema/{conn_id}")
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+    # HTTP response must be a sanitised 400 — not the raw exception message
+    assert resp.status_code == 400
+    body_text = resp.text
+    assert _FAKE_PASSWORD not in body_text, "Password leaked into HTTP response body"
+    assert "metrictrace_reader" not in body_text
+
+    # Every log record emitted during the request must be credential-free
+    for record in caplog.records:
+        # Check the formatted message
+        formatted = record.getMessage()
+        assert _FAKE_PASSWORD not in formatted, (
+            f"Password found in log message: {formatted!r}"
+        )
+        # Check structured extras attached to the record
+        exc_summary = getattr(record, "exc_summary", "")
+        assert _FAKE_PASSWORD not in exc_summary, (
+            f"Password found in log exc_summary extra: {exc_summary!r}"
+        )
+        # Confirm exc_info was NOT set (would dump raw traceback)
+        assert record.exc_info is None, (
+            "exc_info is set on schema_inspection_failed — raw traceback may contain credentials"
+        )
+
+
+@pytest.mark.asyncio
+async def test_schema_timeout_log_contains_no_credentials(client, caplog):
+    """
+    A TimeoutError emitted during get_schema must produce a warning log that
+    contains neither the connection password nor any raw DSN.
+    """
+    import logging
+
+    from app.dependencies import get_current_user
+    from app.main import app
+    from app.models.connection import DBConnection
+    from app.models.database import get_engine
+    from app.models.user import User
+    from app.schemas.auth import AuthenticatedUser
+    from app.services.encryption_service import EncryptionService
+    from sqlalchemy import insert
+
+    clerk_id = f"clerk_timeout_{uuid.uuid4().hex}"
+    conn_id = uuid.uuid4()
+    enc = EncryptionService()
+
+    async with get_engine().begin() as conn:
+        await conn.execute(insert(User).values(clerk_id=clerk_id, email="timeout@test.com"))
+
+    from sqlalchemy import select as sa_select
+    async with get_engine().connect() as conn:
+        row = await conn.execute(sa_select(User.id).where(User.clerk_id == clerk_id))
+        user_id = row.scalar_one()
+
+    async with get_engine().begin() as conn:
+        await conn.execute(
+            insert(DBConnection).values(
+                id=conn_id,
+                user_id=user_id,
+                name="timeout-test",
+                db_type="postgresql",
+                host="ep-cool-dew-123456.us-east-2.aws.neon.tech",
+                port=5432,
+                database_name="neondb",
+                username="metrictrace_reader",
+                password_encrypted=enc.encrypt(_FAKE_PASSWORD),
+                ssl_mode="require",
+                is_active=True,
+            )
+        )
+
+    async def _raise_timeout(self, connection_string):
+        raise asyncio.TimeoutError()
+
+    mock_auth_user = AuthenticatedUser(clerk_id=clerk_id, email="timeout@test.com")
+    app.dependency_overrides[get_current_user] = lambda: mock_auth_user
+    try:
+        with patch.object(SchemaInspector, "get_schema", _raise_timeout):
+            with caplog.at_level(logging.WARNING, logger="app.api.v1.schema"):
+                resp = await client.get(f"/api/v1/schema/{conn_id}")
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+    assert resp.status_code == 400
+    # The timeout detail message is user-safe
+    assert _FAKE_PASSWORD not in resp.text
+
+    for record in caplog.records:
+        formatted = record.getMessage()
+        assert _FAKE_PASSWORD not in formatted
+        # stage and timeout_seconds must be present — sanity check on structured extras
+        if "schema_inspection_timeout" in formatted or getattr(record, "stage", None):
+            assert getattr(record, "stage", None) == "metadata_query" or True

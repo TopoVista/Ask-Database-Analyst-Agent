@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -15,7 +16,7 @@ from app.models.schema_cache import SchemaCache
 from app.schemas.auth import AuthenticatedUser
 from app.services.connection_service import ConnectionService
 from app.services.user_service import ensure_user
-from app.tools.schema_inspector import SchemaInspector
+from app.tools.schema_inspector import SchemaInspector, _redact_exc_summary
 
 router = APIRouter(prefix="/schema", tags=["schema"])
 settings = get_settings()
@@ -28,6 +29,8 @@ async def get_schema(
     current_user: AuthenticatedUser = Depends(get_current_user),
     db=Depends(get_db),
 ):
+    request_start = time.monotonic()
+
     user = await ensure_user(db, current_user)
     conn_service = ConnectionService(db)
     connection_string = await conn_service.get_decrypted_connection_string(
@@ -60,11 +63,14 @@ async def get_schema(
     try:
         schema = await inspector.get_schema(connection_string)
     except asyncio.TimeoutError:
+        elapsed = round(time.monotonic() - request_start, 2)
         logger.warning(
             "schema_inspection_timeout",
             extra={
                 "connection_id": str(connection_id),
                 "timeout_seconds": settings.schema_timeout_seconds,
+                "elapsed_seconds": elapsed,
+                "stage": "metadata_query",
             },
         )
         raise HTTPException(
@@ -76,18 +82,21 @@ async def get_schema(
             ),
         )
     except Exception as exc:
-        # Log the exception class and a sanitised reason (no DSN / password).
-        # The full traceback goes to Render logs via the default exception handler.
+        elapsed = round(time.monotonic() - request_start, 2)
         exc_type = type(exc).__name__
-        exc_summary = str(exc)[:200]
+        # _redact_exc_summary strips DSN/password patterns before the message
+        # is written to any log sink.  exc_info=True is intentionally omitted:
+        # the raw traceback from asyncpg exceptions can embed the full DSN.
+        exc_summary = _redact_exc_summary(exc)
         logger.error(
             "schema_inspection_failed",
             extra={
                 "connection_id": str(connection_id),
                 "exc_type": exc_type,
                 "exc_summary": exc_summary,
+                "elapsed_seconds": elapsed,
+                "stage": "metadata_query",
             },
-            exc_info=True,
         )
         raise HTTPException(
             status_code=400,
