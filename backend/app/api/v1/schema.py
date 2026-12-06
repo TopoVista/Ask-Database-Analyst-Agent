@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import logging
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -17,6 +19,7 @@ from app.tools.schema_inspector import SchemaInspector
 
 router = APIRouter(prefix="/schema", tags=["schema"])
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 
 @router.get("/{connection_id}")
@@ -27,22 +30,70 @@ async def get_schema(
 ):
     user = await ensure_user(db, current_user)
     conn_service = ConnectionService(db)
-    connection_string = await conn_service.get_decrypted_connection_string(connection_id, user.id)
+    connection_string = await conn_service.get_decrypted_connection_string(
+        connection_id, user.id
+    )
     if not connection_string:
         raise HTTPException(status_code=404, detail="Connection not found")
 
     connection_uuid = UUID(str(connection_id))
-    result = await db.execute(select(SchemaCache).where(SchemaCache.connection_id == connection_uuid))
+    result = await db.execute(
+        select(SchemaCache).where(SchemaCache.connection_id == connection_uuid)
+    )
     cached = result.scalar_one_or_none()
     now = datetime.now(timezone.utc)
-    if cached and cached.expires_at and cached.expires_at > now:
-        return {"schema": cached.schema_json, "cached": True, "prompt_string": SchemaInspector().to_prompt_string(cached.schema_json)}
+    # SQLite returns naive datetimes even when the column is declared timezone=True.
+    # Normalise to UTC before comparing so the cache check works on all backends.
+    cached_expires = (
+        cached.expires_at.replace(tzinfo=timezone.utc)
+        if cached and cached.expires_at and cached.expires_at.tzinfo is None
+        else (cached.expires_at if cached else None)
+    )
+    if cached and cached_expires and cached_expires > now:
+        return {
+            "schema": cached.schema_json,
+            "cached": True,
+            "prompt_string": SchemaInspector().to_prompt_string(cached.schema_json),
+        }
 
     inspector = SchemaInspector()
     try:
         schema = await inspector.get_schema(connection_string)
+    except asyncio.TimeoutError:
+        logger.warning(
+            "schema_inspection_timeout",
+            extra={
+                "connection_id": str(connection_id),
+                "timeout_seconds": settings.schema_timeout_seconds,
+            },
+        )
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Schema inspection timed out. The database may be slow to respond. "
+                "Retry in a few seconds; if the problem persists check network access "
+                "and connection settings."
+            ),
+        )
     except Exception as exc:
-        raise HTTPException(status_code=400, detail="Unable to inspect schema for this connection") from exc
+        # Log the exception class and a sanitised reason (no DSN / password).
+        # The full traceback goes to Render logs via the default exception handler.
+        exc_type = type(exc).__name__
+        exc_summary = str(exc)[:200]
+        logger.error(
+            "schema_inspection_failed",
+            extra={
+                "connection_id": str(connection_id),
+                "exc_type": exc_type,
+                "exc_summary": exc_summary,
+            },
+            exc_info=True,
+        )
+        raise HTTPException(
+            status_code=400,
+            detail="Unable to inspect schema for this connection",
+        ) from exc
+
     schema = jsonable_encoder(schema)
     prompt_string = inspector.to_prompt_string(schema)
     if cached is None:
