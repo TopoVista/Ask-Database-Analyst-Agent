@@ -13,12 +13,14 @@ It does not require AI credentials.
 
 ## Try the canonical replay
 
-1. Start the backend and frontend below.
-2. Sign in (or use the existing local development auth setup).
-3. Open **Replay Lab** and choose **Run canonical replay**.
-4. Inspect the four execution cells and the data, definition and interaction
-   effects. The fixture shows ₹24 lakh for original Monday data and ₹18 lakh
-   after a corrected marketplace order using the original definition.
+1. Start the backend and frontend in local demo mode, as described below.
+2. Seed the synthetic replay through the frontend proxy:
+   `curl -X POST http://localhost:3000/api/v1/metrictrace/demo`.
+3. Copy the returned `replay_id` and open
+   `http://localhost:3000/replay?replay=<replay_id>`.
+4. Inspect the four cells and the data, definition, and interaction effects.
+   The original inputs yield ₹24 lakh; the corrected data alone yields
+   ₹22.2 lakh, and the corrected data plus revised definition yield ₹18 lakh.
 
 Historical storage defaults to `backend/metrictrace-history` for local work.
 Mount durable storage or replace the local adapter before hosting it.
@@ -80,6 +82,11 @@ Frontend env notes:
 - Leave `NEXT_PUBLIC_API_URL` empty to use the built-in Next.js `/api/*` proxy.
 - Set only server-side `BACKEND_API_URL` to the FastAPI origin the proxy should forward to.
 - For local development, use `BACKEND_API_URL=http://127.0.0.1:8011`.
+- To exercise Replay Lab without Clerk locally, run the backend on loopback with
+  `ENVIRONMENT=development` and `AUTH_BYPASS=true`. With Clerk keys unset, set
+  `NEXT_PUBLIC_LOCAL_DEMO=true` in the frontend local environment and run
+  `npm run dev`. This option does not enable backend authentication bypass and
+  is ignored by frontend production builds.
 - For Vercel, leave browser traffic on the same origin and set `BACKEND_API_URL` to your Render service URL (for example, `https://your-service.onrender.com`). Do not set a `NEXT_PUBLIC_BACKEND_API_URL`.
 - Only set `NEXT_PUBLIC_USE_DIRECT_API=true` if you intentionally want the browser to call the backend origin directly.
 

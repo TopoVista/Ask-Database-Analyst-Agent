@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 
@@ -34,7 +36,7 @@ async def list_sessions(current_user: AuthenticatedUser = Depends(get_current_us
 
 
 @router.get("/{session_id}")
-async def get_session(session_id: str, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
+async def get_session(session_id: UUID, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
     user = await ensure_user(db, current_user)
     session = await db.get(QuerySession, session_id)
     if session is None or str(session.user_id) != str(user.id):

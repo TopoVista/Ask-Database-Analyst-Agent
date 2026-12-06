@@ -4,12 +4,16 @@
  * but every hook/component is a no-op safe to call outside ClerkProvider.
  */
 
+// Enable functional local demos only when the operator opts in in development.
+const localDemo = process.env.NODE_ENV === "development"
+  && process.env.NEXT_PUBLIC_LOCAL_DEMO === "true";
+
 export function useAuth() {
   return {
     getToken: async () => null as string | null,
-    isLoaded: false as boolean,
-    userId: null as string | null,
-    isSignedIn: false as boolean | undefined,
+    isLoaded: localDemo,
+    userId: localDemo ? "dev-user" : null,
+    isSignedIn: localDemo,
   };
 }
 
