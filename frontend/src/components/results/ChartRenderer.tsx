@@ -11,7 +11,13 @@ import { cn } from "@/lib/utils";
 
 /* ─── Design tokens ─────────────────────────────────────────────── */
 
-const AXIS_TICK  = { fill: "#6b7a99", fontSize: 11 };
+const AXIS_TICK  = { fill: "#8b9bb8", fontSize: 11 };
+const AXIS_NUMBERS = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+const formatAxisNumber = (value: number) => AXIS_NUMBERS.format(value);
+const formatCategory = (value: unknown) => {
+  const label = String(value ?? "");
+  return label.length > 18 ? label.slice(0, 17) + "…" : label;
+};
 const GRID_LINE  = "rgba(255,255,255,0.055)";
 const TOOLTIP_STYLE = {
   background: "rgba(10,14,28,0.97)",
@@ -72,12 +78,12 @@ function HeadlineMetric({ label, value }: { label: string; value: unknown }) {
   );
 }
 
-function ChartCaption({ spec }: { spec: ChartSpec }) {
+function ChartCaption({ spec, showTitle }: { spec: ChartSpec; showTitle: boolean }) {
   return (
-    <div className="flex items-start gap-3 px-5 pb-2">
+    <div className="flex min-w-0 items-start gap-2 px-3 pb-2 sm:gap-3 sm:px-5">
       <TrendingUp className="mt-0.5 h-4 w-4 shrink-0 text-blue/60" />
-      <div>
-        <p className="text-sm font-medium text-fg">{spec.title}</p>
+      <div className="min-w-0 break-words">
+        {showTitle && spec.title && <p className="text-sm font-medium text-fg">{spec.title}</p>}
         {spec.rationale && (
           <p className="mt-0.5 text-xs leading-5 text-muted-fg/70">{spec.rationale}</p>
         )}
@@ -102,9 +108,11 @@ function EmptyChart({ message }: { message: string }) {
 export function ChartRenderer({
   rows,
   chartSpec,
+  showTitle = true,
 }: {
   rows: Record<string, unknown>[];
   chartSpec?: ChartSpec | null;
+  showTitle?: boolean;
 }) {
   if (!rows.length) {
     return <EmptyChart message="No chart preview — this result returned no rows." />;
@@ -147,7 +155,7 @@ export function ChartRenderer({
   if (spec.chart_type === "table") {
     return (
       <div className="rounded-[6px] border border-border bg-[rgba(12,17,32,0.9)]">
-        {spec.title || spec.rationale ? <ChartCaption spec={spec} /> : null}
+        {(showTitle && spec.title) || spec.rationale ? <ChartCaption spec={spec} showTitle={showTitle} /> : null}
         <div className="flex h-[120px] items-center justify-center text-sm text-muted-fg px-5">
           Best viewed in the table below.
         </div>
@@ -162,8 +170,8 @@ export function ChartRenderer({
       chart = (
         <ScatterChart>
           <CartesianGrid stroke={GRID_LINE} strokeDasharray="3 3" />
-          <XAxis type="number" dataKey={xAxisKey} tick={AXIS_TICK} />
-          <YAxis type="number" dataKey={metricKey} tick={AXIS_TICK} />
+          <XAxis type="number" dataKey={xAxisKey} tick={AXIS_TICK} tickFormatter={formatAxisNumber} />
+          <YAxis type="number" dataKey={metricKey} tick={AXIS_TICK} tickFormatter={formatAxisNumber} width={45} />
           <Tooltip contentStyle={TOOLTIP_STYLE} cursor={CURSOR_STYLE} />
           <Scatter data={chartData} fill={BAR_COLOR} />
         </ScatterChart>
@@ -178,8 +186,8 @@ export function ChartRenderer({
             data={chartData}
             dataKey={metricKey}
             nameKey={xAxisKey}
-            outerRadius={110}
-            innerRadius={50}
+            outerRadius="72%"
+            innerRadius="34%"
             paddingAngle={2}
           >
             {chartData.map((_, i) => (
@@ -194,8 +202,8 @@ export function ChartRenderer({
       chart = (
         <BarChart data={chartData} barCategoryGap="28%">
           <CartesianGrid stroke={GRID_LINE} strokeDasharray="3 3" vertical={false} />
-          <XAxis dataKey={xAxisKey} tick={AXIS_TICK} axisLine={false} tickLine={false} />
-          <YAxis tick={AXIS_TICK} axisLine={false} tickLine={false} />
+          <XAxis dataKey={xAxisKey} tick={AXIS_TICK} tickFormatter={formatCategory} tickMargin={8} minTickGap={9} axisLine={false} tickLine={false} />
+          <YAxis tick={AXIS_TICK} tickFormatter={formatAxisNumber} width={45} axisLine={false} tickLine={false} />
           <Tooltip contentStyle={TOOLTIP_STYLE} cursor={CURSOR_STYLE} />
           <Bar dataKey={metricKey} fill={BAR_COLOR} radius={[6, 6, 0, 0]} maxBarSize={56} />
         </BarChart>
@@ -212,8 +220,8 @@ export function ChartRenderer({
             </linearGradient>
           </defs>
           <CartesianGrid stroke={GRID_LINE} strokeDasharray="3 3" vertical={false} />
-          <XAxis dataKey={xAxisKey} tick={AXIS_TICK} axisLine={false} tickLine={false} />
-          <YAxis tick={AXIS_TICK} axisLine={false} tickLine={false} />
+          <XAxis dataKey={xAxisKey} tick={AXIS_TICK} tickFormatter={formatCategory} tickMargin={8} minTickGap={9} axisLine={false} tickLine={false} />
+          <YAxis tick={AXIS_TICK} tickFormatter={formatAxisNumber} width={45} axisLine={false} tickLine={false} />
           <Tooltip contentStyle={TOOLTIP_STYLE} cursor={CURSOR_STYLE} />
           <Area
             type="monotone"
@@ -232,8 +240,8 @@ export function ChartRenderer({
       chart = (
         <LineChart data={chartData}>
           <CartesianGrid stroke={GRID_LINE} strokeDasharray="3 3" vertical={false} />
-          <XAxis dataKey={xAxisKey} tick={AXIS_TICK} axisLine={false} tickLine={false} />
-          <YAxis tick={AXIS_TICK} axisLine={false} tickLine={false} />
+          <XAxis dataKey={xAxisKey} tick={AXIS_TICK} tickFormatter={formatCategory} tickMargin={8} minTickGap={9} axisLine={false} tickLine={false} />
+          <YAxis tick={AXIS_TICK} tickFormatter={formatAxisNumber} width={45} axisLine={false} tickLine={false} />
           <Tooltip contentStyle={TOOLTIP_STYLE} cursor={CURSOR_STYLE} />
           <Line
             type="monotone"
@@ -249,13 +257,13 @@ export function ChartRenderer({
 
   return (
     <div className="rounded-[6px] border border-border bg-[rgba(12,17,32,0.9)]">
-      {spec.title || spec.rationale ? (
+      {(showTitle && spec.title) || spec.rationale ? (
         <div className="pt-4">
-          <ChartCaption spec={spec} />
+          <ChartCaption spec={spec} showTitle={showTitle} />
         </div>
       ) : null}
-      <div className="h-[280px] p-4">
-        <ResponsiveContainer width="100%" height="100%">
+      <div className="h-[250px] min-w-0 pb-2 pr-2 sm:h-[320px] sm:pb-3 sm:pr-4">
+        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           {chart as React.ReactElement}
         </ResponsiveContainer>
       </div>
