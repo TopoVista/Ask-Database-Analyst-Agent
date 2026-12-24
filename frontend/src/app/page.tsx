@@ -148,17 +148,17 @@ export default function LandingPage() {
             </h1>
             <p className="mb-10 max-w-xl text-[16px] leading-7 text-fg-secondary">
               MetricTrace investigates business metric shifts using deterministic replay, SQL
-              verification, and evidence-cited document analysis. Every conclusion traces back to
-              verified data.
+              verification, and evidence-cited document analysis. Replay findings carry their
+              recorded inputs and reconciliation checks; missing historical evidence is not guessed.
             </p>
             <div className="flex flex-wrap items-center gap-3">
-              <Link
-                href="/sign-up"
+              <a
+                href="/sample/index.html"
                 className="inline-flex items-center gap-2 rounded-[6px] border border-accent bg-accent px-5 py-2.5 text-[14px] font-medium text-accent-fg transition hover:brightness-105"
               >
-                Start investigating
+                Replay a sample · No sign-in
                 <ArrowRight className="h-4 w-4" />
-              </Link>
+              </a>
               <Link
                 href="/dashboard"
                 className="inline-flex items-center gap-2 rounded-[6px] border border-border bg-panel px-5 py-2.5 text-[14px] font-medium text-fg-secondary transition hover:border-border-strong hover:text-fg"
@@ -206,7 +206,7 @@ export default function LandingPage() {
               </h2>
               <p className="mt-2 text-[13.5px] text-fg-secondary">
                 MetricTrace replays the same period with four controlled variable combinations.
-                The waterfall below isolates exactly which segment and which cause drove the shift.
+                The illustration below separates accounting effects across those defined combinations.
               </p>
             </div>
             <div className="rounded-[6px] border border-border bg-panel px-4 py-3">
@@ -360,13 +360,13 @@ export default function LandingPage() {
               MetricTrace plans the investigation, cites every number, and shows its work.
             </p>
             <div className="flex flex-wrap gap-3">
-              <Link
-                href="/sign-up"
+              <a
+                href="/sample/index.html"
                 className="inline-flex items-center gap-2 rounded-[6px] border border-accent bg-accent px-5 py-2.5 text-[14px] font-medium text-accent-fg transition hover:brightness-105"
               >
-                Start investigating
+                Replay a sample · No sign-in
                 <ArrowRight className="h-4 w-4" />
-              </Link>
+              </a>
               <Link
                 href="/dashboard"
                 className="inline-flex items-center gap-2 rounded-[6px] border border-border bg-panel px-5 py-2.5 text-[14px] font-medium text-fg-secondary transition hover:border-border-strong hover:text-fg"

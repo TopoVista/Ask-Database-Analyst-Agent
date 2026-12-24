@@ -103,8 +103,13 @@ def _contracts(path: str) -> list[dict]:
 def _limits(args) -> LocalReplayLimits:
     if args.timeout_seconds <= 0 or args.threads <= 0:
         raise ValueError("Timeout and thread limits must be positive.")
+    csv_types_raw = getattr(args, "csv_decimal_types", None)
+    csv_types = json.loads(csv_types_raw) if csv_types_raw else None
+    if csv_types is not None and (not isinstance(csv_types, dict) or not all(isinstance(k, str) and isinstance(v, dict) for k, v in csv_types.items())):
+        raise ValueError("--csv-decimal-types must be a JSON object mapping logical tables to column types.")
     return LocalReplayLimits(
-        timeout_seconds=args.timeout_seconds, memory_limit=args.memory_limit, threads=args.threads
+        timeout_seconds=args.timeout_seconds, memory_limit=args.memory_limit, threads=args.threads,
+        csv_decimal_types=csv_types, allow_approximate_csv=getattr(args, "allow_approximate_csv", False),
     )
 
 
@@ -152,6 +157,8 @@ def _add_local_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--old-sql-file")
     parser.add_argument("--new-sql-file")
     parser.add_argument("--parameters", help="JSON object of DuckDB named query parameters")
+    parser.add_argument("--csv-decimal-types", help='JSON logical table → column → DECIMAL(p,s) schema')
+    parser.add_argument("--allow-approximate-csv", "--allow-approximate-numeric", action="store_true", help="Explicitly permit approximate source values and SQL arithmetic (not suitable for exact financial values)")
     parser.add_argument("--timeout-seconds", type=float, default=20)
     parser.add_argument("--memory-limit", default="256MB")
     parser.add_argument("--threads", type=int, default=1)

@@ -20,7 +20,10 @@ const terminalReplayStates = new Set(["completed", "failed", "cancelled"]);
 
 function formatMoney(value: string | null | undefined) {
   if (value === null || value === undefined) return "Unavailable";
-  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(Number(value));
+  const match = /^([+-]?)(\d+)(\.\d+)?$/.exec(value);
+  if (!match) return `₹ ${value}`;
+  const [, sign, whole, fraction] = match;
+  return `${sign === "-" ? "−" : sign === "+" ? "+" : ""}₹${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(BigInt(whole))}${fraction ?? ""}`;
 }
 
 function isTerminal(status: string | undefined) { return terminalReplayStates.has(status ?? ""); }
@@ -110,6 +113,12 @@ function ReplayPageContent() {
           </CardContent>
         </Card>
       </section>
+      {!workspaceQuery.data && (
+        <section aria-label="Try a sample replay" className="flex flex-col gap-4 rounded-[6px] border border-border bg-panel-secondary p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div><p className="text-[10px] uppercase tracking-[0.16em] text-accent">No connection required</p><h2 className="mt-1 text-lg font-medium text-fg">Replay a synthetic revenue incident</h2><p className="mt-1 max-w-lg text-sm text-muted-fg">Explore four historical input combinations and exact attribution locally, without an account or live data.</p></div>
+          <a href="/sample/index.html" className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-[6px] bg-accent px-4 py-2 text-sm font-semibold text-black">Try sample replay →</a>
+        </section>
+      )}
       <ReplayInputPanel options={options} isLoading={workspaceQuery.isLoading} error={workspaceQuery.error instanceof Error ? workspaceQuery.error.message : null} sourceId={sourceId} oldVersionId={oldVersionId} newVersionId={newVersionId} metricId={metricId} oldDefinitionId={oldDefinitionId} newDefinitionId={newDefinitionId} formError={formError} compatibilityError={compatibilityError} pending={submitMutation.isPending} canSubmit={Boolean(workspaceQuery.data && !compatibilityError && !submitMutation.isPending)} onRetry={() => workspaceQuery.refetch()} onSourceChange={selectSource} onOldVersionChange={setOldVersionId} onNewVersionChange={setNewVersionId} onMetricChange={selectMetric} onOldDefinitionChange={setOldDefinitionId} onNewDefinitionChange={setNewDefinitionId} onSubmit={startReplay} />
       {replayQuery.error && replayId && <InlineError text={`The replay is still stored, but its latest status could not be loaded: ${replayQuery.error instanceof Error ? replayQuery.error.message : "network error"}`} action={<Button variant="outline" size="sm" onClick={() => replayQuery.refetch()}><RefreshCw className="h-3.5 w-3.5" />Retry status</Button>} />}
       {replayId && replayQuery.isLoading && <ReplayLoadingState />}

@@ -21,6 +21,34 @@ metrictrace verify-report --report replay.json
 
 Use `metrictrace --help` for manifest, schema inspection, Markdown, parameter, timeout, and resource-limit options. Local mode does not require Docker, a hosted database, an API key, or network access. Uninstall with `python -m pip uninstall metrictrace-lite`.
 
+### Exact decimal CSV inputs
+
+DuckDB's CSV inference may convert monetary values to floating point before a SQL cast.
+For exact fixed-point values, declare the schema at input time:
+
+```bash
+metrictrace local-replay --old-dataset old.csv --new-dataset new.csv \
+  --old-sql-file old.sql --new-sql-file new.sql \
+  --csv-decimal-types '{"source_data":{"amount_inr":"DECIMAL(38,2)"}}' \
+  --output replay.json
+```
+
+The schema keys are logical table names; values map column names to exact
+DECIMAL precision and scale. Inferred floating-point CSV columns are rejected
+by default. Approximate scientific inputs can be deliberately admitted using
+`--allow-approximate-csv`. The flag also permits approximate SQL arithmetic and Parquet numeric sources; alias `--allow-approximate-numeric`. Reports label this mode approximate-permitted; it is not exact money. Default local replay admits a conservative numeric SQL subset: native integer/DECIMAL data, sums, counts, min/max, filters and ordinary joins. It refuses // and /, power, FLOOR/CEIL/ROUND and EXTRACT overloads, UHUGEINT casts/data, float results/data, sampling and non-numeric scalars because DuckDB implicit promotion can lose precision. Explicit CAST and fixed-point scale operations retain DuckDB quantization/overflow semantics; bounded exact mode is not a proof of arbitrary mathematical SQL correctness. Unsupported operations may require a redesigned typed query or explicit approximate mode. Report schema 1.1 checks nested evidence bindings; legacy 1.0 requires fresh execution. Verification is unsigned content/math verification, not authenticated provenance. Reproduce the report with the same numeric policy.
+A decimal schema preserves stored values, but arbitrary SQL arithmetic (e.g.
+division or averages returning DOUBLE) can still be approximate; use an
+appropriate documented metric definition. No claim of exact arbitrary SQL
+arithmetic or causal inference is made.
+
+Four-way local replay pins private bounded copies of the authorized inputs,
+uses those bytes for all four cells and records their content digests. Report
+creation refuses if the supplied original identities differ from those copies.
+Storage is temporary, not an authenticated chain of custody. Verification
+recomputes the arithmetic as well as the digest; reproduction separately
+reruns SQL against the matching authorized files.
+
 ## Security and limits
 
 Only explicitly declared CSV/Parquet files and logical tables are registered. SQL file readers, URLs, extensions, attachments, and undeclared tables are rejected. Process and DuckDB limits are best-effort protections, not a full operating-system sandbox; use an isolated account for untrusted files or SQL.

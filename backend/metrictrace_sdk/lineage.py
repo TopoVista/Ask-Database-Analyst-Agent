@@ -38,7 +38,7 @@ def _parse(sql: str, allowed_tables: set[str]):
         if not isinstance(statement, exp.Query):
             raise LineageError("Only SELECT or WITH queries can be inspected.")
         cte_names = {cte.alias_or_name.lower() for cte in statement.ctes if cte.alias_or_name}
-        return statement, validate_metric_sql(cleaned, allowed_tables | cte_names), cte_names
+        return statement, validate_metric_sql(cleaned, allowed_tables), cte_names
     except LineageError:
         raise
     except ValueError as exc:

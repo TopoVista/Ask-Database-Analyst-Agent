@@ -52,7 +52,11 @@ _MAX_MCP_INPUT_BYTES = 256 * 1024 * 1024
 _MEMORY_LIMIT = re.compile(r"^(64|128|256|512)\s*(?:MB|MiB)$", re.IGNORECASE)
 
 
-def _limits(timeout_seconds: float, memory_limit: str, threads: int) -> LocalReplayLimits:
+def _limits(
+    timeout_seconds: float, memory_limit: str, threads: int,
+    csv_decimal_types: dict[str, dict[str, str]] | None = None,
+    allow_approximate_csv: bool = False,
+) -> LocalReplayLimits:
     """Return process-safe local limits; MCP callers cannot relax these caps."""
     if not 0 < timeout_seconds <= _MAX_MCP_TIMEOUT_SECONDS:
         raise ValueError(f"timeout_seconds must be between 0 and {_MAX_MCP_TIMEOUT_SECONDS}.")
@@ -66,6 +70,9 @@ def _limits(timeout_seconds: float, memory_limit: str, threads: int) -> LocalRep
         memory_limit=f"{match.group(1)}MB",
         threads=threads,
         max_input_bytes=_MAX_MCP_INPUT_BYTES,
+        max_snapshot_bytes=_MAX_MCP_INPUT_BYTES,
+        csv_decimal_types=csv_decimal_types,
+        allow_approximate_csv=allow_approximate_csv,
     )
 
 
@@ -200,10 +207,12 @@ def build_server():
         timeout_seconds: float = 20,
         memory_limit: str = "256MB",
         threads: int = 1,
+        csv_decimal_types: dict[str, dict[str, str]] | None = None,
+        allow_approximate_csv: bool = False,
     ) -> dict:
         """Execute one read-only scalar metric over explicitly authorized historical files."""
         try:
-            limits = _limits(timeout_seconds, memory_limit, threads)
+            limits = _limits(timeout_seconds, memory_limit, threads, csv_decimal_types, allow_approximate_csv)
             value = _run_scalar_worker(datasets, sql, parameters, limits, _authorized_roots())
             return {"ok": True, "value": value}
         except (LocalReplayError, PermissionError, ValueError) as exc:
@@ -509,10 +518,12 @@ def build_server():
         timeout_seconds: float = 60,
         memory_limit: str = "256MB",
         threads: int = 1,
+        csv_decimal_types: dict[str, dict[str, str]] | None = None,
+        allow_approximate_csv: bool = False,
     ) -> dict:
         """Execute the four real replay cells within configured authorized directories."""
         try:
-            limits = _limits(timeout_seconds, memory_limit, threads)
+            limits = _limits(timeout_seconds, memory_limit, threads, csv_decimal_types, allow_approximate_csv)
             started = time.monotonic()
             replay = _run_worker(
                 old_datasets,

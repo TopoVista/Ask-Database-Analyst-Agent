@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import math
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Mapping
 
 from metrictrace_sdk import __version__
+from metrictrace_sdk.core import four_way_attribution
 from metrictrace_sdk.local_replay import (
     LocalReplayError,
     LocalReplayLimits,
@@ -17,9 +20,12 @@ from metrictrace_sdk.local_replay import (
     inspect_datasets,
     normalize_datasets,
     run_local_four_way,
+    replay_limits_evidence,
+    validate_replay_parameters,
+    validate_limits,
 )
 
-REPORT_SCHEMA_VERSION = "1.0"
+REPORT_SCHEMA_VERSION = "1.1"
 DECISION_RECEIPT_SCHEMA_VERSION = "1.0"
 
 
@@ -27,6 +33,38 @@ def _canonical(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
         "utf-8"
     )
+
+
+def _same_json(left: object, right: object) -> bool:
+    """JSON comparison that preserves bool/int/float distinctions and types."""
+    try:
+        return _canonical(left) == _canonical(right)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+_CELL_KEYS = (
+    "old_data_old_definition",
+    "old_data_new_definition",
+    "new_data_old_definition",
+    "new_data_new_definition",
+)
+
+
+def _check_replay_math(cells: object, attribution: object, *, platform: bool = False) -> bool:
+    """Do not mistake a caller-supplied true flag or rehashed fiction for math."""
+    if not isinstance(cells, dict) or set(cells) != set(_CELL_KEYS) or not isinstance(attribution, dict):
+        return False
+    try:
+        values = [Decimal(str(cells[key]["result"] if platform else cells[key])) for key in _CELL_KEYS]
+        expected = four_way_attribution(*values)
+        return (
+            attribution.get("reconciles") is True
+            and set(attribution) == set(expected)
+            and all(Decimal(str(attribution[k])) == Decimal(str(v)) for k, v in expected.items() if k != "reconciles")
+        )
+    except (InvalidOperation, KeyError, TypeError, ValueError):
+        return False
 
 
 def create_platform_decision_receipt(payload: dict) -> dict:
@@ -47,11 +85,11 @@ def verify_platform_decision_receipt(receipt: dict) -> dict[str, object]:
     digest = receipt.get("integrity_sha256")
     unsigned = {key: value for key, value in receipt.items() if key != "integrity_sha256"}
     integrity_valid = isinstance(digest, str) and digest == hashlib.sha256(_canonical(unsigned)).hexdigest()
-    attribution = receipt.get("attribution", {})
+    reconciliation_valid = _check_replay_math(receipt.get("cells"), receipt.get("attribution"), platform=True)
     return {
-        "valid": not missing and integrity_valid and attribution.get("reconciles") is True,
+        "valid": not missing and receipt.get("schema_version") == "1.0" and integrity_valid and reconciliation_valid,
         "integrity_valid": integrity_valid,
-        "reconciliation_valid": attribution.get("reconciles") is True,
+        "reconciliation_valid": reconciliation_valid,
         "missing_fields": missing,
         "note": "SHA-256 checks receipt integrity; it is not an authenticated signature.",
     }
@@ -250,19 +288,39 @@ def create_report(
     """Build the deterministic core report; timestamp is the only non-deterministic evidence field."""
     import duckdb
 
-    old_schema = inspect_datasets(old_datasets, limits)
-    new_schema = inspect_datasets(new_datasets, limits)
+    validate_limits(limits)
+    validate_replay_parameters(parameters, limits.allow_approximate_csv)
+    if not _check_replay_math(replay.get("cells"), replay.get("attribution")):
+        raise ValueError("Cannot create a receipt with inconsistent replay arithmetic.")
+    if not _same_json(replay.get("execution_limits"), replay_limits_evidence(limits)):
+        raise ValueError("Cannot create receipt: limits or numeric policy differ from executed replay.")
+    schema_evidence = replay.get("schema_evidence")
+    if not isinstance(schema_evidence, dict) or not isinstance(schema_evidence.get("old"),dict) or not isinstance(schema_evidence.get("new"),dict):
+        raise ValueError("Cannot create receipt without executed snapshot schema evidence.")
+    old_schema, new_schema = schema_evidence["old"], schema_evidence["new"]
     import sqlglot
 
     dataset_evidence = {
         "old_datasets": dataset_identities(old_datasets, limits),
         "new_datasets": dataset_identities(new_datasets, limits),
     }
+    expected_mode = "approximate_permitted" if limits.allow_approximate_csv else "bounded_exact_numeric"
+    if replay.get("numeric_mode") != expected_mode:
+        raise ValueError("Cannot create a receipt with mismatched numeric mode.")
+    if not _same_json(replay.get("pinned_input_evidence"), dataset_evidence):
+        raise ValueError("Cannot create a receipt: source identities differ from the exact replayed snapshots.")
     definition_evidence = {
         "old_sql_sha256": hashlib.sha256(old_sql.encode("utf-8")).hexdigest(),
         "new_sql_sha256": hashlib.sha256(new_sql.encode("utf-8")).hexdigest(),
         "parameters": parameters or {},
+        "csv_numeric_policy": {
+            "decimal_types": limits.csv_decimal_types or {},
+            "allow_approximate_csv": limits.allow_approximate_csv,
+        },
     }
+    expected_definition = {k: definition_evidence[k] for k in ("old_sql_sha256", "new_sql_sha256", "parameters")}
+    if not _same_json(replay.get("definition_binding"), expected_definition):
+        raise ValueError("Cannot create a receipt: supplied definitions or parameters differ from executed replay.")
     report = {
         "report_schema_version": REPORT_SCHEMA_VERSION,
         "metrictrace_version": __version__,
@@ -280,13 +338,9 @@ def create_report(
         "replay": replay,
         "execution": {
             "duration_ms": duration_ms,
-            "limits": {
-                "timeout_seconds": limits.timeout_seconds,
-                "memory_limit": limits.memory_limit,
-                "threads": limits.threads,
-                "max_input_bytes": limits.max_input_bytes,
-            },
+            "limits": replay_limits_evidence(limits),
             "warnings": [
+                "Numeric mode permits floating-point or approximate data." if limits.allow_approximate_csv else "Bounded exact numeric mode; SQL semantics and input types still govern validity.",
                 "Integrity confirms report contents, not author identity or re-execution against source files."
             ],
         },
@@ -305,11 +359,134 @@ def create_report(
         },
     }
     report["integrity_sha256"] = hashlib.sha256(_canonical(report)).hexdigest()
+    if not verify_report(report)["valid"]:
+        raise ValueError("Cannot create a receipt with inconsistent evidence metadata.")
     return report
+
+
+def _local_structure_errors(report: dict) -> list[str]:
+    """Current reports must bind every repeated input and schema claim.
+    Legacy schema 1.0 is deliberately not full verification; reproduce afresh.
+    """
+    errors = []
+    if report.get("report_schema_version") != REPORT_SCHEMA_VERSION:
+        return ["unsupported_or_legacy_report_schema"]
+    def digest(value):
+        return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+    try:
+        inputs, replay, schemas, execution, receipt = (report[k] for k in ("inputs", "replay", "schemas", "execution", "decision_receipt"))
+        if not all(isinstance(x, dict) for x in (inputs, replay, schemas, execution, receipt)):
+            return ["invalid_nested_object"]
+        for side in ("old", "new"):
+            identities, schema = inputs[side + "_datasets"], schemas[side]
+            if not isinstance(identities, dict) or not identities or not isinstance(schema, dict) or set(identities) != set(schema):
+                errors.append(side + "_datasets_schema_mismatch")
+                continue
+            for name, item in identities.items():
+                if not isinstance(item, dict) or not digest(item.get("sha256")) or type(item.get("size_bytes")) is not int or item["size_bytes"] < 0 or not isinstance(item.get("file_name"), str):
+                    errors.append(side + "_invalid_identity")
+                    continue
+                table = schema[name]
+                if not isinstance(table, dict) or table.get("size_bytes") != item["size_bytes"] or table.get("format") not in {"csv", "parquet"} or not isinstance(table.get("columns"), list):
+                    errors.append(side + "_invalid_schema")
+                    continue
+                columns = table["columns"]
+                if not all(isinstance(column, dict) and isinstance(column.get("name"), str) and isinstance(column.get("type"), str) for column in columns):
+                    errors.append(side + "_invalid_columns")
+                elif len({column["name"].casefold() for column in columns}) != len(columns):
+                    errors.append(side + "_duplicate_columns")
+                if Path(item["file_name"]).suffix.lower().lstrip(".") != table["format"]:
+                    errors.append(side + "_format_mismatch")
+        if not errors and compare_dataset_schemas(schemas["old"], schemas["new"]) != schemas["compatibility"]:
+            errors.append("schema_compatibility_mismatch")
+        if not all(digest(inputs.get(field)) for field in ("old_sql_sha256", "new_sql_sha256")):
+            errors.append("invalid_definition_hash")
+        policy = inputs["csv_numeric_policy"]
+        if not isinstance(policy, dict) or not isinstance(policy.get("decimal_types"), dict) or type(policy.get("allow_approximate_csv")) is not bool:
+            errors.append("invalid_numeric_policy")
+        else:
+            mode = "approximate_permitted" if policy["allow_approximate_csv"] else "bounded_exact_numeric"
+            if replay.get("numeric_mode") != mode or not _same_json(execution["limits"].get("allow_approximate_csv"), policy["allow_approximate_csv"]) or not _same_json(execution["limits"].get("csv_decimal_types"), policy["decimal_types"]):
+                errors.append("numeric_policy_mismatch")
+        if not isinstance(inputs.get("parameters"), dict):
+            errors.append("invalid_parameter_object")
+        # A claimed decimal declaration must exist and match both pinned
+        # schemas; exact mode is incompatible with approximate native data.
+        for side in ("old","new"):
+            side_schema=schemas[side]
+            for table in side_schema.values():
+                for column in table["columns"]:
+                    if not policy["allow_approximate_csv"] and re.search(r"\b(FLOAT|REAL|DOUBLE|UHUGEINT)\b",column["type"].upper()):
+                        errors.append("approximate_schema_in_exact_mode")
+            for table, declared in policy["decimal_types"].items():
+                if table not in side_schema or not isinstance(declared,dict):
+                    errors.append("declared_schema_missing_table")
+                    continue
+                actual={column["name"]:column["type"].replace(" ","").upper() for column in side_schema[table]["columns"]}
+                for column, dtype in declared.items():
+                    if not isinstance(dtype,str) or not re.fullmatch(r"DECIMAL\([0-9]{1,2},[0-9]{1,2}\)",dtype.replace(" ","").upper()) or actual.get(column)!=dtype.replace(" ","").upper():
+                        errors.append("declared_schema_mismatch")
+        try:
+            validate_replay_parameters(inputs.get("parameters"), policy.get("allow_approximate_csv",False))
+        except LocalReplayError:
+            errors.append("invalid_parameters")
+        if not _same_json(replay.get("pinned_input_evidence"), {key: inputs[key] for key in ("old_datasets", "new_datasets")}):
+            errors.append("missing_or_mismatched_pinned_evidence")
+        if receipt.get("schema_version") != DECISION_RECEIPT_SCHEMA_VERSION or receipt.get("scope") != "local_file_replay" or not _same_json(receipt.get("evidence"), inputs):
+            errors.append("decision_receipt_evidence_mismatch")
+        if not _same_json(replay.get("definition_binding"), {k:inputs[k] for k in ("old_sql_sha256","new_sql_sha256","parameters")}):
+            errors.append("executed_definition_binding_mismatch")
+        import duckdb, sqlglot
+        expected_engine = {"metrictrace_version": __version__, "duckdb_version": duckdb.__version__}
+        if receipt.get("execution_engine") != expected_engine or {key:report.get(key) for key in expected_engine} != expected_engine:
+            errors.append("unsupported_or_mismatched_execution_engine")
+        if receipt.get("compiler") != {"name":"sqlglot","version":sqlglot.__version__,"dialect":"duckdb"}:
+            errors.append("unsupported_or_mismatched_compiler")
+        if "dataset_version_identifiers" not in receipt or receipt["dataset_version_identifiers"] is not None or "contract_outcomes" not in receipt or receipt["contract_outcomes"] is not None:
+            errors.append("invalid_local_platform_metadata")
+        warnings, limitations = execution.get("warnings"), receipt.get("limitations")
+        if not isinstance(warnings, list) or not all(isinstance(x, str) for x in warnings) or not isinstance(limitations, list) or not all(isinstance(x, str) for x in limitations):
+            errors.append("invalid_execution_metadata")
+        created = report["created_at_utc"]
+        if not isinstance(created, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\+00:00",created):
+            errors.append("invalid_timestamp")
+        else:
+            datetime.fromisoformat(created)
+        duration = execution["duration_ms"]
+        limits = execution["limits"]
+        timeout = limits["timeout_seconds"]
+        if type(duration) is not int or duration < 0 or type(timeout) not in {int,float} or not math.isfinite(timeout) or timeout <= 0:
+            errors.append("invalid_duration_or_timeout")
+        if type(limits["threads"]) is not int or not 1 <= limits["threads"] <= 32:
+            errors.append("invalid_thread_bound")
+        if any(type(limits[k]) is not int or limits[k]<=0 for k in ("max_input_bytes","max_snapshot_bytes")):
+            errors.append("invalid_byte_bound")
+        if not _same_json(replay.get("execution_limits"), limits):
+            errors.append("executed_limits_mismatch")
+        if not _same_json(replay.get("schema_evidence"), {"old":schemas.get("old"),"new":schemas.get("new")}):
+            errors.append("executed_schema_mismatch")
+        identities = [item for side in ("old_datasets", "new_datasets") for item in inputs[side].values()]
+        unique_sizes = {item["sha256"]:item["size_bytes"] for item in identities}
+        snapshot_bytes = replay["pinned_snapshot_bytes"]
+        if type(snapshot_bytes) is not int or not sum(unique_sizes.values()) <= snapshot_bytes <= sum(item["size_bytes"] for item in identities):
+            errors.append("invalid_actual_snapshot_bytes")
+        if snapshot_bytes > limits["max_snapshot_bytes"] or any(item["size_bytes"] > limits["max_input_bytes"] for item in identities):
+            errors.append("identity_exceeds_execution_bounds")
+        if type(limits["max_result_bytes"]) is not int or limits["max_result_bytes"] <= 0:
+            errors.append("invalid_result_bound")
+        elif any(not isinstance(cell,str) or len(cell.encode("utf-8"))>limits["max_result_bytes"] for cell in replay["cells"].values()):
+            errors.append("scalar_exceeds_result_bound")
+        if not isinstance(limits["memory_limit"], str) or not re.fullmatch(r"[1-9][0-9]*(?:\.[0-9]+)?\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)", limits["memory_limit"], flags=re.I):
+            errors.append("invalid_memory_limit")
+    except (KeyError, TypeError, AttributeError, ValueError):
+        errors.append("invalid_or_missing_nested_fields")
+    return errors
 
 
 def verify_report(report: dict) -> dict[str, object]:
     """Check structure, canonical digest, and mathematical reconciliation without rerunning SQL."""
+    if not isinstance(report, dict):
+        return {"valid": False, "missing_fields": ["report"], "integrity_valid": False, "reconciliation_valid": False, "complete_cells": False, "note": "Verification requires a JSON report object."}
     required = {
         "report_schema_version",
         "inputs",
@@ -324,22 +501,29 @@ def verify_report(report: dict) -> dict[str, object]:
     integrity_valid = (
         isinstance(supplied, str) and supplied == hashlib.sha256(_canonical(unsigned)).hexdigest()
     )
-    attribution = report.get("replay", {}).get("attribution", {})
-    reconciliation_valid = attribution.get("reconciles") is True
-    cells = report.get("replay", {}).get("cells", {})
-    complete_cells = set(cells) == {
-        "old_data_old_definition",
-        "old_data_new_definition",
-        "new_data_old_definition",
-        "new_data_new_definition",
-    }
+    replay = report.get("replay")
+    cells = replay.get("cells") if isinstance(replay, dict) else None
+    attribution = replay.get("attribution") if isinstance(replay, dict) else None
+    reconciliation_valid = _check_replay_math(cells, attribution)
+    complete_cells = isinstance(cells, dict) and set(cells) == set(_CELL_KEYS)
+    pinned = replay.get("pinned_input_evidence") if isinstance(replay, dict) else None
+    inputs = report.get("inputs")
+    pinned_matches = None if pinned is None else (
+        isinstance(inputs, dict) and pinned == {
+            "old_datasets": inputs.get("old_datasets"), "new_datasets": inputs.get("new_datasets"),
+        }
+    )
+    structure_errors = _local_structure_errors(report)
     return {
-        "valid": not missing and integrity_valid and reconciliation_valid and complete_cells,
+        "valid": not missing and not structure_errors and integrity_valid and reconciliation_valid and complete_cells and pinned_matches is True,
+        "structure_errors": structure_errors,
+        "verification_scope": "unsigned_content_checksum_and_arithmetic_only",
+        "pinned_input_evidence_matches": pinned_matches,
         "missing_fields": missing,
         "integrity_valid": integrity_valid,
         "reconciliation_valid": reconciliation_valid,
         "complete_cells": complete_cells,
-        "note": "Verification does not authenticate an author or rerun the original datasets.",
+        "note": "Verification checks supported report structure, unsigned checksum and arithmetic only. It does not authenticate an author or reproduce source data. Legacy reports require fresh execution.",
     }
 
 
@@ -458,13 +642,19 @@ def reproduce_report(
             "mismatches": [{"kind": "missing_receipt_evidence", "detail": "Receipt inputs are unavailable."}],
         }
         return result
+    if not verification["valid"]:
+        result["reexecution"] = {"status": "INVALID_RECEIPT", "mismatches": [{"kind": "invalid_receipt", "detail": "Receipt structure, integrity or mathematical reconciliation failed."}]}
+        return result
     mismatches = _input_mismatches(inputs.get("old_datasets"), old_datasets, limits, allowed_roots, "old")
     mismatches.extend(_input_mismatches(inputs.get("new_datasets"), new_datasets, limits, allowed_roots, "new"))
     for label, sql in (("old_sql_sha256", old_sql), ("new_sql_sha256", new_sql)):
         if inputs.get(label) != hashlib.sha256(sql.encode("utf-8")).hexdigest():
             mismatches.append({"kind": "definition_hash_mismatch", "detail": f"Supplied {label.removesuffix('_sha256')} differs from the receipt."})
-    if inputs.get("parameters", {}) != (parameters or {}):
+    if not _same_json(inputs.get("parameters", {}), parameters or {}):
         mismatches.append({"kind": "parameter_mismatch", "detail": "Supplied parameters differ from the receipt."})
+    policy = {"decimal_types": limits.csv_decimal_types or {}, "allow_approximate_csv": limits.allow_approximate_csv}
+    if not _same_json(inputs.get("csv_numeric_policy", {"decimal_types": {}, "allow_approximate_csv": False}), policy):
+        mismatches.append({"kind": "csv_numeric_policy_mismatch", "detail": "Supplied CSV numeric schema or approximation policy differs from the receipt."})
     if mismatches:
         result["reexecution"] = {"status": "INPUT_MISMATCH", "mismatches": mismatches}
         return result
@@ -486,8 +676,12 @@ def reproduce_report(
         }
         return result
     replay_mismatches = []
-    for field in ("cells", "attribution"):
-        if expected_replay.get(field) != replay.get(field):
+    pinned = replay.get("pinned_input_evidence")
+    expected_pinned = {"old_datasets": inputs.get("old_datasets"), "new_datasets": inputs.get("new_datasets")}
+    if pinned != expected_pinned:
+        replay_mismatches.append({"kind": "snapshot_identity_mismatch", "detail": "The actual pinned bytes differ from the receipt."})
+    for field in ("cells", "attribution", "definition_binding", "numeric_mode", "schema_evidence"):
+        if not _same_json(expected_replay.get(field), replay.get(field)):
             replay_mismatches.append({"kind": "result_mismatch", "detail": f"Re-executed {field} differs from the receipt."})
     result["reexecution"] = {
         "status": "REPRODUCED" if not replay_mismatches else "RESULT_MISMATCH",
