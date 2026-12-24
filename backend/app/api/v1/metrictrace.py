@@ -12,17 +12,32 @@ from app.dependencies import get_current_user, get_db
 from app.schemas.auth import AuthenticatedUser
 from app.infrastructure.capture import CaptureTable, SnapshotCaptureError
 from app.models.metrictrace import DurableJob, ReplayCell, ReplayJob
-from app.schemas.metrictrace import CdcIngestRequest, ContractCreateRequest, ContractEvaluateRequest, DatasetDiffRequest, IncidentCreateRequest, IncidentNotificationTargetCreateRequest, IncidentTransitionRequest, InvestigationPlanRequest, JoinAuditRequest, MetricLineageSnapshotRequest, MetricObservationScheduleCreateRequest, MetricPromotionRequest, PostgresDiscoveryRequest, PostgresSourceCreate, RegressionPolicyCreateRequest, ReplayRequest, ShadowExecutionRequest, SqlRegressionRequest, StaticLineageRequest
+from app.schemas.metrictrace import MetricPairCreateRequest, CdcIngestRequest, ContractCreateRequest, ContractEvaluateRequest, DatasetDiffRequest, IncidentCreateRequest, IncidentNotificationTargetCreateRequest, IncidentTransitionRequest, InvestigationPlanRequest, JoinAuditRequest, MetricLineageSnapshotRequest, MetricObservationScheduleCreateRequest, MetricPromotionRequest, PostgresDiscoveryRequest, PostgresSourceCreate, RegressionPolicyCreateRequest, ReplayRequest, ShadowExecutionRequest, SqlRegressionRequest, StaticLineageRequest
 from metrictrace_sdk.lineage import LineageError
 from metrictrace_sdk.dataset_diff import DatasetDiffError
 from metrictrace_sdk.regression import RegressionError
 from metrictrace_sdk.join_audit import JoinAuditError
 from metrictrace_sdk.contracts import ContractError
+from metrictrace_sdk.metric_pair import MetricPairConflict
 from app.services.job_queue import public_failure_message
 from app.services.metrictrace_service import MetricTraceService
 from app.services.user_service import ensure_user
 
 router = APIRouter(prefix="/metrictrace", tags=["metrictrace"])
+
+
+@router.post("/metric-pairs", status_code=status.HTTP_201_CREATED)
+async def create_metric_pair(request: MetricPairCreateRequest, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
+    user = await ensure_user(db, current_user)
+    try:
+        inputs = request.model_dump(exclude={"workspace_id","source_id"})
+        return await MetricTraceService(db).create_metric_pair(user, UUID(request.workspace_id), UUID(request.source_id), **inputs)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except MetricPairConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (ValueError, LineageError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/incidents", status_code=status.HTTP_201_CREATED)

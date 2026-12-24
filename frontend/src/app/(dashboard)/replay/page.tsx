@@ -8,6 +8,7 @@ import { AlertCircle, CheckCircle2, CircleDashed, Database, Loader2, RefreshCw, 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { MetricPairSetup } from "@/components/metrictrace/MetricPairSetup";
 import { cancelReplay, getReplay, getReplayWorkspace, submitReplay, type ReplayOptions, type ReplayStatus } from "@/lib/api";
 
 const cellLabels: Record<string, string> = {
@@ -119,6 +120,11 @@ function ReplayPageContent() {
           <a href="/sample/index.html" className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-[6px] bg-accent px-4 py-2 text-sm font-semibold text-black">Try sample replay →</a>
         </section>
       )}
+      {workspaceQuery.data && options && <MetricPairSetup workspaceId={workspaceQuery.data.workspace_id} options={options} getToken={getToken} onCreated={(result) => {
+        setSourceId(result.source_id); setOldVersionId(""); setNewVersionId("");
+        setMetricId(result.metric_id); setOldDefinitionId(result.old_definition_id); setNewDefinitionId(result.new_definition_id);
+        setFormError(null); void queryClient.invalidateQueries({ queryKey: ["metrictrace", "replay-workspace"] });
+      }} />}
       <ReplayInputPanel options={options} isLoading={workspaceQuery.isLoading} error={workspaceQuery.error instanceof Error ? workspaceQuery.error.message : null} sourceId={sourceId} oldVersionId={oldVersionId} newVersionId={newVersionId} metricId={metricId} oldDefinitionId={oldDefinitionId} newDefinitionId={newDefinitionId} formError={formError} compatibilityError={compatibilityError} pending={submitMutation.isPending} canSubmit={Boolean(workspaceQuery.data && !compatibilityError && !submitMutation.isPending)} onRetry={() => workspaceQuery.refetch()} onSourceChange={selectSource} onOldVersionChange={setOldVersionId} onNewVersionChange={setNewVersionId} onMetricChange={selectMetric} onOldDefinitionChange={setOldDefinitionId} onNewDefinitionChange={setNewDefinitionId} onSubmit={startReplay} />
       {replayQuery.error && replayId && <InlineError text={`The replay is still stored, but its latest status could not be loaded: ${replayQuery.error instanceof Error ? replayQuery.error.message : "network error"}`} action={<Button variant="outline" size="sm" onClick={() => replayQuery.refetch()}><RefreshCw className="h-3.5 w-3.5" />Retry status</Button>} />}
       {replayId && replayQuery.isLoading && <ReplayLoadingState />}
@@ -156,6 +162,7 @@ function replayCompatibilityError(options: ReplayOptions | undefined, sourceId: 
   if (versions.length !== 2 || versions.some((version) => version.source_id !== sourceId)) return "Both dataset versions must be authorized versions of the selected data source.";
   const definitions = options.metric_definitions.filter((definition) => definition.id === oldDefinitionId || definition.id === newDefinitionId);
   if (definitions.length !== 2 || definitions.some((definition) => definition.metric_id !== metricId)) return "Both definitions must be authorized versions of the selected metric.";
+  if (definitions.some((definition) => definition.source_id && definition.source_id !== sourceId)) return "The registered metric pair is bound to a different source.";
   return null;
 }
 

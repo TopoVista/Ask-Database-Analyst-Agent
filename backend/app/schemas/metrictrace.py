@@ -5,6 +5,20 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 
+class MetricPairCreateRequest(BaseModel):
+    workspace_id: str
+    source_id: str
+    name: str = Field(min_length=1, max_length=255)
+    unit: str = Field(min_length=1, max_length=64)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    grain: str = Field(min_length=1, max_length=255)
+    window_start: str = Field(min_length=1, max_length=64)
+    window_end: str = Field(min_length=1, max_length=64)
+    timezone_name: str = Field(min_length=1, max_length=64)
+    original_sql: str = Field(min_length=1, max_length=8000)
+    revised_sql: str = Field(min_length=1, max_length=8000)
+
+
 class ReplayRequest(BaseModel):
     workspace_id: str
     old_version_id: str

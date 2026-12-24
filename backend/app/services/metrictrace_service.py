@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import tempfile
 import time
 import uuid
@@ -18,6 +19,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -69,6 +71,7 @@ from metrictrace_sdk.reporting import (
 )
 from metrictrace_sdk.cdc import validate_cdc_batch
 from metrictrace_sdk.local_replay import LocalReplayLimits, execute_local_scalar_in_process
+from metrictrace_sdk.metric_pair import build_metric_pair, encode_scope, decode_scope, MetricPairConflict
 
 
 class MetricTraceService:
@@ -739,6 +742,12 @@ class MetricTraceService:
             raise LookupError("A readable PostgreSQL connection is required.")
         if not tables:
             raise ValueError("At least one table must be selected.")
+        if len(tables) > get_settings().metrictrace_capture_max_tables:
+            raise ValueError("Selected tables exceed the configured capture limit.")
+        if len({table.table.lower() for table in tables}) != len(tables):
+            raise ValueError("Capture table names must be unique across schemas.")
+        if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table.table) for table in tables):
+            raise ValueError("Capture table names must be safe logical SQL identifiers.")
         source = MetricSource(
             workspace_id=workspace.id,
             connection_id=connection.id,
@@ -1436,11 +1445,19 @@ class MetricTraceService:
             }
             for evaluation, contract in latest_evaluations.values()
         ]
+        metric = await self.db.get(Metric, rows[0][1].metric_id)
+        metric_scope = decode_scope(metric.description) if metric else None
+        def receipt_time(value):
+            if value is None:
+                return None
+            # SQLite test storage drops timezone; DB model timestamps are UTC.
+            return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
         payload = create_platform_decision_receipt({
             "schema_version": "1.0", "scope": "platform_four_way_replay", "replay_id": str(replay.id),
             "created_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
             "attribution": replay.attribution,
-            "cells": {cell.label: {"result": cell.result_text, "duration_ms": cell.duration_ms, "execution_fingerprint": cell.execution_fingerprint, "definition": {"id": str(definition.id), "sql_hash": definition.normalized_sql_hash}, "dataset": {"id": str(dataset.id), "content_hash": dataset.content_hash, "manifest_hash": dataset.content_hash}} for cell, definition, dataset in rows},
+            **({"metric_scope": metric_scope} if metric_scope else {}),
+            "cells": {cell.label: {"result": cell.result_text, "duration_ms": cell.duration_ms, "execution_fingerprint": cell.execution_fingerprint, "definition": {"id": str(definition.id), "sql_hash": definition.normalized_sql_hash, **({"metric_id": str(definition.metric_id), "unit": definition.unit, "currency": definition.currency} if metric_scope else {})}, "dataset": {"id": str(dataset.id), "content_hash": dataset.content_hash, "manifest_hash": dataset.content_hash, **({"source_id": str(dataset.source_id), "captured_at": receipt_time(dataset.captured_at), "source_snapshot_at": receipt_time(dataset.source_snapshot_at)} if metric_scope else {})}} for cell, definition, dataset in rows},
             "contract_outcomes": contract_outcomes,
             "limitations": ["Receipt integrity is not an authenticated signature.", "Contract outcomes include only evaluations persisted before this receipt was created."],
         })
@@ -1657,7 +1674,7 @@ class MetricTraceService:
                 object_key = entry.get("object", {}).get("key")
                 object_sha256 = entry.get("object", {}).get("sha256")
                 name = str(table).lower() if isinstance(table, str) else ""
-                if not schema or not name or not isinstance(object_key, str) or not object_key.endswith(".parquet"):
+                if not schema or not re.fullmatch(r"[a-z_][a-z0-9_]*",name) or not isinstance(object_key, str) or not object_key.endswith(".parquet"):
                     raise JoinAuditError("Dataset version has an invalid captured-table manifest.")
                 if name in datasets:
                     raise JoinAuditError("Captured table names must be unique across schemas for join auditing.")
@@ -1974,6 +1991,50 @@ class MetricTraceService:
             raise LookupError("Snapshot capture job not found")
         return job
 
+    async def create_metric_pair(self, user: User, workspace_id: UUID, source_id: UUID, **inputs) -> dict:
+        """Create two immutable definitions for one owned source; never execute SQL."""
+        workspace = await self._workspace_owner(user, workspace_id)
+        source = (await self.db.execute(
+            select(MetricSource).where(MetricSource.id == source_id, MetricSource.workspace_id == workspace.id)
+        )).scalars().first()
+        if source is None:
+            raise LookupError("Data source is unavailable in this workspace")
+        if source.source_type == "postgresql":
+            tables = [str(entry["table"]).lower() for entry in source.capture_config.get("tables", []) if isinstance(entry,dict) and entry.get("table")]
+            if len(set(tables)) != len(tables):
+                raise ValueError("Captured table names must be unique across schemas.")
+            allowed_tables = set(tables)
+        elif source.source_type in {"import", "fixture"}:
+            allowed_tables = {"source_data"}
+        else:
+            raise ValueError("This source type does not support metric definition pairs.")
+        validated = build_metric_pair(source_id=str(source.id), allowed_tables=allowed_tables, **inputs)
+        existing = (await self.db.execute(select(Metric.id).where(
+            Metric.workspace_id == workspace.id, Metric.name == validated["name"]
+        ))).scalar_one_or_none()
+        if existing is not None:
+            raise MetricPairConflict("A metric with this name already exists. Choose a new name; definitions are immutable.")
+        try:
+            async with self.db.begin_nested():
+                metric = Metric(workspace_id=workspace.id,name=validated["name"],description=encode_scope(validated["scope"]))
+                self.db.add(metric)
+                await self.db.flush()
+                definitions = [
+                    MetricDefinition(metric_id=metric.id,version=i+1,sql=statement["sql"],
+                        normalized_sql_hash=statement["sha256"],unit=validated["unit"],currency=validated["currency"],
+                        lifecycle_state="active" if i==0 else "candidate")
+                    for i,statement in enumerate(validated["definitions"])
+                ]
+                self.db.add_all(definitions)
+                await self.db.flush()
+                self._record_audit(user,workspace.id,"metric_pair.created","metric",metric.id,
+                    {"source_id":str(source.id),"definition_ids":[str(d.id) for d in definitions],"scope":validated["scope"]})
+        except IntegrityError as exc:
+            raise MetricPairConflict("Metric name already exists or registration conflicted; nothing was overwritten.") from exc
+        return {"metric_id":str(metric.id),"source_id":str(source.id),
+            "old_definition_id":str(definitions[0].id),"new_definition_id":str(definitions[1].id),
+            "scope":validated["scope"],"status":"registered_not_executed"}
+
     async def replay_options_for_user(self, user: User, workspace_id: UUID) -> dict[str, list[dict[str, str]]]:
         """Return only workspace-owned immutable replay inputs for the UI."""
         await self._owned_workspace(user, workspace_id)
@@ -1998,7 +2059,8 @@ class MetricTraceService:
             ],
             "metric_definitions": [
                 {"id": str(definition.id), "metric_id": str(metric.id), "metric_name": metric.name,
-                 "version": str(definition.version), "sql_hash": definition.normalized_sql_hash}
+                 "version": str(definition.version), "sql_hash": definition.normalized_sql_hash,
+                 **({"source_id": scope["source_id"]} if (scope := decode_scope(metric.description)) else {})}
                 for definition, metric in definitions
             ],
         }
@@ -2348,16 +2410,36 @@ class MetricTraceService:
     async def submit_replay(self, user: User, workspace_id: UUID, old_version_id: UUID, new_version_id: UUID, old_definition_id: UUID, new_definition_id: UUID) -> ReplayJob:
         """Persist four immutable replay cells and enqueue independent workers."""
         workspace = await self._workspace_writer(user, workspace_id)
+        if old_version_id == new_version_id or old_definition_id == new_definition_id:
+            raise ValueError("Replay requires two distinct snapshot versions and two distinct definitions.")
         versions = await self.db.execute(select(DatasetVersion, MetricSource).join(MetricSource, DatasetVersion.source_id == MetricSource.id).where(DatasetVersion.id.in_([old_version_id, new_version_id]), MetricSource.workspace_id == workspace.id, DatasetVersion.status == "ready"))
         owned_versions = {version.id: version for version, _ in versions.all()}
-        definitions = await self.db.execute(select(MetricDefinition).join(Metric).where(MetricDefinition.id.in_([old_definition_id, new_definition_id]), Metric.workspace_id == workspace.id))
-        owned_definitions = {definition.id: definition for definition in definitions.scalars().all()}
+        definitions = await self.db.execute(select(MetricDefinition, Metric).join(Metric, MetricDefinition.metric_id == Metric.id).where(MetricDefinition.id.in_([old_definition_id, new_definition_id]), Metric.workspace_id == workspace.id))
+        definition_rows = definitions.all()
+        owned_definitions = {definition.id: definition for definition, _ in definition_rows}
+        metrics = {metric.id: metric for _, metric in definition_rows}
         if set(owned_versions) != {old_version_id, new_version_id} or set(owned_definitions) != {old_definition_id, new_definition_id}:
             raise LookupError("Replay inputs are unavailable in this workspace")
         if owned_versions[old_version_id].source_id != owned_versions[new_version_id].source_id:
             raise ValueError("Replay dataset versions must belong to the same data source")
         if owned_definitions[old_definition_id].metric_id != owned_definitions[new_definition_id].metric_id:
             raise ValueError("Replay definitions must belong to the same metric")
+        old_definition, new_definition = owned_definitions[old_definition_id], owned_definitions[new_definition_id]
+        if old_definition.unit != new_definition.unit or old_definition.currency != new_definition.currency:
+            raise ValueError("Replay definitions must use the same declared unit and currency.")
+        scope = decode_scope(metrics[old_definition.metric_id].description)
+        if scope and scope["source_id"] != str(owned_versions[old_version_id].source_id):
+            raise ValueError("This metric pair is bound to a different data source.")
+        if scope:
+            if (old_definition.normalized_sql_hash != scope["original_sql_sha256"]
+                or new_definition.normalized_sql_hash != scope["revised_sql_sha256"]):
+                raise ValueError("Select the registered original and revised definitions in order.")
+            if owned_versions[old_version_id].captured_at >= owned_versions[new_version_id].captured_at:
+                raise ValueError("The original capture must precede the corrected capture.")
+            previous_observed = owned_versions[old_version_id].source_snapshot_at
+            revised_observed = owned_versions[new_version_id].source_snapshot_at
+            if previous_observed is not None and revised_observed is not None and previous_observed > revised_observed:
+                raise ValueError("Source observation chronology contradicts the capture order.")
         replay = ReplayJob(workspace_id=workspace.id, status="queued")
         self.db.add(replay)
         await self.db.flush()

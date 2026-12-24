@@ -76,6 +76,61 @@ def create_platform_decision_receipt(payload: dict) -> dict:
     return receipt
 
 
+def _validate_declared_scope(receipt: dict) -> bool:
+    """Check consistency only; rehashing coordinated false claims is not authentication."""
+    if "metric_scope" not in receipt:
+        return True  # Legacy receipt has no registered scope.
+    from datetime import datetime, timezone
+    from uuid import UUID
+    from zoneinfo import ZoneInfo
+    import re
+    try:
+        scope, cells = receipt["metric_scope"], receipt["cells"]
+        required = {"schema","source_id","name","unit","currency","grain","window_start_utc","window_end_utc","timezone","window_end_exclusive","original_sql_sha256","revised_sql_sha256","boundary"}
+        if not isinstance(scope, dict) or set(scope) != required or scope["schema"] != "metrictrace.metric_pair_scope/1" or scope["window_end_exclusive"] is not True:
+            return False
+        UUID(scope["source_id"])
+        for key in ("name","unit","grain","boundary"):
+            if not isinstance(scope[key], str) or not scope[key].strip():
+                return False
+        if scope["currency"] is not None and (not isinstance(scope["currency"], str) or not re.fullmatch(r"[A-Z]{3}", scope["currency"])):
+            return False
+        ZoneInfo(scope["timezone"])
+        def dt(value):
+            parsed = datetime.fromisoformat(value)
+            if parsed.tzinfo is None:
+                raise ValueError("Timestamp has no explicit offset.")
+            return parsed.astimezone(timezone.utc)
+        if dt(scope["window_start_utc"]) >= dt(scope["window_end_utc"]):
+            return False
+        old_hash, new_hash = scope["original_sql_sha256"],scope["revised_sql_sha256"]
+        if old_hash == new_hash or any(not isinstance(x,str) or not re.fullmatch(r"[a-f0-9]{64}",x) for x in (old_hash,new_hash)):
+            return False
+        metric_ids = set()
+        for key, expected_hash in zip(_CELL_KEYS,(old_hash,new_hash,old_hash,new_hash)):
+            definition, dataset = cells[key]["definition"], cells[key]["dataset"]
+            if (definition["sql_hash"] != expected_hash or definition["unit"] != scope["unit"] or definition["currency"] != scope["currency"] or dataset["source_id"] != scope["source_id"]):
+                return False
+            metric_ids.add(UUID(definition["metric_id"]))
+        if len(metric_ids) != 1:
+            return False
+        # Each diagonal and counterfactual must use the same persisted data
+        # object and definition metadata for its respective axis.
+        a,b,c,d=(cells[k] for k in _CELL_KEYS)
+        if a["dataset"] != b["dataset"] or c["dataset"] != d["dataset"] or a["definition"] != c["definition"] or b["definition"] != d["definition"]:
+            return False
+        if a["dataset"]["id"] == c["dataset"]["id"] or a["definition"]["id"] == b["definition"]["id"]:
+            return False
+        if dt(a["dataset"]["captured_at"]) >= dt(c["dataset"]["captured_at"]):
+            return False
+        first,last=a["dataset"]["source_snapshot_at"],c["dataset"]["source_snapshot_at"]
+        if first is not None and last is not None and dt(first)>dt(last):
+            return False
+        return True
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        return False
+
+
 def verify_platform_decision_receipt(receipt: dict) -> dict[str, object]:
     """Verify receipt content integrity; this does not authenticate an author."""
     if not isinstance(receipt, dict):
@@ -86,12 +141,14 @@ def verify_platform_decision_receipt(receipt: dict) -> dict[str, object]:
     unsigned = {key: value for key, value in receipt.items() if key != "integrity_sha256"}
     integrity_valid = isinstance(digest, str) and digest == hashlib.sha256(_canonical(unsigned)).hexdigest()
     reconciliation_valid = _check_replay_math(receipt.get("cells"), receipt.get("attribution"), platform=True)
+    scope_valid = _validate_declared_scope(receipt)
     return {
-        "valid": not missing and receipt.get("schema_version") == "1.0" and integrity_valid and reconciliation_valid,
+        "valid": not missing and receipt.get("schema_version") == "1.0" and integrity_valid and reconciliation_valid and scope_valid,
+        "declared_scope_consistent": scope_valid if "metric_scope" in receipt else None,
         "integrity_valid": integrity_valid,
         "reconciliation_valid": reconciliation_valid,
         "missing_fields": missing,
-        "note": "SHA-256 checks receipt integrity; it is not an authenticated signature.",
+        "note": "SHA-256 and declared scope checks establish internal consistency only; they do not authenticate authorship, source retention, or business meaning.",
     }
 
 

@@ -293,7 +293,7 @@ export async function runMetricTraceDemo(token?: string | null) {
 
 export interface ReplayOptions {
   dataset_versions: Array<{ id: string; source_id: string; source_name: string; connection_id?: string | null; captured_at: string; content_hash: string }>;
-  metric_definitions: Array<{ id: string; metric_id: string; metric_name: string; version: string; sql_hash: string }>;
+  metric_definitions: Array<{ id: string; metric_id: string; metric_name: string; version: string; sql_hash: string; source_id?: string }>;
 }
 
 export interface ReplayWorkspace {
@@ -316,6 +316,31 @@ export async function deactivateObservationSchedule(workspaceId: string, schedul
 
 export async function getReplayOptions(workspaceId: string, token?: string | null) {
   return apiFetch<ReplayOptions>(`/api/v1/metrictrace/replay-options?workspace_id=${encodeURIComponent(workspaceId)}`, token);
+}
+
+export interface MetricPairInput {
+  workspace_id: string;
+  source_id: string;
+  name: string;
+  unit: string;
+  currency?: string;
+  grain: string;
+  window_start: string;
+  window_end: string;
+  timezone_name: string;
+  original_sql: string;
+  revised_sql: string;
+}
+export interface MetricPairResult {
+  metric_id: string;
+  source_id: string;
+  old_definition_id: string;
+  new_definition_id: string;
+  scope: Record<string, unknown>;
+  status: "registered_not_executed";
+}
+export async function createMetricPair(input: MetricPairInput, token?: string | null) {
+  return apiFetch<MetricPairResult>("/api/v1/metrictrace/metric-pairs", token, { method: "POST", body: JSON.stringify(input) });
 }
 
 export interface ReplayStatus {
