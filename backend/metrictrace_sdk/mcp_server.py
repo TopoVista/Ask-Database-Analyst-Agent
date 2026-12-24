@@ -84,6 +84,31 @@ def _worker_environment() -> dict[str, str]:
     return environment
 
 
+def _remote_writes_allowed() -> bool:
+    """Host configuration, never a model-supplied confirmation flag."""
+    return os.getenv("METRICTRACE_ALLOW_REMOTE_WRITES", "").strip().lower() == "true"
+
+
+def _host_write_denial() -> dict:
+    return {"ok": False, "error": {"code": "remote_write_host_opt_in_required",
+        "message": "Remote writes are disabled by default. An operator must opt in at the MCP host with METRICTRACE_ALLOW_REMOTE_WRITES=true and separately authorize the individual action."}}
+
+
+def capability_status_payload() -> dict:
+    """Report configuration only; do not probe an external account or reveal credentials."""
+    return {
+        "ok": True,
+        "local_authorized_roots_configured": bool(os.getenv("METRICTRACE_ALLOWED_DATA_DIRS","").strip()),
+        "remote_configuration_present": bool(os.getenv("METRICTRACE_REMOTE_API_URL","").strip() and os.getenv("METRICTRACE_REMOTE_TOKEN","").strip()),
+        "remote_authentication": "not_tested",
+        "remote_writes_host_enabled": _remote_writes_allowed(),
+        "remote_writes_require_per_action_confirmation": True,
+        "google_workspace": "authenticated REST connectors only; not MCP tools; live provider auth not verified",
+        "agensi_workflows": "local workflow guidance only; no live marketplace authentication or paid execution",
+        "limits": {"max_local_threads": _MAX_MCP_THREADS,"max_local_timeout_seconds":_MAX_MCP_TIMEOUT_SECONDS,"max_local_input_bytes":_MAX_MCP_INPUT_BYTES},
+    }
+
+
 def _remote_client():
     """Create an authenticated remote client only when explicit config exists."""
     from metrictrace_sdk.client import MetricTraceClient
@@ -170,6 +195,7 @@ def _run_scalar_worker(datasets, sql, parameters, limits, roots) -> str:
 def build_server():
     try:
         from mcp.server.fastmcp import FastMCP
+        from mcp.types import ToolAnnotations
     except ImportError as exc:  # pragma: no cover
         raise RuntimeError(
             "Install metrictrace-lite[mcp] to run the MetricTrace MCP server."
@@ -177,7 +203,13 @@ def build_server():
 
     server = FastMCP("MetricTrace Lite")
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+    def get_capability_status() -> dict:
+        """Return offline configuration status, not connection/authorization proof."""
+        return capability_status_payload()
+
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def validate_metric_sql(sql: str, allowed_tables: list[str] | None = None) -> dict:
         """Validate a read-only SQL metric without accessing data files."""
         try:
@@ -188,7 +220,7 @@ def build_server():
         except ValueError as exc:
             return {"ok": False, "error": {"code": "invalid_sql", "message": str(exc)}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def inspect_dataset(datasets: dict[str, str]) -> dict:
         """Inspect authorized CSV/Parquet schemas; dataset records are never returned."""
         try:
@@ -199,7 +231,7 @@ def build_server():
         except (LocalReplayError, PermissionError, ValueError) as exc:
             return {"ok": False, "error": {"code": "dataset_access_denied", "message": str(exc)}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def execute_historical_metric(
         datasets: dict[str, str],
         sql: str,
@@ -221,7 +253,7 @@ def build_server():
                 "error": {"code": "historical_metric_rejected", "message": str(exc)},
             }
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def compare_local_datasets(
         old_dataset: str,
         new_dataset: str,
@@ -245,7 +277,7 @@ def build_server():
         except (DatasetDiffError, PermissionError, ValueError) as exc:
             return {"ok": False, "error": {"code": "dataset_comparison_rejected", "message": str(exc)}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def evaluate_local_contracts(datasets: dict[str, str], contracts: list[dict]) -> dict:
         """Evaluate typed data contracts against authorized local CSV/Parquet files."""
         try:
@@ -254,7 +286,7 @@ def build_server():
         except (ContractError, PermissionError, ValueError) as exc:
             return {"ok": False, "error": {"code": "contract_evaluation_rejected", "message": str(exc)}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def check_local_sql_regression(
         datasets: dict[str, str],
         baseline_sql: str,
@@ -272,7 +304,7 @@ def build_server():
         except (RegressionError, PermissionError, ValueError) as exc:
             return {"ok": False, "error": {"code": "regression_check_rejected", "message": str(exc)}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def audit_local_sql_joins(datasets: dict[str, str], sql: str) -> dict:
         """Profile supported equality joins using authorized local table files."""
         try:
@@ -280,7 +312,7 @@ def build_server():
         except (JoinAuditError, PermissionError, ValueError) as exc:
             return {"ok": False, "error": {"code": "join_audit_rejected", "message": str(exc)}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def inspect_sql_lineage(sql: str, allowed_tables: list[str]) -> dict:
         """Inspect static dependencies and output columns of authorized read-only metric SQL."""
         try:
@@ -288,7 +320,7 @@ def build_server():
         except (LineageError, ValueError) as exc:
             return {"ok": False, "error": {"code": "lineage_inspection_rejected", "message": str(exc)}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def compare_metric_definitions(
         baseline_sql: str, candidate_sql: str, allowed_tables: list[str]
     ) -> dict:
@@ -301,7 +333,7 @@ def build_server():
         except (LineageError, ValueError) as exc:
             return {"ok": False, "error": {"code": "definition_comparison_rejected", "message": str(exc)}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     def inspect_lineage(
         workspace_id: str,
         sql: str | None = None,
@@ -337,7 +369,7 @@ def build_server():
         except Exception as exc:
             return {"ok": False, "error": {"code": "remote_lineage_rejected", "message": str(exc)[:512]}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     def list_data_sources(workspace_id: str) -> dict:
         """List sources only through the configured authenticated MetricTrace tenant."""
         try:
@@ -347,7 +379,7 @@ def build_server():
         except Exception as exc:
             return {"ok": False, "error": {"code": "data_sources_rejected", "message": str(exc)[:512]}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     def list_dataset_versions(
         workspace_id: str,
         source_id: str | None = None,
@@ -378,7 +410,7 @@ def build_server():
         except Exception as exc:
             return {"ok": False, "error": {"code": "dataset_versions_rejected", "message": str(exc)[:512]}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     def list_metrics(workspace_id: str) -> dict:
         """List metric identities available to the configured authenticated tenant."""
         try:
@@ -388,7 +420,7 @@ def build_server():
         except Exception as exc:
             return {"ok": False, "error": {"code": "metrics_rejected", "message": str(exc)[:512]}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     def get_replay_status(replay_id: str) -> dict:
         """Read one authorized persisted replay without changing its state."""
         try:
@@ -398,7 +430,7 @@ def build_server():
         except Exception as exc:
             return {"ok": False, "error": {"code": "replay_status_rejected", "message": str(exc)[:512]}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     def inspect_attribution(replay_id: str) -> dict:
         """Read persisted attribution for an authorized completed replay without re-execution."""
         try:
@@ -412,14 +444,16 @@ def build_server():
         except Exception as exc:
             return {"ok": False, "error": {"code": "attribution_rejected", "message": str(exc)[:512]}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True))
     def capture_snapshot(workspace_id: str, source_id: str, confirm: bool = False) -> dict:
-        """Queue a source snapshot only after explicit caller confirmation."""
+        """Queue a source snapshot with explicit host opt-in and caller confirmation; confirmation alone is not human approval."""
         if not confirm:
             return {
                 "ok": False,
                 "error": {"code": "explicit_confirmation_required", "message": "Set confirm=true to queue a snapshot capture."},
             }
+        if not _remote_writes_allowed():
+            return _host_write_denial()
         try:
             return {"ok": True, "capture": _remote_client().capture_snapshot(workspace_id, source_id)}
         except PermissionError as exc:
@@ -427,7 +461,7 @@ def build_server():
         except Exception as exc:
             return {"ok": False, "error": {"code": "capture_snapshot_rejected", "message": str(exc)[:512]}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True))
     def run_four_way_replay(
         workspace_id: str,
         old_version_id: str,
@@ -436,12 +470,14 @@ def build_server():
         new_definition_id: str,
         confirm: bool = False,
     ) -> dict:
-        """Queue an authorized four-way replay only after explicit confirmation."""
+        """Queue an authorized four-way replay with host opt-in plus caller confirmation."""
         if not confirm:
             return {
                 "ok": False,
                 "error": {"code": "explicit_confirmation_required", "message": "Set confirm=true to queue a four-way replay."},
             }
+        if not _remote_writes_allowed():
+            return _host_write_denial()
         try:
             from metrictrace_sdk.models import FourWayReplayRequest
 
@@ -467,7 +503,7 @@ def build_server():
         except Exception as exc:
             return {"ok": False, "error": {"code": "replay_submission_rejected", "message": str(exc)[:512]}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     def compare_dataset_versions(
         workspace_id: str, old_version_id: str, new_version_id: str, key_columns: list[str] | None = None
     ) -> dict:
@@ -481,13 +517,15 @@ def build_server():
         except Exception as exc:
             return {"ok": False, "error": {"code": "dataset_comparison_rejected", "message": str(exc)[:512]}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True))
     def evaluate_contracts(
         workspace_id: str, contract_id: str, dataset_version_id: str, confirm: bool = False
     ) -> dict:
-        """Persist a contract evaluation only after explicit caller confirmation."""
+        """Persist a contract evaluation with host opt-in plus caller confirmation."""
         if not confirm:
             return {"ok": False, "error": {"code": "explicit_confirmation_required", "message": "Set confirm=true to evaluate and persist contract evidence."}}
+        if not _remote_writes_allowed():
+            return _host_write_denial()
         try:
             return {"ok": True, "contracts": _remote_client().evaluate_contracts(
                 workspace_id, contract_id, dataset_version_id
@@ -497,7 +535,7 @@ def build_server():
         except Exception as exc:
             return {"ok": False, "error": {"code": "contract_evaluation_rejected", "message": str(exc)[:512]}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     def verify_decision_receipt(receipt_id: str) -> dict:
         """Retrieve the platform's deterministic integrity verification for one authorized receipt."""
         try:
@@ -508,7 +546,7 @@ def build_server():
         except Exception as exc:
             return {"ok": False, "error": {"code": "decision_receipt_rejected", "message": str(exc)[:512]}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def run_local_metric_replay(
         old_datasets: dict[str, str],
         new_datasets: dict[str, str],
@@ -548,12 +586,12 @@ def build_server():
         except (LocalReplayError, PermissionError, ValueError) as exc:
             return {"ok": False, "error": {"code": "local_replay_rejected", "message": str(exc)}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def verify_replay_report(report: dict) -> dict:
         """Verify a report digest and numerical reconciliation; it does not re-execute data."""
         return {"ok": True, "verification": verify_report(report)}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     def generate_investigation_report(
         report: dict | None = None, receipt_id: str | None = None
     ) -> dict:
@@ -588,7 +626,7 @@ def build_server():
                 "error": {"code": "investigation_rejected", "message": str(exc)[:512]},
             }
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     def plan_investigation(
         report: dict | None = None, receipt_id: str | None = None, question: str | None = None
     ) -> dict:
@@ -608,7 +646,7 @@ def build_server():
         except Exception as exc:
             return {"ok": False, "error": {"code": "investigation_plan_rejected", "message": str(exc)[:512]}}
 
-    @server.tool()
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def validate_cdc_events(events: list[dict], checkpoint_lsn: str | None = None) -> dict:
         """Validate bounded CDC event ordering before a transport advances an LSN checkpoint."""
         try:

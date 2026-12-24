@@ -24,6 +24,8 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
     changed.write_text("amount\n12\n", encoding="utf-8")
     env = os.environ.copy()
     env["METRICTRACE_ALLOWED_DATA_DIRS"] = str(tmp_path)
+    for name in ("METRICTRACE_REMOTE_API_URL", "METRICTRACE_REMOTE_TOKEN", "METRICTRACE_ALLOW_REMOTE_WRITES"):
+        env.pop(name, None)
     server = StdioServerParameters(
         command=sys.executable,
         args=["-m", "metrictrace_sdk.mcp_server"],
@@ -55,6 +57,7 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
                 "generate_investigation_report",
                 "plan_investigation",
                 "get_replay_status",
+                "get_capability_status",
                 "validate_cdc_events",
                 "run_local_metric_replay",
                 "run_four_way_replay",
@@ -62,6 +65,22 @@ async def test_mcp_stdio_protocol_executes_and_rejects_unapproved_paths(tmp_path
                 "verify_decision_receipt",
                 "verify_replay_report",
             }
+            mutations={"capture_snapshot","run_four_way_replay","evaluate_contracts"}
+            for tool in tools.tools:
+                assert tool.annotations is not None
+                assert tool.annotations.readOnlyHint == (tool.name not in mutations)
+            capabilities=json.loads(_content(await session.call_tool("get_capability_status",{})))
+            assert capabilities["local_authorized_roots_configured"] is True
+            assert capabilities["remote_configuration_present"] is False
+            assert capabilities["remote_authentication"]=="not_tested"
+            assert capabilities["remote_writes_host_enabled"] is False
+            for name, arguments in [
+                ("capture_snapshot",{"workspace_id":"workspace","source_id":"source"}),
+                ("run_four_way_replay",{"workspace_id":"workspace","old_version_id":"old","new_version_id":"new","old_definition_id":"a","new_definition_id":"b"}),
+                ("evaluate_contracts",{"workspace_id":"workspace","contract_id":"contract","dataset_version_id":"version"}),
+            ]:
+                blocked=await session.call_tool(name,{**arguments,"confirm":True})
+                assert "remote_write_host_opt_in_required" in _content(blocked)
             valid_sql = await session.call_tool(
                 "validate_metric_sql", {"sql": "SELECT SUM(amount) FROM source_data"}
             )

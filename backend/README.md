@@ -54,3 +54,9 @@ reruns SQL against the matching authorized files.
 Only explicitly declared CSV/Parquet files and logical tables are registered. SQL file readers, URLs, extensions, attachments, and undeclared tables are rejected. Process and DuckDB limits are best-effort protections, not a full operating-system sandbox; use an isolated account for untrusted files or SQL.
 
 Windows execution has been tested in this repository. The package targets Python 3.11+ on Windows and Linux; Linux and macOS need separate release validation before being claimed as tested.
+
+### MCP host capability and connector boundaries
+
+Call `get_capability_status` for configuration presence only: it does not probe authentication, expose tokens/paths, or imply a live Google/Agensi connection. MCP tool annotations are UI hints, not authorization. The three remote mutation tools (snapshot capture, queued replay, persisted contracts) refuse calls until the operator explicitly configures `METRICTRACE_ALLOW_REMOTE_WRITES=true` in the host and the individual invocation has `confirm=true`. A model-provided flag is not independent human approval; the host must obtain that approval. Local read-only operations do not need remote configuration.
+
+Google Workspace connectors are separately authenticated REST routes. Sheets reads require a closed A1 cell/rectangle of at most 50 rows and 26 columns; provider bytes and duration are bounded. This is a bounded preview, not an immutable snapshot or exact financial replay. Drive search returns file metadata only, not document contents. No provider calls occur for invalid Sheets/Drive preview parameters.

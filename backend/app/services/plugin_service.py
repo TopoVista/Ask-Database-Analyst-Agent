@@ -16,6 +16,7 @@ from app.core.log_safety import safe_error
 from app.models.plugin import PluginConnection
 from app.schemas.plugins import PluginActionResponse, PluginCatalogRead
 from app.services.encryption_service import EncryptionService
+from app.services.google_connector_bounds import preflight_google_preview, read_sheets_preview, search_google_metadata
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -61,7 +62,7 @@ PLUGIN_CATALOG: dict[str, dict[str, Any]] = {
     },
     "gdrive": {
         "name": "Google Drive",
-        "description": "Search and pull PDFs, CSVs, and reports from Google Drive.",
+        "description": "Search Google Drive file metadata (names, formats, and links); content is not downloaded.",
         "category": "Google Workspace",
         "auth_type": "oauth2",
         "scopes": [
@@ -290,6 +291,7 @@ class PluginService:
         state_change_authorized: bool = False,
     ) -> PluginActionResponse:
         params = params or {}
+        preflight_google_preview(plugin_id, action, params)
         if self._action_requires_confirmation(plugin_id, action) and not state_change_authorized:
             raise PermissionError(
                 f"Explicit confirmation is required before '{plugin_id}.{action}' can change external state."
@@ -569,76 +571,17 @@ class PluginService:
     async def _run_sheets_action(
         self, access_token: str, action: str, params: dict[str, Any]
     ) -> PluginActionResponse:
-        headers = {"Authorization": f"Bearer {access_token}"}
+        preflight_google_preview("gsheets", action, params)
         async with httpx.AsyncClient(timeout=10.0) as client:
-            if action == "list_sheets":
-                max_results = min(int(params.get("max_results", 5)), 10)
-                q = "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false"
-                resp = await client.get(
-                    "https://www.googleapis.com/drive/v3/files",
-                    headers=headers,
-                    params={"q": q, "pageSize": max_results, "fields": "files(id,name,modifiedTime,webViewLink)"},
-                )
-                resp.raise_for_status()
-                files = resp.json().get("files", [])
-                return PluginActionResponse(
-                    plugin_id="gsheets",
-                    action=action,
-                    success=True,
-                    summary=f"Found {len(files)} Google Sheet(s).",
-                    items=files,
-                )
-            if action == "read_sheet":
-                spreadsheet_id = str(params.get("spreadsheet_id", "")).strip()
-                range_name = str(params.get("range", "A1:Z50")).strip()
-                if not spreadsheet_id:
-                    raise ValueError("spreadsheet_id is required")
-                resp = await client.get(
-                    f"https://sheets.googleapis.com/v4/spreadsheets/{spreadsheet_id}/values/{range_name}",
-                    headers=headers,
-                )
-                resp.raise_for_status()
-                values = resp.json().get("values", [])
-                return PluginActionResponse(
-                    plugin_id="gsheets",
-                    action=action,
-                    success=True,
-                    summary=f"Read {len(values)} row(s) from Google Sheet.",
-                    items=[{"row": r} for r in values[:50]],
-                    data={"values": values[:50]},
-                )
-            raise ValueError(f"Unsupported Google Sheets action: {action}")
+            result = await (search_google_metadata(client, access_token, params, sheets=True) if action == "list_sheets" else read_sheets_preview(client, access_token, params))
+            return PluginActionResponse(**result)
 
     async def _run_drive_action(
         self, access_token: str, action: str, params: dict[str, Any]
     ) -> PluginActionResponse:
-        headers = {"Authorization": f"Bearer {access_token}"}
+        preflight_google_preview("gdrive", action, params)
         async with httpx.AsyncClient(timeout=10.0) as client:
-            if action == "search_files":
-                max_results = min(int(params.get("max_results", 6)), 15)
-                q_parts = ["trashed=false"]
-                term = str(params.get("query", "")).strip().replace("'", "")
-                if term:
-                    q_parts.append(f"name contains '{term[:60]}'")
-                resp = await client.get(
-                    "https://www.googleapis.com/drive/v3/files",
-                    headers=headers,
-                    params={
-                        "q": " and ".join(q_parts),
-                        "pageSize": max_results,
-                        "fields": "files(id,name,mimeType,modifiedTime,webViewLink)",
-                    },
-                )
-                resp.raise_for_status()
-                files = resp.json().get("files", [])
-                return PluginActionResponse(
-                    plugin_id="gdrive",
-                    action=action,
-                    success=True,
-                    summary=f"Found {len(files)} file(s) in Google Drive.",
-                    items=files,
-                )
-            raise ValueError(f"Unsupported Google Drive action: {action}")
+            return PluginActionResponse(**await search_google_metadata(client, access_token, params, sheets=False))
 
     async def _run_slack_action(
         self, creds: dict[str, Any], action: str, params: dict[str, Any]
