@@ -10,7 +10,9 @@ from app.models.metrictrace import DurableJob, IncidentNotificationTarget, Works
 from app.models.plugin import PluginConnection
 from app.models.user import User
 from app.services.encryption_service import EncryptionService
-from app.services.metrictrace_service import MetricTraceService
+from app.services.metrictrace_service import MetricTraceService, IncidentDeliveryUnavailable
+from app.services.job_queue import DurableJobQueue, StaleLeaseError
+from app.workers.metrictrace import MetricTraceWorker
 
 
 @pytest.mark.asyncio
@@ -131,7 +133,7 @@ async def test_owner_can_explicitly_enable_notification_and_incident_enqueues_de
         jobs = list((await db.execute(select(DurableJob).where(DurableJob.workspace_id == workspace.id))).scalars())
         assert len(jobs) == 1
         assert jobs[0].job_type == "INCIDENT_NOTIFICATION"
-        assert jobs[0].input_payload == {
+        assert {key: jobs[0].input_payload[key] for key in ("incident_id", "target_id", "event")} == {
             "incident_id": str(incident.id),
             "target_id": str(target.id),
             "event": "opened",
@@ -196,10 +198,13 @@ async def test_queued_notification_uses_only_the_owner_connector_and_minimal_inc
 
         async def fake_execute_action(_self, user_id, plugin_id, action, params, **kwargs):
             captured.update({"user_id": user_id, "plugin_id": plugin_id, "action": action, "params": params, **kwargs})
-            return type("Response", (), {"summary": "Posted"})()
+            return type("Response", (), {"summary": "Posted", "success": True})()
 
         monkeypatch.setattr("app.services.metrictrace_service.PluginService.execute_action", fake_execute_action)
-        result = await service.execute_incident_notification(workspace.id, incident.id, target.id, "opened")
+        queue = DurableJobQueue(db)
+        job = await queue.claim("test-worker")
+        await db.commit()
+        result = await service.execute_incident_notification(job.id, queue, "test-worker", job.fencing_token)
         assert result["summary"] == "Posted"
         assert captured["user_id"] == user.id
         assert captured["plugin_id"] == "slack"
@@ -208,3 +213,94 @@ async def test_queued_notification_uses_only_the_owner_connector_and_minimal_inc
         assert captured["params"]["channel"] == "metric-alerts"
         assert "Sensitive source failure" in captured["params"]["text"]
         assert "must-not-send" not in captured["params"]["text"]
+
+
+async def test_outbox_repeat_lifecycle_and_restart_dispatch_intent(client, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    emitted = []
+    async def fake_execute(_self, user_id, plugin_id, action, params, **kwargs):
+        emitted.append((user_id, params.copy()))
+        return type("Response", (), {"summary": "Posted", "success": True})()
+    monkeypatch.setattr("app.services.metrictrace_service.PluginService.execute_action", fake_execute)
+    async with get_sessionmaker()() as db:
+        owner=User(clerk_id=f"outbox-{uuid4()}",email=f"outbox-{uuid4()}@example.test")
+        workspace=Workspace(name="outbox synthetic")
+        db.add_all([owner,workspace]);await db.flush()
+        db.add(WorkspaceMember(workspace_id=workspace.id,user_id=owner.id,role="owner"))
+        db.add(PluginConnection(user_id=owner.id,plugin_id="slack",credentials_encrypted=EncryptionService().encrypt('{"token":"test-token"}'),account_label="Synthetic Slack",scopes="chat:write"))
+        await db.flush();service=MetricTraceService(db)
+        target=await service.create_incident_notification_target(owner,workspace.id,"test-channel")
+        incident=await service.create_incident(owner,workspace.id,"Original title",{"private":"never-send"})
+        for state in ("RESOLVED","REOPENED","RESOLVED"):
+            await service.transition_incident(owner,incident.id,state)
+        jobs=list((await db.execute(select(DurableJob).where(DurableJob.workspace_id==workspace.id).order_by(DurableJob.created_at))).scalars())
+        assert len(jobs)==4 and len({j.idempotency_key for j in jobs})==4
+        assert [j.input_payload["snapshot"]["ordinal"] for j in jobs]==[0,1,2,3]
+        assert [j.input_payload["snapshot"]["to"] for j in jobs]==["OPEN","RESOLVED","REOPENED","RESOLVED"]
+        # Re-enqueue exact retained event does not allocate another durable unit.
+        await service._enqueue_incident_notifications(incident,"transitioned",incident.transition_history[-1])
+        assert len(list((await db.execute(select(DurableJob).where(DurableJob.workspace_id==workspace.id))).scalars()))==4
+        incident.title="Later changed title";await db.commit()
+        assert emitted==[]
+        with pytest.raises(StaleLeaseError):
+            await service.execute_incident_notification(jobs[0].id,DurableJobQueue(db),"unclaimed-worker",0)
+        first=await DurableJobQueue(db).claim("old-worker");await db.commit()
+        with pytest.raises(StaleLeaseError):
+            await service.execute_incident_notification(first.id,DurableJobQueue(db),"old-worker",first.fencing_token+1)
+        assert emitted==[]
+        await service.execute_incident_notification(first.id,DurableJobQueue(db),"old-worker",first.fencing_token)
+        # Simulate worker crash before writing confirmed queue result.
+        first.lease_expires_at=datetime.now(timezone.utc)-timedelta(seconds=1);await db.commit()
+        first_id=first.id
+    async with get_sessionmaker()() as db:
+        queue=DurableJobQueue(db);reclaimed=await queue.claim("new-worker");assert reclaimed.id==first_id;await db.commit()
+        with pytest.raises(IncidentDeliveryUnavailable):
+            await MetricTraceService(db).execute_incident_notification(reclaimed.id,queue,"new-worker",reclaimed.fencing_token)
+        await queue.fail(reclaimed.id,"new-worker",reclaimed.fencing_token,"permanent","unconfirmed");await db.commit()
+        assert len(emitted)==1 and "Status: OPEN" in emitted[0][1]["text"] and "Original title" in emitted[0][1]["text"]
+        assert "never-send" not in emitted[0][1]["text"]
+    worker=MetricTraceWorker("synthetic-worker")
+    assert await worker.run_once()
+    assert await worker.run_once()
+    assert await worker.run_once()
+    assert not await worker.run_once()
+    assert len(emitted)==4
+    assert [text["text"].split("Status: ")[1].splitlines()[0] for _,text in emitted]==["OPEN","RESOLVED","REOPENED","RESOLVED"]
+    assert all("Later changed title" not in text["text"] for _,text in emitted)
+
+
+async def test_outbox_revoked_target_owner_and_legacy_jobs_fail_closed(client, monkeypatch):
+    async def never_execute(*args, **kwargs):
+        pytest.fail("unauthorized notification must not send")
+    monkeypatch.setattr("app.services.metrictrace_service.PluginService.execute_action", never_execute)
+    async with get_sessionmaker()() as db:
+        owner=User(clerk_id=f"outbox-{uuid4()}",email=f"outbox-{uuid4()}@example.test")
+        workspace=Workspace(name="outbox synthetic")
+        db.add_all([owner,workspace]);await db.flush()
+        member=WorkspaceMember(workspace_id=workspace.id,user_id=owner.id,role="owner");db.add(member)
+        db.add(PluginConnection(user_id=owner.id,plugin_id="slack",credentials_encrypted=EncryptionService().encrypt('{"token":"test-token"}'),account_label="Synthetic Slack",scopes="chat:write"))
+        await db.flush();service=MetricTraceService(db)
+        target=await service.create_incident_notification_target(owner,workspace.id,"test-channel")
+        incident=await service.create_incident(owner,workspace.id,"Original title",{})
+        await service.deactivate_incident_notification_target(owner,workspace.id,target.id)
+        await service.create_incident_notification_target(owner,workspace.id,"test-channel")
+        await service.transition_incident(owner,incident.id,"RESOLVED")
+        # First pending event is stale due solely to deactivate/reactivate.
+        first_queue=DurableJobQueue(db);first=await first_queue.claim("synthetic-old-target");await db.commit()
+        with pytest.raises(IncidentDeliveryUnavailable,match="no longer authorized"):
+            await service.execute_incident_notification(first.id,first_queue,"synthetic-old-target",first.fencing_token)
+        await first_queue.fail(first.id,"synthetic-old-target",first.fencing_token,"permanent","stale target");await db.commit()
+        # A second otherwise-current event is unusable after owner demotion.
+        member.role="editor";await db.flush()
+        queue=DurableJobQueue(db)
+        await queue.enqueue(workspace.id,"INCIDENT_NOTIFICATION",{"incident_id":str(incident.id),"target_id":str(target.id),"event":"opened"},"legacy-example")
+        second=(await db.execute(select(DurableJob).where(DurableJob.workspace_id==workspace.id,DurableJob.status=="QUEUED",DurableJob.idempotency_key!="legacy-example"))).scalars().first()
+        foreign=Workspace(name="other synthetic tenant");db.add(foreign);await db.flush()
+        await queue.enqueue(foreign.id,"INCIDENT_NOTIFICATION",second.input_payload,second.idempotency_key)
+        await db.commit()
+    worker=MetricTraceWorker("synthetic-worker")
+    for _ in range(3): assert await worker.run_once()
+    assert not await worker.run_once()
+    async with get_sessionmaker()() as db:
+        jobs=list((await db.execute(select(DurableJob))).scalars())
+        assert len(jobs)==4 and all(j.status=="FAILED" and j.error["category"]=="permanent" for j in jobs)

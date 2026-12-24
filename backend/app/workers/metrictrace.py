@@ -8,7 +8,7 @@ from app.models.database import get_sessionmaker
 from app.models.metrictrace import MetricSource
 from app.infrastructure.storage.durable_small import DurableSnapshotError
 from app.services.job_queue import DurableJobQueue, StaleLeaseError
-from app.services.metrictrace_service import MetricTraceService
+from app.services.metrictrace_service import MetricTraceService, IncidentDeliveryUnavailable
 from app.workers.runner import Worker
 
 
@@ -67,12 +67,7 @@ class MetricTraceWorker(Worker):
                             result["storage_backend"] = version.storage_backend
                             result["manifest_sha256"] = version.content_hash
                     elif job_type == "INCIDENT_NOTIFICATION":
-                        result = await MetricTraceService(db).execute_incident_notification(
-                            workspace_id,
-                            UUID(payload["incident_id"]),
-                            UUID(payload["target_id"]),
-                            str(payload["event"]),
-                        )
+                        result = await MetricTraceService(db).execute_incident_notification(job_id, queue, self.worker_id, fencing_token)
                     else:
                         await queue.fail(job_id, self.worker_id, fencing_token, "permanent", f"Unsupported job type {job_type}")
                         await db.commit()
@@ -81,6 +76,14 @@ class MetricTraceWorker(Worker):
                     await db.commit()
                 except StaleLeaseError:
                     await db.rollback()
+                except IncidentDeliveryUnavailable as exc:
+                    try:
+                        await queue.fail(job_id, self.worker_id, fencing_token, "permanent", str(exc))
+                        await db.commit()
+                    except StaleLeaseError:
+                        # An ambiguous provider result can arrive after a new
+                        # worker has reclaimed the lease. Preserve its outcome.
+                        await db.rollback()
                 except Exception as exc:
                     if job_type == "SNAPSHOT_CAPTURE" and (payload.get("durable_small_store") is True or isinstance(exc,DurableSnapshotError)):
                         # Roll back any partially reserved quota, inserted version

@@ -11,6 +11,7 @@ from sqlalchemy import select
 from app.dependencies import get_current_user, get_db
 from app.schemas.auth import AuthenticatedUser
 from app.infrastructure.capture import CaptureTable, SnapshotCaptureError
+from app.infrastructure.storage.durable_small import CaptureBaselineConflict
 from app.models.metrictrace import DurableJob, ReplayCell, ReplayJob
 from app.schemas.metrictrace import MetricPairCreateRequest, CdcIngestRequest, ContractCreateRequest, ContractEvaluateRequest, DatasetDiffRequest, IncidentCreateRequest, IncidentNotificationTargetCreateRequest, IncidentTransitionRequest, InvestigationPlanRequest, JoinAuditRequest, MetricLineageSnapshotRequest, MetricObservationScheduleCreateRequest, MetricPromotionRequest, PostgresDiscoveryRequest, PostgresSourceCreate, RegressionPolicyCreateRequest, ReplayRequest, ShadowExecutionRequest, SqlRegressionRequest, StaticLineageRequest
 from metrictrace_sdk.lineage import LineageError
@@ -480,10 +481,12 @@ async def list_metric_sources(
 ):
     user = await ensure_user(db, current_user)
     try:
-        sources = await MetricTraceService(db).sources_for_user(user, workspace_id)
+        service = MetricTraceService(db)
+        sources = await service.sources_for_user(user, workspace_id)
+        availability = await service.small_durable_capture_availability(user, workspace_id)
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    return {"sources": sources}
+    return {"sources": sources, "small_durable_capture": availability}
 
 
 @router.get("/sources/{source_id}/versions")
@@ -671,15 +674,33 @@ async def get_cdc_checkpoint(
 
 
 @router.post("/sources/{source_id}/captures", status_code=status.HTTP_202_ACCEPTED)
-async def capture_postgres_source(source_id: UUID, workspace_id: UUID, request_id: UUID | None = None, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
+async def capture_postgres_source(source_id: UUID, workspace_id: UUID, request_id: UUID | None = None, expected_previous_job_id: str | None = None, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
     user = await ensure_user(db, current_user)
     try:
-        job = await MetricTraceService(db).enqueue_postgres_capture(user, workspace_id, source_id, request_id)
+        job = await MetricTraceService(db).enqueue_postgres_capture(user, workspace_id, source_id, request_id, expected_previous_job_id)
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except CaptureBaselineConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (ValueError, SnapshotCaptureError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return {"job_id": str(job.id), "status": job.status, "source_id": str(source_id)}
+
+
+@router.get("/sources/{source_id}/capture-recovery")
+async def latest_durable_capture(source_id: UUID, workspace_id: UUID, response: Response, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
+    from app.models.user import User
+    user = (await db.execute(select(User).where(User.clerk_id == current_user.clerk_id))).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=404, detail="Durable PostgreSQL source not found", headers={"Cache-Control": "no-store"})
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        latest = await MetricTraceService(db).latest_durable_capture_for_owner(user, workspace_id, source_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc), headers={"Cache-Control": "no-store"}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc), headers={"Cache-Control": "no-store"}) from exc
+    return {"latest": latest}
 
 
 @router.get("/sources/{source_id}/captures/{job_id}")

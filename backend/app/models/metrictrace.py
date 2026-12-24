@@ -65,7 +65,9 @@ class DatasetVersion(Base):
     knowledge_recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     temporal_summary: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     manifest_uri: Mapped[str] = mapped_column(String(1024), nullable=False, unique=True)
-    content_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    # Digest authenticates the bytes, not the observation or its tenant.
+    # Identical manifests must retain independent version identities.
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     # Null means pre-existing legacy resolver; never reinterpret old bytes.
     storage_backend: Mapped[str | None] = mapped_column(String(32), nullable=True)
     capture_job_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(), ForeignKey("durable_jobs.id"), unique=True, nullable=True)

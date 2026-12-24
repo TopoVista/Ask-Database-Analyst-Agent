@@ -83,7 +83,9 @@ async def main():
         async def enqueue(req):
             async with get_sessionmaker()() as db:
                 user=await db.get(User,user_id)
-                job=await MetricTraceService(db).enqueue_postgres_capture(user,workspace_id,source_id,req)
+                service=MetricTraceService(db)
+                latest=await service.latest_durable_capture_for_owner(user,workspace_id,source_id)
+                job=await service.enqueue_postgres_capture(user,workspace_id,source_id,req,latest["job_id"] if latest else "none")
                 await db.commit()
                 return job.id
         async def readjob(jobid):

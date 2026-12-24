@@ -34,64 +34,29 @@ export interface NavGroup {
 
 export const NAV_GROUPS: NavGroup[] = [
   {
-    id: "investigate",
-    label: "Investigate",
-    tagline: "Business investigations & history",
+    id: "workflow",
+    label: "Metric workflow",
+    tagline: "Replay, capture and verify",
     defaultOpen: true,
     items: [
       {
-        href: "/system-health",
-        label: "System Health",
-        icon: Activity,
-        color: "green",
-        tagline: "Inspect durable queue state",
-        what: "See authorized workspace queue aggregates, including pending, running, and failed jobs without exposing job payloads.",
-        example: "Check whether a queued snapshot is progressing",
+        href: "/replay",
+        label: "Replay",
+        icon: GitCompareArrows,
+        color: "purple",
+        tagline: "Four-way historical replay",
+        what: "Re-run historical versions and definitions to attribute whether data or SQL caused a shift.",
+        example: "Verify last quarter's MRR figure matches what was reported",
       },
       {
-        href: "/observations",
-        label: "Observation Schedules",
-        icon: CalendarClock,
-        color: "green",
-        tagline: "Review ongoing metric checks",
-        what: "Review and disable authorized recurring metric observation schedules.",
-        example: "Confirm the weekly revenue observation is still active",
-      },
-      {
-        href: "/dashboard",
-        label: "New investigation",
-        icon: LayoutDashboard,
-        color: "accent",
-        tagline: "Ask a question or attach files",
-        what: "Launch a multimodal business investigation from documents, datasets, or a connected database.",
-        example: "\"Why did revenue drop in October?\"",
-      },
-      {
-        href: "/investigations",
-        label: "Investigations",
-        icon: FileSearch,
-        color: "accent",
-        tagline: "Structured investigation DAGs",
-        what: "Create, run, and audit multi-stage business investigations with evidence-cited reports.",
-        example: "Run a Q3 revenue variance investigation",
-      },
-      {
-        href: "/history",
-        label: "Investigation history",
-        icon: History,
+        href: "/sources",
+        label: "Sources",
+        icon: HardDrive,
         color: "blue",
-        tagline: "Browse past investigations",
-        what: "Every question and investigation is saved here. Reopen any session to inspect SQL, charts, and evidence.",
-        example: "Re-check last week's churn analysis",
+        tagline: "Capture immutable versions",
+        what: "Capture point-in-time snapshots of your tables for reproducible historical analysis.",
+        example: "Snapshot orders table on the 1st of each month",
       },
-    ],
-  },
-  {
-    id: "data",
-    label: "Data",
-    tagline: "Sources, snapshots & schemas",
-    defaultOpen: true,
-    items: [
       {
         href: "/connections",
         label: "Connections",
@@ -102,14 +67,31 @@ export const NAV_GROUPS: NavGroup[] = [
         example: "Connect to your production read replica",
       },
       {
-        href: "/sources",
-        label: "Data Sources",
-        icon: HardDrive,
-        color: "blue",
-        tagline: "Capture immutable versions",
-        what: "Capture point-in-time snapshots of your tables for reproducible historical analysis.",
-        example: "Snapshot orders table on the 1st of each month",
+        href: "/decision-receipts",
+        label: "Evidence receipts",
+        icon: FileCheck2,
+        color: "green",
+        tagline: "Verify decision evidence",
+        what: "Create and verify integrity receipts for completed four-way replays.",
+        example: "Verify the evidence behind a pricing change",
       },
+      {
+        href: "/system-health",
+        label: "System health",
+        icon: Activity,
+        color: "green",
+        tagline: "Inspect durable queue state",
+        what: "See authorized workspace queue aggregates, including pending, running, and failed jobs without exposing job payloads.",
+        example: "Check whether a queued snapshot is progressing",
+      },
+    ],
+  },
+  {
+    id: "advanced-data",
+    label: "Advanced · data checks",
+    tagline: "Optional reliability and monitoring tools",
+    defaultOpen: false,
+    items: [
       {
         href: "/datasets",
         label: "Datasets",
@@ -127,23 +109,6 @@ export const NAV_GROUPS: NavGroup[] = [
         tagline: "Browse table structures",
         what: "Explore every table, column, and data type in your connected database.",
         example: "Check which columns exist in the orders table",
-      },
-    ],
-  },
-  {
-    id: "reliability",
-    label: "Reliability",
-    tagline: "Verify numbers & SQL changes",
-    defaultOpen: false,
-    items: [
-      {
-        href: "/replay",
-        label: "Replay Lab",
-        icon: GitCompareArrows,
-        color: "purple",
-        tagline: "Four-way historical replay",
-        what: "Re-run historical versions and definitions to attribute whether data or SQL caused a shift.",
-        example: "Verify last quarter's MRR figure matches what was reported",
       },
       {
         href: "/dataset-diff",
@@ -199,14 +164,6 @@ export const NAV_GROUPS: NavGroup[] = [
         what: "Traverse version-bound lineage graphs across source tables and metric definitions.",
         example: "Trace which tables feed into the Revenue metric",
       },
-    ],
-  },
-  {
-    id: "monitoring",
-    label: "Monitoring",
-    tagline: "Incidents & ongoing checks",
-    defaultOpen: false,
-    items: [
       {
         href: "/incidents",
         label: "Incidents",
@@ -216,22 +173,49 @@ export const NAV_GROUPS: NavGroup[] = [
         what: "Manage evidence-bound metric incidents, transitions, and linked contract failures.",
         example: "Investigate a sudden drop in conversion rate",
       },
+      {
+        href: "/observations",
+        label: "Observation Schedules",
+        icon: CalendarClock,
+        color: "green",
+        tagline: "Review ongoing metric checks",
+        what: "Review and disable authorized recurring metric observation schedules.",
+        example: "Confirm the weekly revenue observation is still active",
+      },
     ],
   },
   {
-    id: "advanced",
-    label: "Advanced tools",
-    tagline: "Specialists, receipts & evals",
+    id: "advanced-analysis",
+    label: "Advanced · investigations",
+    tagline: "Optional AI and analysis tools",
     defaultOpen: false,
     items: [
       {
-        href: "/decision-receipts",
-        label: "Decision Receipts",
-        icon: FileCheck2,
-        color: "green",
-        tagline: "Verify decision evidence",
-        what: "Create and verify immutable integrity receipts for completed four-way replays.",
-        example: "Verify the evidence behind a pricing change",
+        href: "/dashboard",
+        label: "AI investigation",
+        icon: LayoutDashboard,
+        color: "accent",
+        tagline: "Ask a question or attach files",
+        what: "Launch a multimodal business investigation from documents, datasets, or a connected database.",
+        example: "\"Why did revenue drop in October?\"",
+      },
+      {
+        href: "/investigations",
+        label: "Investigations",
+        icon: FileSearch,
+        color: "accent",
+        tagline: "Structured investigation DAGs",
+        what: "Create, run, and audit multi-stage business investigations with evidence-cited reports.",
+        example: "Run a Q3 revenue variance investigation",
+      },
+      {
+        href: "/history",
+        label: "Investigation history",
+        icon: History,
+        color: "blue",
+        tagline: "Browse past investigations",
+        what: "Every question and investigation is saved here. Reopen any session to inspect SQL, charts, and evidence.",
+        example: "Re-check last week's churn analysis",
       },
       {
         href: "/simulation",
@@ -264,7 +248,11 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-const STORAGE_KEY = "metrictrace.sidebar.groups.v1";
+export function isNavActive(path: string, href: string) {
+  return path === href || path.startsWith(href + "/");
+}
+
+const STORAGE_KEY = "metrictrace.sidebar.groups.v2";
 
 /* ─── Tooltip (portal, viewport-clamped) ─────────────────────────── */
 function NavTooltip({
@@ -303,7 +291,7 @@ export function Sidebar() {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
     for (const g of NAV_GROUPS) {
-      initial[g.id] = Boolean(g.defaultOpen) || g.items.some((i) => i.href === pathname);
+      initial[g.id] = Boolean(g.defaultOpen) || g.items.some((i) => isNavActive(pathname, i.href));
     }
     return initial;
   });
@@ -311,12 +299,12 @@ export function Sidebar() {
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as Record<string, boolean>;
+      {
+        const parsed = saved ? JSON.parse(saved) as Record<string, boolean> : {};
         setOpenGroups((prev) => {
           const next = { ...prev, ...parsed };
           for (const g of NAV_GROUPS) {
-            if (g.items.some((i) => i.href === pathname)) next[g.id] = true;
+            if (g.items.some((i) => isNavActive(pathname, i.href))) next[g.id] = true;
           }
           return next;
         });
@@ -354,13 +342,13 @@ export function Sidebar() {
         )}
       >
         {!collapsed && (
-          <Link href="/dashboard" className="flex items-center gap-2.5">
+          <Link href="/replay" className="flex items-center gap-2.5">
             <span className="inline-block h-2.5 w-2.5 rounded-[2px] bg-accent" />
             <span className="text-[14px] font-semibold tracking-tight text-fg">MetricTrace</span>
           </Link>
         )}
         {collapsed && (
-          <Link href="/dashboard" aria-label="MetricTrace home" className="flex h-7 w-7 items-center justify-center rounded-[4px] border border-border bg-panel">
+          <Link href="/replay" aria-label="MetricTrace home" className="flex h-7 w-7 items-center justify-center rounded-[4px] border border-border bg-panel">
             <span className="inline-block h-2 w-2 rounded-[1px] bg-accent" />
           </Link>
         )}
@@ -380,26 +368,34 @@ export function Sidebar() {
       {/* Nav groups — independently scrollable */}
       <nav aria-label="Primary navigation" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-3">
         {NAV_GROUPS.map((group) => {
-          const isOpen = collapsed || Boolean(openGroups[group.id]);
-          const hasActive = group.items.some((item) => item.href === pathname);
+          const primary = group.id === "workflow";
+          const isOpen = primary || (!collapsed && Boolean(openGroups[group.id]));
+          const hasActive = group.items.some((item) => isNavActive(pathname, item.href));
 
           return (
             <div key={group.id} className="mb-3">
-              {!collapsed && (
+              {!primary && (
                 <button
                   type="button"
-                  onClick={() => toggleGroup(group.id)}
+                  onClick={() => {
+                    if (collapsed) {
+                      setCollapsed(false);
+                      setOpenGroups((prev) => ({ ...prev, [group.id]: true }));
+                    } else toggleGroup(group.id);
+                  }}
+                  aria-label={group.label}
+                  title={group.label}
                   aria-expanded={isOpen}
-                  className="flex w-full items-center justify-between px-3.5 py-1 text-left transition hover:text-fg"
+                  className={cn("flex min-h-9 w-full items-center justify-between px-3.5 py-1 text-left transition hover:text-fg", collapsed && "justify-center")}
                 >
-                  <span
+                  {!collapsed && <span
                     className={cn(
                       "text-[11px] font-medium",
                       hasActive ? "text-fg" : "text-muted-fg",
                     )}
                   >
                     {group.label}
-                  </span>
+                  </span>}
                   <ChevronDown
                     className={cn(
                       "h-3 w-3 text-muted-fg transition-transform duration-150",
@@ -412,7 +408,7 @@ export function Sidebar() {
               {isOpen && (
                 <div className="mt-0.5 space-y-0.5 px-2">
                   {group.items.map((item) => {
-                    const active = pathname === item.href;
+                    const active = isNavActive(pathname, item.href);
                     const isHovered = hovered?.href === item.href;
                     const Icon = item.icon;
                     return (
@@ -427,6 +423,8 @@ export function Sidebar() {
                       >
                         <Link
                           href={item.href}
+                          aria-label={item.label}
+                          aria-current={active ? "page" : undefined}
                           className={cn(
                             "group flex items-center gap-2.5 rounded-[4px] border-l-2 px-2.5 py-1.5 text-[13px] transition-colors duration-150",
                             active

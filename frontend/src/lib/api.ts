@@ -1,5 +1,6 @@
 import { API_URL } from "@/lib/constants";
 import { parseApiErrorResponse } from "@/lib/errors";
+import { validateCaptureRecovery } from "@/lib/durable-capture-request";
 import type { ConnectionCreate, ConnectionRead, QueryHistoryRead, SessionRead, SchemaResponse } from "@/types/api";
 
 async function readJsonResponse<T>(response: Response): Promise<T> {
@@ -407,6 +408,7 @@ export interface MetricSourceRead {
   capture_status: string;
   tables: Array<{ schema: string; table: string }>;
   schedule_seconds: number | null;
+  durable_small_store?: boolean;
   version_count: number;
   latest_version_id: string | null;
   latest_captured_at: string | null;
@@ -420,7 +422,7 @@ export async function discoverPostgresTables(input: { workspace_id: string; conn
 }
 
 export async function listMetricSources(workspaceId: string, token?: string | null) {
-  return apiFetch<{ sources: MetricSourceRead[] }>(`/api/v1/metrictrace/sources?workspace_id=${encodeURIComponent(workspaceId)}`, token);
+  return apiFetch<{ sources: MetricSourceRead[]; small_durable_capture?: { operator_enabled: boolean; workspace_owner: boolean } }>(`/api/v1/metrictrace/sources?workspace_id=${encodeURIComponent(workspaceId)}`, token);
 }
 
 export interface MetricIncidentRead { id: string; title: string; status: string; evidence_fingerprint: string; transition_history: Array<{ from: string; to: string; at: string }>; created_at: string; updated_at: string; }
@@ -452,6 +454,7 @@ export async function createPostgresSource(input: {
   tables: Array<{ schema: string; table: string }>;
   schedule_seconds?: number;
   cdc_ingestion_enabled?: boolean;
+  durable_small_store?: boolean;
 }, token?: string | null) {
   return apiFetch<{ source_id: string; status: string; source_type: string }>("/api/v1/metrictrace/sources/postgresql", token, {
     method: "POST",
@@ -459,15 +462,20 @@ export async function createPostgresSource(input: {
   });
 }
 
-export async function capturePostgresSource(sourceId: string, workspaceId: string, token?: string | null, requestId?: string) {
-  const request = requestId ? `&request_id=${encodeURIComponent(requestId)}` : "";
+export async function capturePostgresSource(sourceId: string, workspaceId: string, token?: string | null, requestId?: string, previousJobId?: string | null) {
+  const request = (requestId ? `&request_id=${encodeURIComponent(requestId)}` : "") + (previousJobId !== undefined ? `&expected_previous_job_id=${encodeURIComponent(previousJobId ?? "none")}` : "");
   return apiFetch<{ job_id: string; status: string; source_id: string }>(`/api/v1/metrictrace/sources/${encodeURIComponent(sourceId)}/captures?workspace_id=${encodeURIComponent(workspaceId)}${request}`, token, {
     method: "POST",
   });
 }
 
+export async function getLatestDurableCapture(sourceId: string, workspaceId: string, token?: string | null) {
+  const response = await apiFetch<unknown>(`/api/v1/metrictrace/sources/${encodeURIComponent(sourceId)}/capture-recovery?workspace_id=${encodeURIComponent(workspaceId)}`, token, {cache:"no-store"});
+  return validateCaptureRecovery(response);
+}
+
 export async function getPostgresCapture(sourceId: string, jobId: string, workspaceId: string, token?: string | null) {
-  return apiFetch<{ job_id: string; source_id: string; status: string; error: { category: string; message: string } | null; result: { dataset_version_id?: string; row_count?: number } | null }>(`/api/v1/metrictrace/sources/${encodeURIComponent(sourceId)}/captures/${encodeURIComponent(jobId)}?workspace_id=${encodeURIComponent(workspaceId)}`, token);
+  return apiFetch<{ job_id: string; source_id: string; status: string; error: { category: string; message: string } | null; result: { dataset_version_id?: string; row_count?: number } | null }>(`/api/v1/metrictrace/sources/${encodeURIComponent(sourceId)}/captures/${encodeURIComponent(jobId)}?workspace_id=${encodeURIComponent(workspaceId)}`, token, {cache:"no-store"});
 }
 
 export interface DatasetDiffResult {

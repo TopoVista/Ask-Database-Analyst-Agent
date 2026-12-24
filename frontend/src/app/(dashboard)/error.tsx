@@ -25,7 +25,7 @@ export default function DashboardError({
         </h1>
         <p className="mt-2 text-sm leading-6 text-fg-secondary">
           Your saved data has not been changed. Retry the workspace, or return
-          to the investigation launcher.
+          to Replay.
         </p>
         <div className="mt-5 flex gap-3">
           <Button onClick={reset}>
@@ -35,10 +35,10 @@ export default function DashboardError({
           <Button
             variant="outline"
             onClick={() => {
-              window.location.href = "/dashboard";
+              window.location.href = "/replay";
             }}
           >
-            Return to dashboard
+            Return to Replay
           </Button>
         </div>
       </div>

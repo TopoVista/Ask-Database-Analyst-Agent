@@ -35,6 +35,7 @@ def load_worker(get_sessionmaker,counters):
     queue_module.DurableJobQueue=Queue
     queue_module.StaleLeaseError=type("StaleLeaseError",(Exception,),{})
     service_module.MetricTraceService=Service
+    service_module.IncidentDeliveryUnavailable=type("IncidentDeliveryUnavailable",(Exception,),{})
     runner_module.Worker=Worker
     modules={m.__name__:m for m in (db_module,queue_module,service_module,runner_module)}
     path=Path(__file__).resolve().parents[1]/"workers"/"metrictrace.py"

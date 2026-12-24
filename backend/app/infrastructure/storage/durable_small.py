@@ -37,6 +37,9 @@ MAX_GLOBAL = 128 * 1024 * 1024
 class DurableSnapshotError(ValueError):
     """A bounded snapshot could not be admitted or verified."""
 
+class CaptureBaselineConflict(ValueError):
+    """A new capture was requested against stale or unconfirmed server history."""
+
 def sha(body: bytes) -> str:
     return hashlib.sha256(body).hexdigest()
 

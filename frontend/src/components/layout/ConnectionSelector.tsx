@@ -44,13 +44,14 @@ export function ConnectionSelector() {
 
   return (
     <select
+      aria-label="Active connection"
       value={activeConnectionId ?? ""}
       onChange={(event) => {
         setActiveConnection(event.target.value);
         setMirrorConnection(event.target.value);
       }}
       className={cn(
-        "h-9 min-w-[13rem] rounded-[6px] border border-border bg-panel px-3 text-sm text-fg outline-none focus:border-accent/60 focus:ring-1 focus:ring-accent/30 transition"
+        "h-9 w-28 min-w-0 sm:w-52 rounded-[6px] border border-border bg-panel px-3 text-sm text-fg outline-none focus:border-accent/60 focus:ring-1 focus:ring-accent/30 transition"
       )}
     >
       {connections.map((connection) => (

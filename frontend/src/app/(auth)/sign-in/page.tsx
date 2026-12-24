@@ -21,7 +21,7 @@ export default async function SignInPage() {
   const { SignIn } = await import("@clerk/nextjs");
   return (
     <AuthFrame>
-      <SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" afterSignInUrl="/dashboard" />
+      <SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" afterSignInUrl="/replay" />
     </AuthFrame>
   );
 }

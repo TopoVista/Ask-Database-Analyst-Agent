@@ -75,22 +75,50 @@ from metrictrace_sdk.local_replay import LocalReplayLimits, execute_local_scalar
 from metrictrace_sdk.metric_pair import build_metric_pair, encode_scope, decode_scope, MetricPairConflict
 
 
+class IncidentDeliveryUnavailable(ValueError):
+    """A lifecycle alert is stale, unbound, or possibly already sent."""
+
+
+def _incident_time(value: datetime) -> str:
+    return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
+
+
 class MetricTraceService:
     def __init__(self, db: AsyncSession):
         self.db = db
         self.storage = LocalParquetStorage(get_settings().historical_storage_dir)
 
-    async def workspace_for_user(self, user: User) -> Workspace:
-        result = await self.db.execute(
-            select(Workspace).join(WorkspaceMember).where(WorkspaceMember.user_id == user.id)
-        )
-        workspace = result.scalars().first()
+    async def workspace_for_user(self, user: User, *, owned_demo: bool = False) -> Workspace:
+        # The authenticated principal's existing row is the per-owner
+        # initialization lock. No global/advisory lock or workspace creation
+        # occurs until this lock has been acquired in the current transaction.
+        owner = await self.db.get(User, user.id, with_for_update=True, populate_existing=True)
+        if owner is None:
+            raise LookupError("Workspace owner is unavailable")
+        query = select(Workspace).join(WorkspaceMember).where(WorkspaceMember.user_id == owner.id)
+        # Prefer a previously initialized owned fixture for both demo and
+        # default workspace reads, so Replay Lab sees the same canonical IDs.
+        has_fixture = select(MetricSource.id).where(
+            MetricSource.workspace_id == Workspace.id,
+            MetricSource.name == "Monday revenue fixture",
+            MetricSource.source_type == "fixture",
+        ).exists()
+        if owned_demo:
+            # A shared/editor-only workspace must not silently receive demo data.
+            query = query.where(WorkspaceMember.role == "owner")
+        query = query.order_by(((WorkspaceMember.role == "owner") & has_fixture).desc(), Workspace.created_at, Workspace.id).limit(1)
+        workspace = (await self.db.execute(query)).scalars().first()
         if workspace:
+            if owned_demo:
+                # Two distinct owners may share a workspace. Serialize its
+                # fixture initialization too, without locking unrelated owners.
+                workspace = await self.db.get(Workspace, workspace.id, with_for_update=True, populate_existing=True)
+                await self._workspace_owner(owner, workspace.id)
             return workspace
-        workspace = Workspace(name=f"{user.name or user.email}'s workspace")
+        workspace = Workspace(name=f"{owner.name or owner.email}'s workspace")
         self.db.add(workspace)
         await self.db.flush()
-        self.db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="owner"))
+        self.db.add(WorkspaceMember(workspace_id=workspace.id, user_id=owner.id, role="owner"))
         await self.db.flush()
         return workspace
 
@@ -104,11 +132,14 @@ class MetricTraceService:
         self.db.add(incident)
         await self.db.flush()
         self._record_audit(user, workspace_id, "incident.created", "incident", incident.id)
-        await self._enqueue_incident_notifications(incident, "opened")
+        await self._enqueue_incident_notifications(incident, "opened", {
+            "id": str(incident.id), "ordinal": 0, "at": _incident_time(incident.created_at),
+            "to": "OPEN", "title": incident.title,
+        })
         return incident
 
     async def transition_incident(self, user: User, incident_id: UUID, status: str) -> MetricIncident:
-        incident = await self.db.get(MetricIncident, incident_id)
+        incident = await self.db.get(MetricIncident, incident_id, with_for_update=True, populate_existing=True)
         if incident is None:
             raise LookupError("Incident not found")
         await self._workspace_writer(user, incident.workspace_id)
@@ -116,12 +147,14 @@ class MetricTraceService:
         if status not in allowed.get(incident.status, set()):
             raise ValueError("Incident transition is not allowed from its current status.")
         history = list(incident.transition_history or [])
-        history.append({"from": incident.status, "to": status, "at": datetime.now(timezone.utc).isoformat()})
+        transition = {"id": str(uuid.uuid4()), "ordinal": len(history) + 1, "title": incident.title,
+                      "from": incident.status, "to": status, "at": datetime.now(timezone.utc).isoformat()}
+        history.append(transition)
         incident.transition_history = history
         incident.status = status
         await self.db.flush()
         self._record_audit(user, incident.workspace_id, "incident.transitioned", "incident", incident.id, {"status": status})
-        await self._enqueue_incident_notifications(incident, "transitioned")
+        await self._enqueue_incident_notifications(incident, "transitioned", transition)
         return incident
 
     async def create_incident_notification_target(
@@ -254,69 +287,86 @@ class MetricTraceService:
             "updated_at": target.updated_at.isoformat(),
         }
 
-    async def _enqueue_incident_notifications(self, incident: MetricIncident, event: str) -> None:
-        targets = list(
-            (
-                await self.db.execute(
-                    select(IncidentNotificationTarget).where(
-                        IncidentNotificationTarget.workspace_id == incident.workspace_id,
-                        IncidentNotificationTarget.is_active.is_(True),
-                    )
-                )
-            ).scalars()
-        )
+    async def _enqueue_incident_notifications(self, incident: MetricIncident, event: str, snapshot: dict) -> None:
+        targets = list((await self.db.execute(select(IncidentNotificationTarget).where(
+            IncidentNotificationTarget.workspace_id == incident.workspace_id,
+            IncidentNotificationTarget.is_active.is_(True),
+            IncidentNotificationTarget.plugin_id == "slack",
+        ))).scalars())
         queue = DurableJobQueue(self.db)
         for target in targets:
-            # One message per target and lifecycle event.  A retry reuses this
-            # durable unit rather than silently emitting a duplicate alert.
-            await queue.enqueue(
-                incident.workspace_id,
-                "INCIDENT_NOTIFICATION",
-                {"incident_id": str(incident.id), "target_id": str(target.id), "event": event},
-                f"incident-notification:{incident.id}:{target.id}:{event}:{incident.status}",
-                max_attempts=3,
-                priority=40,
-            )
+            # Transition identity, not the destination status, distinguishes
+            # repeated RESOLVED/REOPENED cycles. Enqueue shares the transaction.
+            key = hashlib.sha256(f"{incident.id}:{target.id}:{event}:{snapshot['id']}".encode()).hexdigest()
+            await queue.enqueue(incident.workspace_id, "INCIDENT_NOTIFICATION", {
+                "incident_id": str(incident.id), "target_id": str(target.id), "event": event,
+                "snapshot": dict(snapshot), "target_owner": str(target.owner_user_id),
+                "target_channel": target.channel, "target_revision": _incident_time(target.updated_at),
+            }, f"incident-notification:v2:{key}", max_attempts=3, priority=40)
 
     async def execute_incident_notification(
-        self, workspace_id: UUID, incident_id: UUID, target_id: UUID, event: str
+        self, job_id: UUID, queue: DurableJobQueue, worker_id: str, fencing_token: int,
     ) -> dict[str, Any]:
-        """Deliver a previously authorized notification from a durable job only."""
-        incident = await self.db.get(MetricIncident, incident_id)
-        target = await self.db.get(IncidentNotificationTarget, target_id)
-        if (
-            incident is None
-            or target is None
-            or not target.is_active
-            or incident.workspace_id != workspace_id
-            or target.workspace_id != workspace_id
-            or target.plugin_id != "slack"
-            or event not in {"opened", "transitioned"}
-        ):
-            raise ValueError("Incident notification is no longer authorized.")
-        message = (
-            f"MetricTrace incident {event}: {incident.title}\n"
-            f"Status: {incident.status}\n"
-            f"Incident ID: {incident.id}"
-        )
-        params: dict[str, str] = {"text": message}
+        """Send at most one attempted dispatch per event; ambiguity stays explicit."""
+        job = await queue._owned(job_id, worker_id, fencing_token)
+        payload = job.input_payload
+        try:
+            incident_id, target_id = UUID(payload["incident_id"]), UUID(payload["target_id"])
+            event, snapshot = payload["event"], payload["snapshot"]
+            event_id = UUID(snapshot["id"])
+            ordinal = snapshot["ordinal"]
+            if (job.job_type != "INCIDENT_NOTIFICATION" or job.result_reference is not None
+                or event not in {"opened", "transitioned"} or type(ordinal) is not int
+                or not isinstance(snapshot["title"], str) or not isinstance(snapshot["at"], str)):
+                raise ValueError
+            key = hashlib.sha256(f"{incident_id}:{target_id}:{event}:{event_id}".encode()).hexdigest()
+            if job.idempotency_key != f"incident-notification:v2:{key}":
+                raise ValueError
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            # Legacy jobs have no reconstructable original event. Do not
+            # relabel current state or resend an ambiguous dispatch.
+            raise IncidentDeliveryUnavailable("Incident notification cannot be safely dispatched.") from exc
+        incident = await self.db.get(MetricIncident, incident_id, populate_existing=True)
+        target = await self.db.get(IncidentNotificationTarget, target_id, with_for_update=True, populate_existing=True)
+        workspace_id = job.workspace_id
+        if (incident is None or target is None or not target.is_active
+            or incident.workspace_id != workspace_id or target.workspace_id != workspace_id
+            or target.plugin_id != "slack" or str(target.owner_user_id) != payload.get("target_owner")
+            or target.channel != payload.get("target_channel") or _incident_time(target.updated_at) != payload.get("target_revision")):
+            raise IncidentDeliveryUnavailable("Incident notification is no longer authorized.")
+        if event == "opened":
+            if ordinal != 0 or event_id != incident.id or snapshot.get("to") != "OPEN" or snapshot["at"] != _incident_time(incident.created_at):
+                raise IncidentDeliveryUnavailable("Incident notification event is invalid.")
+        elif not (1 <= ordinal <= len(incident.transition_history or []) and incident.transition_history[ordinal-1] == snapshot):
+            raise IncidentDeliveryUnavailable("Incident notification event is invalid.")
+        member = (await self.db.execute(select(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == target.owner_user_id,
+            WorkspaceMember.role == "owner",
+        ))).scalars().first()
+        connection = (await self.db.execute(select(PluginConnection).where(
+            PluginConnection.user_id == target.owner_user_id, PluginConnection.plugin_id == "slack",
+            PluginConnection.status == "connected",
+        ))).scalars().first()
+        if not member or not connection or (connection.auth_type == "webhook") != (not target.channel):
+            raise IncidentDeliveryUnavailable("Incident notification is no longer authorized.")
+        message = (f"MetricTrace incident {event}: {snapshot['title']}\nStatus: {snapshot['to']}\n"
+                   f"Event time: {snapshot['at']}\nIncident ID: {incident_id}\nEvent ID: {event_id}")
+        params = {"text": message}
         if target.channel:
             params["channel"] = target.channel
+        owner_id = target.owner_user_id
+        # Commit a dispatch intent before the untransactional external action.
+        # An expired lease/restart must never silently send this event again.
+        job.result_reference = {"delivery_state": "DISPATCH_UNCONFIRMED", "event_id": str(event_id)}
+        await self.db.commit()
         try:
-            result = await PluginService(self.db).execute_action(
-                target.owner_user_id,
-                "slack",
-                "post_message",
-                params,
-                # Creating and retaining an active destination is the
-                # owner's explicit durable authorization for lifecycle alerts.
-                state_change_authorized=True,
-            )
+            result = await PluginService(self.db).execute_action(owner_id, "slack", "post_message", params, state_change_authorized=True)
+            if getattr(result, "success", False) is not True:
+                raise ValueError("Delivery not confirmed")
         except Exception as exc:
-            # Queue state may be visible to workspace members; never store
-            # connector response bodies or credential-adjacent diagnostics.
-            raise RuntimeError("Slack delivery failed") from exc
-        return {"incident_id": str(incident.id), "target_id": str(target.id), "event": event, "summary": result.summary}
+            raise IncidentDeliveryUnavailable("Slack delivery outcome is unconfirmed; no automatic resend.") from exc
+        return {"incident_id": str(incident_id), "target_id": str(target_id), "event": event,
+                "event_id": str(event_id), "ordinal": ordinal, "delivery_state": "CONFIRMED", "summary": result.summary}
 
     async def incidents_for_user(self, user: User, workspace_id: UUID) -> list[MetricIncident]:
         await self._owned_workspace(user, workspace_id)
@@ -849,6 +899,19 @@ class MetricTraceService:
         capture = PostgresSnapshotCapture(snapshot_store_from_settings(settings), limits)
         return await capture.discover_tables(ConnectionService(self.db).build_connection_string(connection))
 
+    async def small_durable_capture_availability(self, user: User, workspace_id: UUID) -> dict[str, bool]:
+        """Expose only the operator switch and the caller's own role after scope verification."""
+        await self._owned_workspace(user, workspace_id)
+        role = (await self.db.execute(
+            select(WorkspaceMember.role).where(
+                WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == user.id
+            )
+        )).scalar_one_or_none()
+        return {
+            "operator_enabled": bool(get_settings().metrictrace_small_durable_capture_enabled),
+            "workspace_owner": role == "owner",
+        }
+
     async def sources_for_user(self, user: User, workspace_id: UUID) -> list[dict[str, Any]]:
         """List source metadata and capture history without disclosing credentials."""
         await self._owned_workspace(user, workspace_id)
@@ -885,6 +948,7 @@ class MetricTraceService:
                 "capture_status": source.capture_status,
                 "tables": source.capture_config.get("tables", []),
                 "schedule_seconds": source.capture_config.get("schedule_seconds"),
+                "durable_small_store": source.capture_config.get("durable_small_store") is True,
                 "version_count": len(by_source[source.id]),
                 "latest_version_id": str(by_source[source.id][0].id) if by_source[source.id] else None,
                 "latest_captured_at": by_source[source.id][0].captured_at.isoformat() if by_source[source.id] else None,
@@ -1920,7 +1984,7 @@ class MetricTraceService:
         await self.db.flush()
         return enqueued
 
-    async def enqueue_postgres_capture(self, user: User, workspace_id: UUID, source_id: UUID, request_id: UUID | None = None):
+    async def enqueue_postgres_capture(self, user: User, workspace_id: UUID, source_id: UUID, request_id: UUID | None = None, expected_previous_job_id: str | None = None):
         """Queue a user-authorized capture; credentials never enter the job payload."""
         await self._workspace_writer(user, workspace_id)
         result = await self.db.execute(
@@ -1948,6 +2012,15 @@ class MetricTraceService:
                 return existing
             if not get_settings().metrictrace_small_durable_capture_enabled:
                 raise ValueError("Small durable capture is disabled by the operator.")
+            # Compare-and-set is inside the per-source row lock, after the
+            # exact request retry lookup. An observed empty history is distinct
+            # from an omitted baseline. An old request can always be recovered.
+            latest = await self._latest_durable_capture(workspace_id, source_id, source)
+            expected = latest["job_id"] if latest else "none"
+            if expected_previous_job_id != expected:
+                raise durable_small.CaptureBaselineConflict("Capture history changed or was not confirmed. Recover current server capture before requesting new history.")
+            if latest and latest["status"] not in {"SUCCEEDED", "FAILED", "CANCELLED"}:
+                raise durable_small.CaptureBaselineConflict("Previous capture is not terminal. Recover its server status first.")
             if source.capture_status in {"queued", "capturing"}:
                 raise ValueError("This source already has a capture in progress.")
         else:
@@ -1963,6 +2036,11 @@ class MetricTraceService:
             idempotency_key,
             max_attempts=1 if durable else 3,
         )
+        if durable:
+            # The source's compare-and-set pointer is published in the same
+            # transaction as the job. Clock skew must not reorder accepted
+            # requests when concurrent clients use different processes.
+            source.capture_config = {**source.capture_config, "latest_durable_capture_job_id": str(job.id)}
         await self.db.flush()
         self._record_audit(
             user, workspace_id, "snapshot_capture.queued", "durable_job", job.id,
@@ -2076,6 +2154,46 @@ class MetricTraceService:
         await self.db.commit()
         await self.db.refresh(version)
         return version
+
+    async def latest_durable_capture_for_owner(self, user: User, workspace_id: UUID, source_id: UUID) -> dict[str, str] | None:
+        """Read-only recovery of the newest server-accepted durable request."""
+        await self._workspace_owner(user, workspace_id)
+        source = await self.db.get(MetricSource, source_id)
+        if (source is None or source.workspace_id != workspace_id or source.source_type != "postgresql"
+                or source.capture_config.get("durable_small_store") is not True):
+            raise LookupError("Durable PostgreSQL source not found")
+        return await self._latest_durable_capture(workspace_id, source_id, source)
+
+    async def _latest_durable_capture(self, workspace_id: UUID, source_id: UUID, source: MetricSource) -> dict[str, str] | None:
+        """Caller has already authorized scope; enqueue additionally owns source lock."""
+        prefix = f"snapshot-capture:{source_id}:"
+        pointer = source.capture_config.get("latest_durable_capture_job_id")
+        if pointer is not None:
+            try:
+                job = await self.db.get(DurableJob, UUID(pointer), populate_existing=True)
+            except (TypeError, ValueError, AttributeError) as exc:
+                raise ValueError("Latest durable capture identity could not be verified") from exc
+            if job is None or job.workspace_id != workspace_id or job.job_type != "SNAPSHOT_CAPTURE" or not job.idempotency_key.startswith(prefix):
+                raise ValueError("Latest durable capture identity could not be verified")
+        else:
+            # Existing R2 sources have no transactional pointer. Resolve
+            # their newest historical job once; new admissions set pointer.
+            job = (await self.db.execute(
+                select(DurableJob).where(
+                    DurableJob.workspace_id == workspace_id, DurableJob.job_type == "SNAPSHOT_CAPTURE",
+                    DurableJob.idempotency_key.startswith(prefix),
+                ).order_by(DurableJob.created_at.desc(), DurableJob.id.desc()).limit(1)
+            )).scalar_one_or_none()
+            if job is None:
+                return None
+        try:
+            request_id = UUID(job.idempotency_key[len(prefix):])
+            if (job.input_payload != {"source_id": str(source_id), "durable_small_store": True}
+                    or job.status not in {"QUEUED", "RUNNING", "RETRY_WAIT", "SUCCEEDED", "FAILED", "CANCELLED"}):
+                raise ValueError
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("Latest durable capture identity could not be verified") from exc
+        return {"request_id": str(request_id), "job_id": str(job.id), "status": job.status}
 
     async def capture_job_for_user(
         self, user: User, workspace_id: UUID, source_id: UUID, job_id: UUID
@@ -2638,9 +2756,9 @@ class MetricTraceService:
 
     async def demo(self, user: User) -> dict[str, Any]:
         """Create and replay the canonical no-AI metric-regression fixture once."""
-        workspace = await self.workspace_for_user(user)
+        workspace = await self.workspace_for_user(user, owned_demo=True)
         source_result = await self.db.execute(
-            select(MetricSource).where(MetricSource.workspace_id == workspace.id, MetricSource.name == "Monday revenue fixture")
+            select(MetricSource).where(MetricSource.workspace_id == workspace.id, MetricSource.name == "Monday revenue fixture", MetricSource.source_type == "fixture").order_by(MetricSource.created_at, MetricSource.id).limit(1)
         )
         source = source_result.scalars().first()
         if source is None:
