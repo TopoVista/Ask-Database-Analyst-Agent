@@ -11,11 +11,13 @@ import {
   capturePostgresSource,
   createPostgresSource,
   discoverPostgresTables,
+  downloadLocalSnapshotBackup,
   getPostgresCapture,
   getReplayWorkspace,
   listConnections,
   listMetricSources,
   type MetricSourceRead,
+  type ReplayOptions,
   type PostgresDiscoveredTable,
 } from "@/lib/api";
 
@@ -122,7 +124,33 @@ export default function SourcesPage() {
       <Card><CardHeader><CardTitle>Register a PostgreSQL source</CardTitle><CardDescription>Credentials remain in the encrypted connection record; they are never copied into a source or job payload.</CardDescription></CardHeader><CardContent className="space-y-5"><label className="block space-y-2"><span className="text-xs font-medium text-fg">Saved PostgreSQL connection</span><select value={connectionId} disabled={discoverMutation.isPending || createMutation.isPending} onChange={(event) => { setConnectionId(event.target.value); setTables([]); setSelectedTables([]); }} className="h-11 w-full rounded-[6px] border border-border bg-[rgba(8,14,24,0.92)] px-4 text-sm text-fg"><option value="">Select a connection</option>{postgresConnections.map((connection) => <option key={connection.id} value={connection.id}>{connection.name} · {connection.host}</option>)}</select></label><Button variant="secondary" onClick={() => discoverMutation.mutate()} disabled={!canDiscover}>{discoverMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Table2 className="h-4 w-4" />}{discoverMutation.isPending ? "Discovering tables" : "Discover tables"}</Button>{tables.length > 0 && <><div className="grid gap-4 md:grid-cols-2"><TextInput label="Source name" value={sourceName} onChange={setSourceName} placeholder="Production orders" /><TextInput label="Schedule seconds (optional)" value={scheduleSeconds} onChange={setScheduleSeconds} placeholder="300 or greater" type="number" /></div><label className="flex gap-3 rounded-[6px] border border-border p-3 text-sm text-fg"><input type="checkbox" checked={cdcIngestionEnabled} onChange={(event) => setCdcIngestionEnabled(event.target.checked)} /><span><span className="block font-medium">Enable CDC event ingestion</span><span className="text-xs text-muted-fg">Accept only validated event metadata and durable LSN checkpoints. This does not create a replication slot.</span></span></label><TablePicker tables={tables} selected={selectedTables} onChange={setSelectedTables} /><Button onClick={() => createMutation.mutate()} disabled={!canRegister}>{createMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{createMutation.isPending ? "Registering source" : "Register source"}</Button></>}</CardContent></Card>
       <SourceList sources={sourcesQuery.data?.sources ?? []} loading={sourcesQuery.isLoading} onCapture={(source) => captureMutation.mutate(source)} capturing={captureMutation.isPending} />
     </div>
+    {workspaceQuery.data && <SnapshotBackup workspaceId={workspaceQuery.data.workspace_id} versions={workspaceQuery.data.options.dataset_versions} getToken={getToken} />}
   </div>;
+}
+
+function SnapshotBackup({ workspaceId, versions, getToken }: { workspaceId: string; versions: ReplayOptions["dataset_versions"]; getToken: () => Promise<string | null> }) {
+  const [versionId, setVersionId] = useState("");
+  const [notice, setNotice] = useState("");
+  const [pending, setPending] = useState(false);
+  const selected = versions.find(version => version.id === versionId);
+  async function saveBackup() {
+    if (!selected || pending) return;
+    setPending(true); setNotice("");
+    try {
+      const blob = await downloadLocalSnapshotBackup(workspaceId, selected.source_id, selected.id, await getToken());
+      const url = URL.createObjectURL(blob);
+      try {
+        const link = document.createElement("a");
+        link.href = url; link.download = `metrictrace-snapshot-${selected.id}.zip`; link.click();
+        setNotice("Verified local snapshot archive prepared for download. Store it securely; it may contain private source rows.");
+      } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    } catch (error) { setNotice(error instanceof Error ? error.message : "The backup could not be prepared."); }
+    finally { setPending(false); }
+  }
+  return <Card><CardHeader><CardTitle>Preserve an existing local snapshot</CardTitle><CardDescription>Workspace owners can explicitly download one small retained version. The archive includes exact Parquet and manifest bytes, not just the result metadata. No recapture or provider call is made. Maximum 8 MiB of source and manifest bytes; not a database backup or restore tool.</CardDescription></CardHeader><CardContent className="space-y-3">
+    {!versions.length ? <p className="text-sm text-muted-fg">No ready versions available.</p> : <div className="flex flex-col gap-3 sm:flex-row sm:items-end"><label className="grid min-w-0 flex-1 gap-1 text-xs font-medium text-fg">Ready version<select value={versionId} disabled={pending} onChange={event=>{setVersionId(event.target.value);setNotice("");}} className="min-h-11 w-full rounded-[6px] border border-border bg-panel-secondary px-3 text-sm text-fg"><option value="">Choose a version to preserve</option>{versions.map(version=><option key={version.id} value={version.id}>{version.source_name} · {version.captured_at} · {version.content_hash.slice(0,12)}</option>)}</select></label><Button disabled={!selected||pending} onClick={saveBackup} aria-busy={pending}>{pending?"Verifying stored bytes…":"Download private backup"}</Button></div>}
+    {notice&&<p role="status" className="text-sm leading-6 text-muted-fg">{notice}</p>}
+  </CardContent></Card>;
 }
 
 function CaptureProgress({ status, error, onRetry }: { status: { status: string; error: { message: string } | null; result: { dataset_version_id?: string; row_count?: number } | null } | undefined; error: string | null; onRetry: () => void }) {

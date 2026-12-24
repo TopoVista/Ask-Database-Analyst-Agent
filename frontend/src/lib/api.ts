@@ -305,6 +305,26 @@ export async function getReplayWorkspace(token?: string | null) {
   return apiFetch<ReplayWorkspace>("/api/v1/metrictrace/replay-workspace", token);
 }
 
+export async function downloadLocalSnapshotBackup(workspaceId: string, sourceId: string, versionId: string, token?: string | null) {
+  const path = `/api/v1/metrictrace/sources/${encodeURIComponent(sourceId)}/versions/${encodeURIComponent(versionId)}/backup?workspace_id=${encodeURIComponent(workspaceId)}`;
+  const headers = new Headers();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const response = await fetch(`${API_URL}${path}`, { headers, cache: "no-store" });
+  if (!response.ok) {
+    if (response.status === 413) throw new Error("This version exceeds the bounded 8 MiB local export limit.");
+    if (response.status === 409) throw new Error("The retained snapshot bytes are missing, inconsistent, or not in the configured local store. No archive was produced.");
+    if (response.status === 401 || response.status === 403 || response.status === 404) throw new Error("The version or owner-only backup action is unavailable.");
+    throw new Error("The snapshot backup could not be prepared.");
+  }
+  if (!response.headers.get("content-type")?.startsWith("application/zip")) throw new Error("Unexpected backup response. No archive was saved.");
+  const maxArchiveBytes = 8 * 1024 * 1024 + 128 * 1024;
+  const announced = Number(response.headers.get("content-length"));
+  if (announced > maxArchiveBytes) throw new Error("Backup exceeds the expected archive size.");
+  const blob = await response.blob();
+  if (!blob.size || blob.size > maxArchiveBytes) throw new Error("Backup size is invalid.");
+  return blob;
+}
+
 export interface SystemHealth { queue: { status_counts: Record<string, number>; pending_count: number; running_count: number; failed_count: number; oldest_pending_at: string | null; }; components: Array<{ component: "worker" | "scheduler"; status: "healthy" | "stale" | "not_observed"; last_heartbeat_at: string | null; }>; limitations: string[]; }
 export async function getSystemHealth(workspaceId: string, token?: string | null) { return apiFetch<SystemHealth>(`/api/v1/metrictrace/system-health?workspace_id=${encodeURIComponent(workspaceId)}`, token); }
 export interface DeploymentVersion { app_version: string; api_contract_version: string; commit_sha: string | null; build_timestamp: string | null; environment: string; python_version: string; features: string[]; }

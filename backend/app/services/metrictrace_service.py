@@ -941,6 +941,26 @@ class MetricTraceService:
             "consistency_level": version.consistency_level,
         }
 
+    async def export_local_dataset_version(self, user: User, workspace_id: UUID, source_id: UUID, version_id: UUID) -> bytes:
+        """Owner-only read of already captured local bytes; no capture or provider call."""
+        from app.infrastructure.storage.local_export import export_local_snapshot, SnapshotExportUnavailable
+        await self._workspace_owner(user, workspace_id)
+        row = (await self.db.execute(
+            select(DatasetVersion, MetricSource)
+            .join(MetricSource, DatasetVersion.source_id == MetricSource.id)
+            .where(DatasetVersion.id == version_id, DatasetVersion.source_id == source_id,
+                   DatasetVersion.status == "ready", MetricSource.workspace_id == workspace_id)
+        )).first()
+        if row is None:
+            raise LookupError("Ready snapshot not found in this workspace")
+        version, source = row
+        settings = get_settings()
+        if source.source_type == "postgresql" and settings.historical_storage_backend != "local":
+            raise SnapshotExportUnavailable("PostgreSQL snapshot export is available only for the configured local store.")
+        return export_local_snapshot(settings.historical_storage_dir, workspace_id, source_id, version_id,
+                                     source.source_type, version.manifest_uri, version.content_hash,
+                                     version.byte_size, version.row_count)
+
     async def compare_dataset_versions(
         self,
         user: User,

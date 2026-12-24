@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 
 from app.dependencies import get_current_user, get_db
@@ -508,6 +508,32 @@ async def list_source_versions(
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     return {"source_id": str(source_id), "versions": versions}
+
+
+@router.get("/sources/{source_id}/versions/{version_id}/backup")
+async def download_local_snapshot_backup(
+    source_id: UUID, version_id: UUID, workspace_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db),
+):
+    """Explicit owner download of one bounded local archive; no new source I/O."""
+    from app.infrastructure.storage.local_export import SnapshotExportUnavailable, SnapshotExportTooLarge
+    from app.models.user import User
+    # A preservation GET must not provision or refresh identity metadata.
+    user = (await db.execute(select(User).where(User.clerk_id == current_user.clerk_id))).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=404, detail="Ready snapshot not found in this workspace", headers={"Cache-Control": "no-store"})
+    try:
+        body = await MetricTraceService(db).export_local_dataset_version(user, workspace_id, source_id, version_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc), headers={"Cache-Control": "no-store"}) from exc
+    except SnapshotExportTooLarge as exc:
+        raise HTTPException(status_code=413, detail=str(exc), headers={"Cache-Control": "no-store"}) from exc
+    except SnapshotExportUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc), headers={"Cache-Control": "no-store"}) from exc
+    return Response(content=body, media_type="application/zip", headers={
+        "Cache-Control": "no-store",
+        "Content-Disposition": f'attachment; filename="metrictrace-snapshot-{version_id}.zip"',
+    })
 
 
 @router.post("/dataset-diff")
