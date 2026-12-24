@@ -160,7 +160,7 @@ export default function LandingPage() {
                 <ArrowRight className="h-4 w-4" />
               </a>
               <Link
-                href="/dashboard"
+                href="/replay"
                 className="inline-flex items-center gap-2 rounded-[6px] border border-border bg-panel px-5 py-2.5 text-[14px] font-medium text-fg-secondary transition hover:border-border-strong hover:text-fg"
               >
                 Open workspace
@@ -368,7 +368,7 @@ export default function LandingPage() {
                 <ArrowRight className="h-4 w-4" />
               </a>
               <Link
-                href="/dashboard"
+                href="/replay"
                 className="inline-flex items-center gap-2 rounded-[6px] border border-border bg-panel px-5 py-2.5 text-[14px] font-medium text-fg-secondary transition hover:border-border-strong hover:text-fg"
               >
                 Open workspace

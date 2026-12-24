@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, User, X } from "lucide-react";
 import { UserButton } from "@clerk/nextjs";
 import { ConnectionSelector } from "./ConnectionSelector";
-import { NAV_GROUPS } from "./Sidebar";
+import { NAV_GROUPS, isNavActive } from "./Sidebar";
 import { cn } from "@/lib/utils";
 
 const hasClerk =
@@ -23,36 +23,62 @@ function UserAvatar() {
   return <UserButton afterSignOutUrl="/" />;
 }
 
-const PAGE_META: Record<string, { label: string; section: string }> = {
-  "/dashboard": { label: "New investigation", section: "Investigate" },
-  "/investigations": { label: "Investigations", section: "Investigate" },
-  "/history": { label: "History", section: "Investigate" },
-  "/connections": { label: "Connections", section: "Data" },
-  "/sources": { label: "Data sources", section: "Data" },
-  "/schema": { label: "Schema", section: "Data" },
-  "/datasets": { label: "Datasets", section: "Data" },
-  "/replay": { label: "Replay Lab", section: "Reliability" },
-  "/dataset-diff": { label: "Dataset diff", section: "Reliability" },
-  "/sql-regression": { label: "SQL regression", section: "Reliability" },
-  "/join-audit": { label: "Join audit", section: "Reliability" },
-  "/contracts": { label: "Metric contracts", section: "Reliability" },
-  "/shadow-runs": { label: "Shadow runs", section: "Reliability" },
-  "/decision-receipts": { label: "Decision receipts", section: "Advanced tools" },
-  "/incidents": { label: "Incidents", section: "Monitoring" },
-  "/lineage": { label: "Lineage", section: "Monitoring" },
-  "/simulation": { label: "Simulation", section: "Advanced tools" },
-  "/specialists": { label: "Specialists", section: "Advanced tools" },
-  "/evaluation": { label: "Evaluation", section: "Advanced tools" },
-};
+const PAGE_META = Object.fromEntries(NAV_GROUPS.flatMap((group) =>
+  group.items.map((item) => [item.href, { label: item.label, section: group.label }])
+)) as Record<string, { label: string; section: string }>;
 
 export function Header() {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const menuButton = menuButtonRef.current;
+    const drawer = drawerRef.current;
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const onViewport = (event: MediaQueryListEvent) => {
+      if (event.matches) setMobileOpen(false);
+    };
+    if (desktop.matches) { setMobileOpen(false); return; }
+    closeButtonRef.current?.focus();
+    desktop.addEventListener("change", onViewport);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMobileOpen(false);
+      }
+      if (event.key === "Tab") {
+        const visible = Array.from(drawer?.querySelectorAll<HTMLElement>("a[href], button, summary") ?? [])
+          .filter((el) => el.getClientRects().length > 0);
+        const first = visible[0], last = visible[visible.length - 1];
+        if (!drawer?.contains(document.activeElement) && first && last) {
+          event.preventDefault(); (event.shiftKey ? last : first).focus();
+        } else if (event.shiftKey && document.activeElement === first && last) {
+          event.preventDefault(); last.focus();
+        } else if (!event.shiftKey && document.activeElement === last && first) {
+          event.preventDefault(); first.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      desktop.removeEventListener("change", onViewport);
+      if (menuButton?.getClientRects().length) menuButton.focus();
+      else if (desktop.matches) {
+        const nav = document.querySelector('nav[aria-label="Primary navigation"]');
+        const target = nav?.querySelector<HTMLElement>('a[aria-current="page"]') ?? nav?.querySelector<HTMLElement>('a[href]');
+        if (target?.getClientRects().length) target.focus();
+      }
+    };
+  }, [mobileOpen]);
 
   const meta =
     PAGE_META[pathname] ??
     (pathname.startsWith("/investigations/")
-      ? { label: "Investigation detail", section: "Investigate" }
+      ? { label: "Investigation detail", section: "Advanced · investigations" }
       : { label: "MetricTrace", section: "Workspace" });
 
   return (
@@ -63,6 +89,9 @@ export function Header() {
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
+              ref={menuButtonRef}
+              aria-expanded={mobileOpen}
+              aria-controls={mobileOpen ? "mobile-navigation-dialog" : undefined}
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border border-border bg-panel text-fg-secondary transition hover:border-border-strong hover:text-fg lg:hidden"
@@ -92,6 +121,7 @@ export function Header() {
       {mobileOpen && (
         <div
           className="fixed inset-0 z-50 flex lg:hidden"
+          id="mobile-navigation-dialog"
           role="dialog"
           aria-modal="true"
           aria-label="Navigation menu"
@@ -100,7 +130,7 @@ export function Header() {
             className="fixed inset-0 bg-black/70"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="relative z-10 flex h-full w-64 max-w-[85vw] flex-col border-r border-border bg-bg-nav shadow-overlay">
+          <div ref={drawerRef} className="relative z-10 flex h-full w-64 max-w-[85vw] flex-col border-r border-border bg-bg-nav shadow-overlay">
             <div className="flex items-center justify-between border-b border-border px-4 py-3.5">
               <div className="flex items-center gap-2.5">
                 <span className="inline-block h-2.5 w-2.5 rounded-[2px] bg-accent" />
@@ -109,28 +139,41 @@ export function Header() {
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}
+                ref={closeButtonRef}
                 aria-label="Close navigation menu"
                 className="flex h-7 w-7 items-center justify-center rounded-[4px] border border-border bg-panel text-muted-fg hover:text-fg"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <nav className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
+            <nav aria-label="Mobile navigation" className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
               {NAV_GROUPS.map((group) => (
                 <div key={group.id}>
-                  <p className="mb-1 px-2 text-[11px] font-medium text-muted-fg">
-                    {group.label}
-                  </p>
-                  <div className="space-y-0.5">
+                  {group.id !== "workflow" ? (
+                    <details open={group.items.some((item) => isNavActive(pathname, item.href)) || undefined}>
+                      <summary className="cursor-pointer px-2 py-2 text-sm font-medium text-muted-fg">{group.label}</summary>
+                      <div className="space-y-0.5">
+                        {group.items.map(({ href, label, icon: Icon }) => (
+                          <Link key={href} href={href} onClick={() => setMobileOpen(false)}
+                            aria-current={isNavActive(pathname, href) ? "page" : undefined}
+                            className={cn("flex min-h-11 items-center gap-2.5 rounded px-2.5 py-1.5 text-sm",
+                              isNavActive(pathname, href) ? "border-l-2 border-accent bg-panel-secondary font-medium text-fg" : "text-fg-secondary hover:bg-panel hover:text-fg")}>
+                            <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />{label}
+                          </Link>
+                        ))}
+                      </div>
+                    </details>
+                  ) : <div className="space-y-0.5">
                     {group.items.map(({ href, label, icon: Icon }) => {
-                      const active = pathname === href;
+                      const active = isNavActive(pathname, href);
                       return (
                         <Link
                           key={href}
                           href={href}
+                          aria-current={active ? "page" : undefined}
                           onClick={() => setMobileOpen(false)}
                           className={cn(
-                            "flex items-center gap-2.5 rounded-[4px] px-2.5 py-1.5 text-[13px] transition-colors",
+                            "flex min-h-11 items-center gap-2.5 rounded-[4px] px-2.5 py-1.5 text-[13px] transition-colors",
                             active
                               ? "border-l-2 border-accent bg-panel-secondary font-medium text-fg"
                               : "text-fg-secondary hover:bg-panel hover:text-fg",
@@ -141,7 +184,7 @@ export function Header() {
                         </Link>
                       );
                     })}
-                  </div>
+                  </div>}
                 </div>
               ))}
             </nav>

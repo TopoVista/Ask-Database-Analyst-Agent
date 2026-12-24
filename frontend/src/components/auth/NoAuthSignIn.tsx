@@ -24,7 +24,7 @@ export function NoAuthSignIn() {
 
       <div className="flex w-full max-w-xs flex-col gap-2.5">
         <Link
-          href="/dashboard"
+          href="/replay"
           className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-[6px] border border-accent bg-accent px-4 text-[13px] font-medium text-accent-fg transition-colors hover:border-accent-strong hover:bg-accent-strong"
         >
           <span>Open workspace</span>
