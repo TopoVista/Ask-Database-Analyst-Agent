@@ -9,7 +9,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, JSON, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy import Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -66,6 +66,9 @@ class DatasetVersion(Base):
     temporal_summary: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     manifest_uri: Mapped[str] = mapped_column(String(1024), nullable=False, unique=True)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    # Null means pre-existing legacy resolver; never reinterpret old bytes.
+    storage_backend: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    capture_job_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(), ForeignKey("durable_jobs.id"), unique=True, nullable=True)
     row_count: Mapped[int] = mapped_column(Integer, nullable=False)
     byte_size: Mapped[int] = mapped_column(Integer, nullable=False)
     schema_json: Mapped[dict] = mapped_column(JSON, nullable=False)
@@ -396,3 +399,26 @@ Index("idx_replay_jobs_workspace_created", ReplayJob.workspace_id, ReplayJob.cre
 Index("idx_durable_jobs_claim", DurableJob.status, DurableJob.scheduled_at, DurableJob.priority)
 Index("idx_runtime_heartbeats_component_updated", RuntimeHeartbeat.component, RuntimeHeartbeat.updated_at)
 
+
+class SnapshotByteQuota(Base):
+    """Operator-provisioned bounded capacity (raw-byte budget, not physical billing)."""
+    __tablename__ = "snapshot_byte_quotas"
+    __table_args__ = (CheckConstraint("limit_bytes > 0 AND used_bytes >= 0 AND used_bytes <= limit_bytes", name="ck_snapshot_byte_quota"),)
+    scope: Mapped[str] = mapped_column(String(64), primary_key=True)
+    limit_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    used_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+
+
+class SnapshotByteObject(Base):
+    """One immutable generated object. Retention deletion is deliberately not implemented."""
+    __tablename__ = "snapshot_byte_objects"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "object_key", name="uq_snapshot_object_key"),
+        CheckConstraint("byte_size > 0 AND byte_size <= 4194304 AND length(body) = byte_size", name="ck_snapshot_object_bytes"),
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(), ForeignKey("workspaces.id"), primary_key=True)
+    dataset_version_id: Mapped[uuid.UUID] = mapped_column(Uuid(), ForeignKey("dataset_versions.id"), primary_key=True)
+    object_key: Mapped[str] = mapped_column(String(256), primary_key=True)
+    body: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    byte_size: Mapped[int] = mapped_column(BigInteger, nullable=False)

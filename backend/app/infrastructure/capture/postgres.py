@@ -139,7 +139,7 @@ class PostgresSnapshotCapture:
             await transaction.start()
             # This first statement fixes the PostgreSQL transaction snapshot
             # before catalog discovery or any table cursor begins.
-            snapshot_id = await connection.fetchval("SELECT txid_current_snapshot()")
+            snapshot_id = await connection.fetchval("SELECT txid_current_snapshot()::text")
             source_snapshot_at = await connection.fetchval("SELECT CURRENT_TIMESTAMP")
             await connection.execute("SELECT set_config('statement_timeout', $1, true)", str(self.limits.timeout_seconds * 1000))
             table_manifests: list[dict[str, Any]] = []

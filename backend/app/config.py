@@ -96,6 +96,8 @@ class Settings(BaseSettings):
     historical_s3_access_key: str = ""
     historical_s3_secret_key: str = ""
     historical_s3_region: str = "us-east-1"
+    # New small durable capture opt-in only; legacy source storage unchanged.
+    metrictrace_small_durable_capture_enabled: bool = False
     metrictrace_capture_max_tables: int = Field(default=16, ge=1, le=64)
     metrictrace_capture_batch_rows: int = Field(default=2_000, ge=1, le=10_000)
     metrictrace_capture_max_rows: int = Field(default=5_000_000, ge=1, le=100_000_000)

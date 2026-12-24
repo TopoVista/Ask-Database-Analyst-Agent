@@ -637,6 +637,7 @@ async def create_postgres_source(request: PostgresSourceCreate, current_user: Au
             [CaptureTable(schema=table.schema_name, table=table.table, valid_from_column=table.valid_from_column, valid_to_column=table.valid_to_column) for table in request.tables],
             request.schedule_seconds,
             request.cdc_ingestion_enabled,
+            request.durable_small_store,
         )
     except (ValueError, LookupError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -670,10 +671,10 @@ async def get_cdc_checkpoint(
 
 
 @router.post("/sources/{source_id}/captures", status_code=status.HTTP_202_ACCEPTED)
-async def capture_postgres_source(source_id: UUID, workspace_id: UUID, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
+async def capture_postgres_source(source_id: UUID, workspace_id: UUID, request_id: UUID | None = None, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
     user = await ensure_user(db, current_user)
     try:
-        job = await MetricTraceService(db).enqueue_postgres_capture(user, workspace_id, source_id)
+        job = await MetricTraceService(db).enqueue_postgres_capture(user, workspace_id, source_id, request_id)
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except (ValueError, SnapshotCaptureError) as exc:
@@ -692,7 +693,7 @@ async def get_postgres_capture(source_id: UUID, job_id: UUID, workspace_id: UUID
     # Object-store keys stay behind the storage boundary even for authorized
     # workspace members; this route exposes only the capture summary.
     public_result = (
-        {key: result[key] for key in ("dataset_version_id", "row_count", "byte_size") if key in result}
+        {key: result[key] for key in ("dataset_version_id", "row_count", "byte_size", "storage_backend") if key in result}
         if result is not None
         else None
     )

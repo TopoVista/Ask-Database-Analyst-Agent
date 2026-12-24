@@ -312,7 +312,7 @@ export async function downloadLocalSnapshotBackup(workspaceId: string, sourceId:
   const response = await fetch(`${API_URL}${path}`, { headers, cache: "no-store" });
   if (!response.ok) {
     if (response.status === 413) throw new Error("This version exceeds the bounded 8 MiB local export limit.");
-    if (response.status === 409) throw new Error("The retained snapshot bytes are missing, inconsistent, or not in the configured local store. No archive was produced.");
+    if (response.status === 409) throw new Error("The retained snapshot bytes are missing, inconsistent, or not in its authorized retained store. No archive was produced.");
     if (response.status === 401 || response.status === 403 || response.status === 404) throw new Error("The version or owner-only backup action is unavailable.");
     throw new Error("The snapshot backup could not be prepared.");
   }
@@ -459,8 +459,9 @@ export async function createPostgresSource(input: {
   });
 }
 
-export async function capturePostgresSource(sourceId: string, workspaceId: string, token?: string | null) {
-  return apiFetch<{ job_id: string; status: string; source_id: string }>(`/api/v1/metrictrace/sources/${encodeURIComponent(sourceId)}/captures?workspace_id=${encodeURIComponent(workspaceId)}`, token, {
+export async function capturePostgresSource(sourceId: string, workspaceId: string, token?: string | null, requestId?: string) {
+  const request = requestId ? `&request_id=${encodeURIComponent(requestId)}` : "";
+  return apiFetch<{ job_id: string; status: string; source_id: string }>(`/api/v1/metrictrace/sources/${encodeURIComponent(sourceId)}/captures?workspace_id=${encodeURIComponent(workspaceId)}${request}`, token, {
     method: "POST",
   });
 }

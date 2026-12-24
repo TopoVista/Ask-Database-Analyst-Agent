@@ -26,7 +26,8 @@ from app.config import get_settings
 from app.domain.attribution import four_way_attribution
 from app.infrastructure.capture import CaptureLimits, CaptureTable, PostgresSnapshotCapture
 from app.infrastructure.storage import LocalParquetStorage
-from app.infrastructure.storage.snapshot_store import snapshot_store_from_settings
+from app.infrastructure.storage.snapshot_store import LocalSnapshotStore, snapshot_store_from_settings
+from app.infrastructure.storage import durable_small
 from app.services.connection_service import ConnectionService
 from app.models.metrictrace import (
     ContractEvaluation,
@@ -474,7 +475,7 @@ class MetricTraceService:
         ))).scalars().first()
         if existing:
             return self._lineage_snapshot_read(existing)
-        store = snapshot_store_from_settings(get_settings())
+        store = await self._store_for_version(workspace.id, dataset)
         try:
             manifest = json.loads(store.read(workspace.id, dataset.manifest_uri))
         except (OSError, ValueError, json.JSONDecodeError) as exc:
@@ -734,9 +735,17 @@ class MetricTraceService:
         tables: list[CaptureTable],
         schedule_seconds: int | None = None,
         cdc_ingestion_enabled: bool = False,
+        durable_small_store: bool = False,
     ) -> MetricSource:
         """Register a source without copying its credentials into MetricTrace metadata."""
-        workspace = await self._workspace_writer(user, workspace_id)
+        workspace = await (self._workspace_owner(user, workspace_id) if durable_small_store else self._workspace_writer(user, workspace_id))
+        if durable_small_store:
+            if not get_settings().metrictrace_small_durable_capture_enabled:
+                raise ValueError("Small durable capture is disabled by the operator.")
+            if schedule_seconds is not None or cdc_ingestion_enabled:
+                raise ValueError("Small durable sources support only explicit manual captures.")
+            if len(tables) > durable_small.MAX_TABLES:
+                raise ValueError("A small durable source selects at most sixteen tables.")
         connection = await ConnectionService(self.db).get_connection(connection_id, user.id)
         if connection is None or connection.db_type.lower() not in {"postgres", "postgresql"}:
             raise LookupError("A readable PostgreSQL connection is required.")
@@ -757,6 +766,7 @@ class MetricTraceService:
                 "tables": [{"schema": table.schema, "table": table.table, "valid_from_column": table.valid_from_column, "valid_to_column": table.valid_to_column} for table in tables],
                 "schedule_seconds": schedule_seconds,
                 "cdc_ingestion_enabled": cdc_ingestion_enabled,
+                **({"durable_small_store": True} if durable_small_store else {}),
             },
             capture_status="ready",
             capabilities={"consistent_snapshot": "postgresql_repeatable_read"},
@@ -939,6 +949,7 @@ class MetricTraceService:
             "row_count": version.row_count,
             "byte_size": version.byte_size,
             "consistency_level": version.consistency_level,
+            "storage_backend": version.storage_backend or "legacy_unspecified",
         }
 
     async def export_local_dataset_version(self, user: User, workspace_id: UUID, source_id: UUID, version_id: UUID) -> bytes:
@@ -954,6 +965,14 @@ class MetricTraceService:
         if row is None:
             raise LookupError("Ready snapshot not found in this workspace")
         version, source = row
+        if version.storage_backend == durable_small.BACKEND:
+            try:
+                prepared = await durable_small.load_objects(self.db, workspace_id, version)
+                return durable_small.archive_objects(workspace_id, version, prepared)
+            except durable_small.DurableSnapshotError as exc:
+                raise SnapshotExportUnavailable("Retained durable snapshot evidence is unavailable or invalid.") from exc
+        if version.storage_backend is not None:
+            raise SnapshotExportUnavailable("Unknown retained snapshot storage policy.")
         settings = get_settings()
         if source.source_type == "postgresql" and settings.historical_storage_backend != "local":
             raise SnapshotExportUnavailable("PostgreSQL snapshot export is available only for the configured local store.")
@@ -995,18 +1014,16 @@ class MetricTraceService:
         if set(owned_versions) != {old_version_id, new_version_id}:
             raise LookupError("One or more dataset versions are unavailable in this workspace")
 
-        settings = get_settings()
-        store = snapshot_store_from_settings(settings)
         with tempfile.TemporaryDirectory(prefix="metrictrace-diff-") as raw_temp:
             temp_dir = Path(raw_temp)
             old_path, old_identity = self._materialize_diff_object(
-                store, workspace.id, owned_versions[old_version_id], old_table, temp_dir, "old"
+                await self._store_for_version(workspace.id, owned_versions[old_version_id]), workspace.id, owned_versions[old_version_id], old_table, temp_dir, "old"
             )
             # If the caller selected only one capture table, compare the same
             # table identity in the newer snapshot by default.
             effective_new_table = new_table or old_table
             new_path, new_identity = self._materialize_diff_object(
-                store, workspace.id, owned_versions[new_version_id], effective_new_table, temp_dir, "new"
+                await self._store_for_version(workspace.id, owned_versions[new_version_id]), workspace.id, owned_versions[new_version_id], effective_new_table, temp_dir, "new"
             )
             report = compare_datasets(
                 str(old_path),
@@ -1051,7 +1068,7 @@ class MetricTraceService:
         version = version_result.scalars().first()
         if version is None:
             raise LookupError("Dataset version is unavailable in this workspace")
-        store = snapshot_store_from_settings(get_settings())
+        store = await self._store_for_version(workspace.id, version)
         with tempfile.TemporaryDirectory(prefix="metrictrace-regression-") as raw_temp:
             temp_dir = Path(raw_temp)
             dataset_path, table_identity = self._materialize_diff_object(
@@ -1089,7 +1106,7 @@ class MetricTraceService:
         version = version_result.scalars().first()
         if version is None:
             raise LookupError("Dataset version is unavailable in this workspace")
-        store = snapshot_store_from_settings(get_settings())
+        store = await self._store_for_version(workspace.id, version)
         with tempfile.TemporaryDirectory(prefix="metrictrace-join-audit-") as raw_temp:
             temp_dir = Path(raw_temp)
             datasets, table_identities = self._materialize_join_objects(store, workspace.id, version, temp_dir)
@@ -1182,7 +1199,7 @@ class MetricTraceService:
         ).scalars().first()
         if version is None:
             raise LookupError("Dataset version is unavailable in this workspace")
-        store = snapshot_store_from_settings(get_settings())
+        store = await self._store_for_version(workspace.id, version)
         try:
             with tempfile.TemporaryDirectory(prefix="metrictrace-contract-") as raw_temp:
                 temp_dir = Path(raw_temp)
@@ -1295,7 +1312,7 @@ class MetricTraceService:
         ))).scalars().first()
         if dataset is None:
             raise LookupError("Dataset version is unavailable in this workspace")
-        store = snapshot_store_from_settings(get_settings())
+        store = await self._store_for_version(workspace.id, dataset)
         with tempfile.TemporaryDirectory(prefix="metrictrace-shadow-") as raw_temp:
             temp_dir = Path(raw_temp)
             path, identity = self._materialize_diff_object(store, workspace.id, dataset, table, temp_dir, "dataset")
@@ -1582,6 +1599,15 @@ class MetricTraceService:
             "report": evaluation.report,
             "created_at": evaluation.created_at.isoformat(),
         }
+
+    async def _store_for_version(self, workspace_id: UUID, version: DatasetVersion):
+        if version.storage_backend == durable_small.BACKEND:
+            prepared = await durable_small.load_objects(self.db, workspace_id, version)
+            return durable_small.ReadOnlyDurableStore(workspace_id, prepared)
+        if version.storage_backend is not None:
+            raise durable_small.DurableSnapshotError("Snapshot storage provenance is unsupported.")
+        # Existing null provenance must retain its pre-upgrade resolver.
+        return snapshot_store_from_settings(get_settings())
 
     @staticmethod
     def _read_verified_snapshot_manifest(
@@ -1894,7 +1920,7 @@ class MetricTraceService:
         await self.db.flush()
         return enqueued
 
-    async def enqueue_postgres_capture(self, user: User, workspace_id: UUID, source_id: UUID):
+    async def enqueue_postgres_capture(self, user: User, workspace_id: UUID, source_id: UUID, request_id: UUID | None = None):
         """Queue a user-authorized capture; credentials never enter the job payload."""
         await self._workspace_writer(user, workspace_id)
         result = await self.db.execute(
@@ -1907,6 +1933,25 @@ class MetricTraceService:
         source = result.scalars().first()
         if source is None or source.connection_id is None:
             raise LookupError("PostgreSQL source not found")
+        durable = source.capture_config.get("durable_small_store") is True
+        if durable:
+            await self._workspace_owner(user, workspace_id)
+            source = await self.db.get(MetricSource, source_id, with_for_update=True, populate_existing=True)
+            if request_id is None:
+                raise ValueError("Small durable captures require a stable request ID.")
+            idempotency_key=f"snapshot-capture:{source.id}:{request_id}"
+            existing=(await self.db.execute(select(DurableJob).where(DurableJob.workspace_id==workspace_id,
+                DurableJob.idempotency_key==idempotency_key))).scalars().first()
+            if existing is not None:
+                if existing.job_type!="SNAPSHOT_CAPTURE" or existing.input_payload!={"source_id":str(source.id),"durable_small_store":True}:
+                    raise ValueError("Capture request identity conflicts with a retained job.")
+                return existing
+            if not get_settings().metrictrace_small_durable_capture_enabled:
+                raise ValueError("Small durable capture is disabled by the operator.")
+            if source.capture_status in {"queued", "capturing"}:
+                raise ValueError("This source already has a capture in progress.")
+        else:
+            idempotency_key=f"snapshot-capture:{source.id}:{uuid.uuid4()}"
         connection = await ConnectionService(self.db).get_connection(source.connection_id, user.id)
         if connection is None or not connection.is_active:
             raise LookupError("The source connection is unavailable.")
@@ -1914,9 +1959,9 @@ class MetricTraceService:
         job = await DurableJobQueue(self.db, get_settings().metrictrace_job_lease_seconds).enqueue(
             workspace_id,
             "SNAPSHOT_CAPTURE",
-            {"source_id": str(source.id)},
-            f"snapshot-capture:{source.id}:{uuid.uuid4()}",
-            max_attempts=3,
+            {"source_id": str(source.id), **({"durable_small_store": True} if durable else {})},
+            idempotency_key,
+            max_attempts=1 if durable else 3,
         )
         await self.db.flush()
         self._record_audit(
@@ -1925,7 +1970,11 @@ class MetricTraceService:
         )
         return job
 
-    async def execute_postgres_capture(self, workspace_id: UUID, source_id: UUID) -> DatasetVersion:
+    async def execute_postgres_capture(
+        self, workspace_id: UUID, source_id: UUID, *, job_id: UUID | None = None,
+        queue: DurableJobQueue | None = None, worker_id: str = "", fencing_token: int = 0,
+        expected_durable: bool = False,
+    ) -> DatasetVersion:
         """Worker-only capture execution after API authorization and queue fencing.
 
         The source read happens after committing the short metadata state update,
@@ -1949,6 +1998,17 @@ class MetricTraceService:
         configured_tables = [CaptureTable(**entry) for entry in source.capture_config.get("tables", [])]
         if not configured_tables:
             raise ValueError("The source has no selected tables.")
+        durable = source.capture_config.get("durable_small_store") is True
+        if durable != expected_durable:
+            raise durable_small.DurableSnapshotError("Capture storage policy does not match the authorized job.")
+        if durable:
+            if not get_settings().metrictrace_small_durable_capture_enabled or job_id is None or queue is None:
+                raise durable_small.DurableSnapshotError("Small durable capture is disabled or not job-bound.")
+            authoritative = await queue._owned(job_id, worker_id, fencing_token)
+            if authoritative.workspace_id != workspace_id or authoritative.job_type != "SNAPSHOT_CAPTURE" or authoritative.input_payload.get("source_id") != str(source_id) or authoritative.input_payload.get("durable_small_store") is not True:
+                raise durable_small.DurableSnapshotError("Durable capture job binding is invalid.")
+            if authoritative.attempt_count != 1:
+                raise durable_small.DurableSnapshotError("Interrupted capture cannot recreate its historical source version. Start a new explicit capture.")
         connection_string = ConnectionService(self.db).build_connection_string(connection)
         source.capture_status = "capturing"
         await self.db.commit()
@@ -1961,15 +2021,29 @@ class MetricTraceService:
             max_bytes=settings.metrictrace_capture_max_bytes,
             timeout_seconds=settings.metrictrace_capture_timeout_seconds,
         )
-        try:
-            snapshot = await PostgresSnapshotCapture(snapshot_store_from_settings(settings), limits).capture(
-                connection_string, workspace_id, source.id, configured_tables
-            )
-        except Exception:
-            # This starts a new, short metadata transaction after source I/O.
-            source.capture_status = "failed"
-            await self.db.commit()
-            raise
+        prepared = None
+        if durable:
+            # Capture streams only to an isolated temporary local directory.
+            # Source read completes before any quota lock or metadata publication.
+            limits = CaptureLimits(batch_rows=min(limits.batch_rows,256),max_tables=min(limits.max_tables,durable_small.MAX_TABLES),
+                max_rows=min(limits.max_rows,durable_small.MAX_ROWS),max_bytes=min(limits.max_bytes,durable_small.MAX_SNAPSHOT-durable_small.MAX_MANIFEST),
+                timeout_seconds=limits.timeout_seconds)
+            with tempfile.TemporaryDirectory(prefix="metrictrace-durable-stage-") as staging:
+                store = LocalSnapshotStore(staging)
+                snapshot = await PostgresSnapshotCapture(store,limits).capture(connection_string,workspace_id,source.id,configured_tables)
+                prepared = durable_small.staged_snapshot(store,workspace_id,source.id,snapshot,configured_tables)
+            # Recheck authoritative lease *after* source I/O. No publication on
+            # an expired fence; queue.succeed will verify again before commit.
+            await queue._owned(job_id,worker_id,fencing_token)
+        else:
+            try:
+                snapshot = await PostgresSnapshotCapture(snapshot_store_from_settings(settings), limits).capture(
+                    connection_string, workspace_id, source.id, configured_tables
+                )
+            except Exception:
+                source.capture_status = "failed"
+                await self.db.commit()
+                raise
 
         parent_result = await self.db.execute(
             select(DatasetVersion.id)
@@ -1989,9 +2063,16 @@ class MetricTraceService:
             temporal_summary={"source_snapshot": "postgresql_mvcc", "tables": [{"schema": item["schema"], "table": item["table"], "valid_time": item.get("valid_time")} for item in snapshot.schema["tables"]]},
             consistency_level="postgresql_repeatable_read",
             status="ready",
+            **({"storage_backend":durable_small.BACKEND,"capture_job_id":job_id} if durable else {}),
         )
         source.capture_status = "ready"
         self.db.add(version)
+        if durable:
+            await self.db.flush()
+            await durable_small.publish_objects(self.db,workspace_id,version,prepared)
+            # The worker commits DatasetVersion, blob objects, both quota
+            # reservations, source state and fenced successful job together.
+            return version
         await self.db.commit()
         await self.db.refresh(version)
         return version
@@ -2240,7 +2321,7 @@ class MetricTraceService:
         """
         started = time.perf_counter()
         if source_type == "postgresql":
-            store = snapshot_store_from_settings(get_settings())
+            store = await self._store_for_version(workspace_id, version)
             with tempfile.TemporaryDirectory(prefix="metrictrace-replay-") as raw_temp:
                 temp_dir = Path(raw_temp)
                 try:

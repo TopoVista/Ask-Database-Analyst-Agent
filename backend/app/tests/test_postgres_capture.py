@@ -92,7 +92,7 @@ async def test_capture_uses_one_readonly_repeatable_read_snapshot_and_verified_i
     manifest = store.read_manifest(workspace_id, result.manifest_key)
     assert connection.events[:3] == [
         "transaction:start:repeatable_read:readonly",
-        "SELECT txid_current_snapshot()",
+        "SELECT txid_current_snapshot()::text",
         "SELECT CURRENT_TIMESTAMP",
     ]
     assert connection.events[3] == "SELECT set_config('statement_timeout', $1, true)"

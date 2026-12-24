@@ -5,6 +5,8 @@ import asyncio
 from uuid import UUID
 
 from app.models.database import get_sessionmaker
+from app.models.metrictrace import MetricSource
+from app.infrastructure.storage.durable_small import DurableSnapshotError
 from app.services.job_queue import DurableJobQueue, StaleLeaseError
 from app.services.metrictrace_service import MetricTraceService
 from app.workers.runner import Worker
@@ -57,8 +59,13 @@ class MetricTraceWorker(Worker):
                             fencing_token,
                         )
                     elif job_type == "SNAPSHOT_CAPTURE":
-                        version = await MetricTraceService(db).execute_postgres_capture(workspace_id, UUID(payload["source_id"]))
+                        version = await MetricTraceService(db).execute_postgres_capture(workspace_id, UUID(payload["source_id"]),
+                            job_id=job_id,queue=queue,worker_id=self.worker_id,fencing_token=fencing_token,
+                            expected_durable=payload.get("durable_small_store") is True)
                         result = {"dataset_version_id": str(version.id), "row_count": version.row_count, "byte_size": version.byte_size}
+                        if version.storage_backend is not None:
+                            result["storage_backend"] = version.storage_backend
+                            result["manifest_sha256"] = version.content_hash
                     elif job_type == "INCIDENT_NOTIFICATION":
                         result = await MetricTraceService(db).execute_incident_notification(
                             workspace_id,
@@ -75,8 +82,18 @@ class MetricTraceWorker(Worker):
                 except StaleLeaseError:
                     await db.rollback()
                 except Exception as exc:
-                    await queue.fail(job_id, self.worker_id, fencing_token, "transient", str(exc))
-                    await db.commit()
+                    if job_type == "SNAPSHOT_CAPTURE" and (payload.get("durable_small_store") is True or isinstance(exc,DurableSnapshotError)):
+                        # Roll back any partially reserved quota, inserted version
+                        # or bytes before writing the authoritative failure.
+                        await db.rollback()
+                        await queue.fail(job_id,self.worker_id,fencing_token,"permanent","Small durable capture was not published.")
+                        source=await db.get(MetricSource,UUID(payload["source_id"]))
+                        if source and source.workspace_id==workspace_id and source.capture_config.get("durable_small_store") is True:
+                            source.capture_status="failed"
+                        await db.commit()
+                    else:
+                        await queue.fail(job_id,self.worker_id,fencing_token,"transient",str(exc))
+                        await db.commit()
             return True
         except BaseException:
             primary_error = True

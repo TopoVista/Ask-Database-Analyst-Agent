@@ -115,7 +115,7 @@ class DurableJobQueue:
         await self.db.flush()
 
     async def _owned(self, job_id: UUID, worker_id: str, fencing_token: int) -> DurableJob:
-        job = await self.db.get(DurableJob, job_id, with_for_update=True)
+        job = await self.db.get(DurableJob, job_id, with_for_update=True, populate_existing=True)
         now = utcnow()
         expires_at = job.lease_expires_at if job else None
         # SQLite returns naive timestamps even for timezone-aware columns;
