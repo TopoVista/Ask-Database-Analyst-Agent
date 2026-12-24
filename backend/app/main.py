@@ -27,6 +27,7 @@ from app.models.database import dispose_engine, get_engine
 from app.models.metrictrace import DurableJob, RuntimeHeartbeat
 from app.workers.metrictrace import MetricTraceWorker
 from app.workers.scheduler import MetricTraceScheduler
+from app.workers.supervision import supervise_background_loop
 
 settings = get_settings()
 logger = structlog.get_logger(__name__)
@@ -42,16 +43,8 @@ def _build_revision() -> str:
     return "unknown"
 
 
-async def _supervise_background_loop(name: str, run_forever) -> None:
-    """Keep a bounded in-process queue loop alive after recoverable failures."""
-    while True:
-        try:
-            await run_forever()
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("metrictrace_background_loop_failed", loop=name)
-            await asyncio.sleep(5)
+async def _supervise_background_loop(name: str, run_once, success_delay) -> None:
+    await supervise_background_loop(name, run_once, logger, success_delay=success_delay)
 
 
 @asynccontextmanager
@@ -67,11 +60,11 @@ async def lifespan(_: FastAPI):
         # polls, so HTTP handlers remain on the same bounded event loop.
         background_tasks = [
             asyncio.create_task(
-                _supervise_background_loop("worker", MetricTraceWorker().run_forever),
+                _supervise_background_loop("worker", MetricTraceWorker().run_once, lambda claimed: 0 if claimed else settings.metrictrace_worker_idle_seconds),
                 name="metrictrace-worker",
             ),
             asyncio.create_task(
-                _supervise_background_loop("scheduler", MetricTraceScheduler().run_forever),
+                _supervise_background_loop("scheduler", MetricTraceScheduler().run_once, lambda _: settings.metrictrace_scheduler_poll_seconds),
                 name="metrictrace-scheduler",
             ),
         ]

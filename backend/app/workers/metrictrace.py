@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 from uuid import UUID
 
 from app.models.database import get_sessionmaker
@@ -40,45 +39,53 @@ class MetricTraceWorker(Worker):
             await db.commit()
 
         heartbeat = asyncio.create_task(self._heartbeat(job_id, fencing_token))
-        async with get_sessionmaker()() as db:
-            queue = DurableJobQueue(db, self.lease_seconds)
-            try:
-                if job_type == "REPLAY_CELL_EXECUTION":
-                    result = await MetricTraceService(db).execute_queued_cell(UUID(payload["cell_id"]), queue, self.worker_id, fencing_token)
-                elif job_type == "METRIC_OBSERVATION_EXECUTION":
-                    result = await MetricTraceService(db).execute_scheduled_observation(
-                        job_id,
-                        UUID(payload["schedule_id"]),
-                        UUID(payload["definition_id"]),
-                        UUID(payload["dataset_version_id"]),
-                        queue,
-                        self.worker_id,
-                        fencing_token,
-                    )
-                elif job_type == "SNAPSHOT_CAPTURE":
-                    version = await MetricTraceService(db).execute_postgres_capture(workspace_id, UUID(payload["source_id"]))
-                    result = {"dataset_version_id": str(version.id), "row_count": version.row_count, "byte_size": version.byte_size}
-                elif job_type == "INCIDENT_NOTIFICATION":
-                    result = await MetricTraceService(db).execute_incident_notification(
-                        workspace_id,
-                        UUID(payload["incident_id"]),
-                        UUID(payload["target_id"]),
-                        str(payload["event"]),
-                    )
-                else:
-                    await queue.fail(job_id, self.worker_id, fencing_token, "permanent", f"Unsupported job type {job_type}")
+        primary_error = False
+        try:
+            async with get_sessionmaker()() as db:
+                queue = DurableJobQueue(db, self.lease_seconds)
+                try:
+                    if job_type == "REPLAY_CELL_EXECUTION":
+                        result = await MetricTraceService(db).execute_queued_cell(UUID(payload["cell_id"]), queue, self.worker_id, fencing_token)
+                    elif job_type == "METRIC_OBSERVATION_EXECUTION":
+                        result = await MetricTraceService(db).execute_scheduled_observation(
+                            job_id,
+                            UUID(payload["schedule_id"]),
+                            UUID(payload["definition_id"]),
+                            UUID(payload["dataset_version_id"]),
+                            queue,
+                            self.worker_id,
+                            fencing_token,
+                        )
+                    elif job_type == "SNAPSHOT_CAPTURE":
+                        version = await MetricTraceService(db).execute_postgres_capture(workspace_id, UUID(payload["source_id"]))
+                        result = {"dataset_version_id": str(version.id), "row_count": version.row_count, "byte_size": version.byte_size}
+                    elif job_type == "INCIDENT_NOTIFICATION":
+                        result = await MetricTraceService(db).execute_incident_notification(
+                            workspace_id,
+                            UUID(payload["incident_id"]),
+                            UUID(payload["target_id"]),
+                            str(payload["event"]),
+                        )
+                    else:
+                        await queue.fail(job_id, self.worker_id, fencing_token, "permanent", f"Unsupported job type {job_type}")
+                        await db.commit()
+                        return True
+                    await queue.succeed(job_id, self.worker_id, fencing_token, result)
                     await db.commit()
-                    return True
-                await queue.succeed(job_id, self.worker_id, fencing_token, result)
-                await db.commit()
-            except StaleLeaseError:
-                await db.rollback()
-            except Exception as exc:
-                await queue.fail(job_id, self.worker_id, fencing_token, "transient", str(exc))
-                await db.commit()
-            finally:
-                heartbeat.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await heartbeat
+                except StaleLeaseError:
+                    await db.rollback()
+                except Exception as exc:
+                    await queue.fail(job_id, self.worker_id, fencing_token, "transient", str(exc))
+                    await db.commit()
             return True
-
+        except BaseException:
+            primary_error = True
+            raise
+        finally:
+            # Covers session creation, __aenter__, body and __aexit__. Gather
+            # consumes task cancellation without swallowing cancellation of
+            # the worker itself. Never replace the primary failure.
+            heartbeat.cancel()
+            outcome, = await asyncio.gather(heartbeat, return_exceptions=True)
+            if isinstance(outcome, Exception) and not primary_error:
+                raise outcome
