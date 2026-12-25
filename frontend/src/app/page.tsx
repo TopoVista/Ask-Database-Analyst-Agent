@@ -66,7 +66,7 @@ export default function LandingPage() {
           <figure className="min-w-0 rounded-[8px] border border-border bg-panel p-3 sm:p-5">
             <figcaption className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
               <div><p className="font-mono text-[11px] uppercase tracking-widest text-muted-fg">Fictional completed Monday · paid revenue</p><p className="mt-2 text-sm font-medium">Original to corrected report</p></div>
-              <p className="rounded border border-accent/30 bg-accent/10 px-2 py-1 text-[11px] font-medium text-accent">Synthetic fixture</p>
+              <p className="rounded border border-accent/30 bg-accent/10 px-2 py-1 text-[11px] font-medium text-accent">Synthetic example · fixed values</p>
             </figcaption>
             <div className="py-5"><p className="flex flex-wrap items-baseline gap-2 font-mono text-2xl font-semibold tabular-nums sm:text-3xl"><Amount id="headline_a" value={A} /><span aria-label="to" className="text-muted-fg">→</span><Amount id="headline_d" value={D} /></p><p className="mt-2 flex flex-wrap items-baseline gap-2 text-sm text-fg-secondary"><Amount id="total_change" value={delta} className="font-mono font-semibold text-danger" /><span>({declinePercent}% lower)</span></p></div>
             <table aria-label="Four controlled replay cells; values in lakh INR" className="w-full table-fixed border-collapse rounded text-left">
@@ -86,7 +86,7 @@ export default function LandingPage() {
             <article className="rounded-[6px] border border-border bg-panel p-4 sm:p-6"><h3 className="text-base font-semibold">Additive decomposition</h3><p className="mt-1 text-xs text-muted-fg">Relative to the original data and definition.</p><dl className="mt-3"><EffectRow id="data_effect" label="Data effect (C − A)" value={attribution.data_effect}/><EffectRow id="definition_effect" label="Definition effect (B − A)" value={attribution.definition_effect}/><EffectRow id="interaction_effect" label="Interaction (D − C − B + A)" value={attribution.interaction_effect}/><EffectRow id="additive_total" label="Total (D − A)" value={delta}/></dl></article>
             <article className="rounded-[6px] border border-border bg-panel p-4 sm:p-6"><h3 className="text-base font-semibold">Symmetric allocation</h3><p className="mt-1 text-xs text-muted-fg">Half of the interaction assigned to each driver.</p><dl className="mt-3"><EffectRow id="data_contribution" label="Data contribution" value={symmetric.data_contribution} share={Math.abs(symmetric.data_contribution / delta) * 100}/><EffectRow id="definition_contribution" label="Definition contribution" value={symmetric.definition_contribution} share={Math.abs(symmetric.definition_contribution / delta) * 100}/><EffectRow id="symmetric_total" label="Total (D − A)" value={delta}/></dl></article>
           </div>
-          <p className="mt-4 text-xs leading-5 text-muted-fg">These arithmetic effects explain the controlled fixture, not economic causality or a business forecast.</p>
+          <p className="mt-4 text-xs leading-5 text-muted-fg">Attribution describes this replay under the selected snapshots and definitions. It is not proof of business causation or a business forecast.</p>
         </section>
 
         <section aria-labelledby="workflow" className="py-12 sm:py-16">

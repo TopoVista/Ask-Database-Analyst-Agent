@@ -34,3 +34,10 @@ test('landing scope and real CTA are explicit, with accessible matrix semantics'
   assert.match(html,/depend on operator configuration, permissions and available services/);
   assert.doesNotMatch(html,/70\.9%|28\.4%|0\.7%|every answer cites|monitors metric contracts automatically/i);
 });
+
+test('fixed values and attribution disclaimer are explicit without altering the sample link',()=>{
+  const html=render();
+  assert.match(html,/Synthetic example · fixed values/);
+  assert.match(html,/not proof of business causation/);
+  assert.match(html,/href="\/sample\/index\.html"/);
+});
