@@ -24,9 +24,9 @@ function UserAvatar() {
 }
 
 const PAGE_META: Record<string, { label: string; section: string }> = {
-  "/dashboard": { label: "New investigation", section: "Investigate" },
-  "/investigations": { label: "Investigations", section: "Investigate" },
-  "/history": { label: "History", section: "Investigate" },
+  "/dashboard": { label: "Chat", section: "Workspace" },
+  "/investigations": { label: "Investigation runs", section: "History" },
+  "/history": { label: "Query history", section: "History" },
   "/connections": { label: "Connections", section: "Data" },
   "/sources": { label: "Data sources", section: "Data" },
   "/schema": { label: "Schema", section: "Data" },
@@ -52,7 +52,7 @@ export function Header() {
   const meta =
     PAGE_META[pathname] ??
     (pathname.startsWith("/investigations/")
-      ? { label: "Investigation detail", section: "Investigate" }
+      ? { label: "Investigation detail", section: "History" }
       : { label: "MetricTrace", section: "Workspace" });
 
   return (
@@ -128,6 +128,7 @@ export function Header() {
                         <Link
                           key={href}
                           href={href}
+                          aria-current={active ? "page" : undefined}
                           onClick={() => setMobileOpen(false)}
                           className={cn(
                             "flex items-center gap-2.5 rounded-[4px] px-2.5 py-1.5 text-[13px] transition-colors",

@@ -234,6 +234,7 @@ export function QueryInput({
       {/* Footer: mode selector + plugins + operating mode */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3.5 py-2">
         <div className="flex flex-wrap items-center gap-2">
+          {onModeChange ? (
           <div className="flex items-center gap-1">
             <span className="mr-1.5 text-[11px] font-medium text-muted-fg">Mode</span>
             {MODE_LABELS.map((item) => (
@@ -253,6 +254,9 @@ export function QueryInput({
               </button>
             ))}
           </div>
+          ) : (
+            <span className="text-[12px] font-medium text-fg-secondary" title="The investigation selects available capabilities; some actions need confirmation.">Auto</span>
+          )}
           <span className="h-3.5 w-px bg-border" aria-hidden="true" />
           <PluginPicker disabled={disabled} />
         </div>

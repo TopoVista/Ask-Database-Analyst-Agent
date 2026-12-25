@@ -4,10 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import {
-  LayoutDashboard, History, Database, Sigma, FileSpreadsheet,
-  FlaskConical, Brain, BarChart3, GitCompareArrows, HardDrive,
-  ShieldCheck, GitMerge, ClipboardCheck, GitPullRequestArrow,
-  FileCheck2, FileSearch, Network, Siren, Activity, CalendarClock, ChevronLeft, ChevronRight, ChevronDown,
+  LayoutDashboard, History, Database, FileSpreadsheet, HardDrive,
+  FileSearch, ChevronLeft, ChevronRight, ChevronDown,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -34,62 +32,52 @@ export interface NavGroup {
 
 export const NAV_GROUPS: NavGroup[] = [
   {
-    id: "investigate",
-    label: "Investigate",
-    tagline: "Business investigations & history",
+    id: "chat",
+    label: "Chat",
+    tagline: "Ask about your business data",
     defaultOpen: true,
     items: [
       {
-        href: "/system-health",
-        label: "System Health",
-        icon: Activity,
-        color: "green",
-        tagline: "Inspect durable queue state",
-        what: "See authorized workspace queue aggregates, including pending, running, and failed jobs without exposing job payloads.",
-        example: "Check whether a queued snapshot is progressing",
-      },
-      {
-        href: "/observations",
-        label: "Observation Schedules",
-        icon: CalendarClock,
-        color: "green",
-        tagline: "Review ongoing metric checks",
-        what: "Review and disable authorized recurring metric observation schedules.",
-        example: "Confirm the weekly revenue observation is still active",
-      },
-      {
         href: "/dashboard",
-        label: "New investigation",
+        label: "Chat",
         icon: LayoutDashboard,
         color: "accent",
         tagline: "Ask a question or attach files",
         what: "Launch a multimodal business investigation from documents, datasets, or a connected database.",
         example: "\"Why did revenue drop in October?\"",
       },
+    ],
+  },
+  {
+    id: "history",
+    label: "History",
+    tagline: "Revisit your work",
+    defaultOpen: true,
+    items: [
+      {
+        href: "/history",
+        label: "Query history",
+        icon: History,
+        color: "blue",
+        tagline: "Reopen past question threads",
+        what: "Reopen a saved analytical session to inspect its question chain and recorded insight trail.",
+        example: "Re-check last week's churn analysis",
+      },
       {
         href: "/investigations",
-        label: "Investigations",
+        label: "Investigation runs",
         icon: FileSearch,
         color: "accent",
         tagline: "Structured investigation DAGs",
         what: "Create, run, and audit multi-stage business investigations with evidence-cited reports.",
         example: "Run a Q3 revenue variance investigation",
       },
-      {
-        href: "/history",
-        label: "Investigation history",
-        icon: History,
-        color: "blue",
-        tagline: "Browse past investigations",
-        what: "Every question and investigation is saved here. Reopen any session to inspect SQL, charts, and evidence.",
-        example: "Re-check last week's churn analysis",
-      },
     ],
   },
   {
-    id: "data",
-    label: "Data",
-    tagline: "Sources, snapshots & schemas",
+    id: "data-management",
+    label: "Data management",
+    tagline: "Connections, sources and datasets",
     defaultOpen: true,
     items: [
       {
@@ -103,7 +91,7 @@ export const NAV_GROUPS: NavGroup[] = [
       },
       {
         href: "/sources",
-        label: "Data Sources",
+        label: "Data sources",
         icon: HardDrive,
         color: "blue",
         tagline: "Capture immutable versions",
@@ -119,152 +107,11 @@ export const NAV_GROUPS: NavGroup[] = [
         what: "Upload tabular files and profile or query them without a hosted database.",
         example: "Upload a CSV of regional sales targets",
       },
-      {
-        href: "/schema",
-        label: "Schema",
-        icon: Sigma,
-        color: "blue",
-        tagline: "Browse table structures",
-        what: "Explore every table, column, and data type in your connected database.",
-        example: "Check which columns exist in the orders table",
-      },
-    ],
-  },
-  {
-    id: "reliability",
-    label: "Reliability",
-    tagline: "Verify numbers & SQL changes",
-    defaultOpen: false,
-    items: [
-      {
-        href: "/replay",
-        label: "Replay Lab",
-        icon: GitCompareArrows,
-        color: "purple",
-        tagline: "Four-way historical replay",
-        what: "Re-run historical versions and definitions to attribute whether data or SQL caused a shift.",
-        example: "Verify last quarter's MRR figure matches what was reported",
-      },
-      {
-        href: "/dataset-diff",
-        label: "Dataset Diff",
-        icon: GitCompareArrows,
-        color: "purple",
-        tagline: "Compare two snapshots",
-        what: "Compare two immutable versions of a dataset to find added, removed, or changed records.",
-        example: "Find which customer records changed after migration",
-      },
-      {
-        href: "/sql-regression",
-        label: "SQL Regression",
-        icon: ShieldCheck,
-        color: "purple",
-        tagline: "Gate SQL changes",
-        what: "Compare baseline and candidate SQL queries against immutable data with explicit thresholds.",
-        example: "Verify a revenue query rewrite returns the same totals",
-      },
-      {
-        href: "/join-audit",
-        label: "Join Auditor",
-        icon: GitMerge,
-        color: "purple",
-        tagline: "Catch fan-out & unmatched joins",
-        what: "Detects joins that cause row multiplication or data loss.",
-        example: "Check if joining orders to products is 1-to-1",
-      },
-      {
-        href: "/contracts",
-        label: "Contracts",
-        icon: ClipboardCheck,
-        color: "purple",
-        tagline: "Enforce data invariants",
-        what: "Define declarative data-quality rules and record verifiable PASS/FAIL evaluations.",
-        example: "Assert that daily revenue is non-negative",
-      },
-      {
-        href: "/shadow-runs",
-        label: "Shadow Runs",
-        icon: GitPullRequestArrow,
-        color: "purple",
-        tagline: "Gate & promote definitions",
-        what: "Shadow-test candidate metric definitions with required contracts before atomic promotion.",
-        example: "Shadow-test a new LTV calculation against the active one",
-      },
-      {
-        href: "/lineage",
-        label: "Lineage",
-        icon: Network,
-        color: "purple",
-        tagline: "Inspect metric dependencies",
-        what: "Traverse version-bound lineage graphs across source tables and metric definitions.",
-        example: "Trace which tables feed into the Revenue metric",
-      },
-    ],
-  },
-  {
-    id: "monitoring",
-    label: "Monitoring",
-    tagline: "Incidents & ongoing checks",
-    defaultOpen: false,
-    items: [
-      {
-        href: "/incidents",
-        label: "Incidents",
-        icon: Siren,
-        color: "green",
-        tagline: "Track metric anomalies",
-        what: "Manage evidence-bound metric incidents, transitions, and linked contract failures.",
-        example: "Investigate a sudden drop in conversion rate",
-      },
-    ],
-  },
-  {
-    id: "advanced",
-    label: "Advanced tools",
-    tagline: "Specialists, receipts & evals",
-    defaultOpen: false,
-    items: [
-      {
-        href: "/decision-receipts",
-        label: "Decision Receipts",
-        icon: FileCheck2,
-        color: "green",
-        tagline: "Verify decision evidence",
-        what: "Create and verify immutable integrity receipts for completed four-way replays.",
-        example: "Verify the evidence behind a pricing change",
-      },
-      {
-        href: "/simulation",
-        label: "Simulation",
-        icon: FlaskConical,
-        color: "green",
-        tagline: "Run \"what if\" scenarios",
-        what: "Project downstream impact of controlled parameter adjustments.",
-        example: "\"What if we raised prices by 10%?\"",
-      },
-      {
-        href: "/specialists",
-        label: "Specialists",
-        icon: Brain,
-        color: "green",
-        tagline: "Inspect domain capabilities",
-        what: "Invoke deterministic statistical, time-series, NLP, or ML specialists directly.",
-        example: "Run anomaly scan on recent order series",
-      },
-      {
-        href: "/evaluation",
-        label: "Evaluation",
-        icon: BarChart3,
-        color: "green",
-        tagline: "Benchmark accuracy",
-        what: "Score analytical accuracy across benchmark suites.",
-        example: "Verify deterministic investigation benchmarks",
-      },
     ],
   },
 ];
 
-const STORAGE_KEY = "metrictrace.sidebar.groups.v1";
+const STORAGE_KEY = "metrictrace.sidebar.chat.groups.v1";
 
 /* ─── Tooltip (portal, viewport-clamped) ─────────────────────────── */
 function NavTooltip({
@@ -380,12 +227,12 @@ export function Sidebar() {
       {/* Nav groups — independently scrollable */}
       <nav aria-label="Primary navigation" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-3">
         {NAV_GROUPS.map((group) => {
-          const isOpen = collapsed || Boolean(openGroups[group.id]);
+          const isOpen = group.id === "chat" || collapsed || Boolean(openGroups[group.id]);
           const hasActive = group.items.some((item) => item.href === pathname);
 
           return (
             <div key={group.id} className="mb-3">
-              {!collapsed && (
+              {!collapsed && group.id !== "chat" && (
                 <button
                   type="button"
                   onClick={() => toggleGroup(group.id)}
@@ -427,6 +274,8 @@ export function Sidebar() {
                       >
                         <Link
                           href={item.href}
+                          aria-current={active ? "page" : undefined}
+                          aria-label={collapsed ? item.label : undefined}
                           className={cn(
                             "group flex items-center gap-2.5 rounded-[4px] border-l-2 px-2.5 py-1.5 text-[13px] transition-colors duration-150",
                             active

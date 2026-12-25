@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ChevronDown, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { ChevronDown, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { listInvestigations } from "@/lib/api";
@@ -23,41 +23,14 @@ import { DocumentAttachmentsPanel } from "@/components/investigation/DocumentAtt
 import { ReplayConfirmationCard } from "./ReplayConfirmationCard";
 import { CapabilityRoutePanel } from "./CapabilityRoutePanel";
 import { PluginRecommendationPanel } from "./PluginRecommendationPanel";
-import { CapabilityExplorer } from "./CapabilityExplorer";
 import { SpecialistActivityPanel } from "./SpecialistActivityPanel";
 import { formatDate } from "@/lib/utils";
 
-const STARTER_WORKFLOWS = [
-  {
-    title: "Explain a metric change",
-    detail: "Diagnose revenue, margin, or volume shifts across periods.",
-    prompt: "Why did revenue change compared to the previous period?",
-    action: "prompt" as const,
-  },
-  {
-    title: "Verify a business report",
-    detail: "Attach a PDF to extract page-cited claims and check numbers.",
-    prompt: "Verify the numerical claims and metrics reported in this document.",
-    action: "attach" as const,
-  },
-  {
-    title: "Compare two datasets",
-    detail: "Inspect row-level additions, removals, and schema drift.",
-    href: "/dataset-diff",
-    action: "link" as const,
-  },
-  {
-    title: "Investigate a data discrepancy",
-    detail: "Run four-way historical replay to separate data from definition drift.",
-    href: "/replay",
-    action: "link" as const,
-  },
-  {
-    title: "Audit a SQL change",
-    detail: "Gate candidate queries against baseline metrics and contracts.",
-    href: "/sql-regression",
-    action: "link" as const,
-  },
+const STARTER_PROMPTS = [
+  { title: "Explain a revenue change", prompt: "Why did revenue change compared to the previous period?" },
+  { title: "Verify a report", prompt: "Verify the numerical claims and metrics reported in the attached document." },
+  { title: "Compare datasets", prompt: "Help compare two dataset versions and identify what changed. Tell me which inputs are needed." },
+  { title: "Investigate a metric discrepancy", prompt: "Investigate which data or metric definition changed. Propose a historical replay if appropriate." },
 ];
 
 export function ChatInterface() {
@@ -72,7 +45,6 @@ export function ChatInterface() {
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [promptValue, setPromptValue] = useState("");
   const [attachments, setAttachments] = useState<File[]>([]);
-  const [mode, setMode] = useState<InvestigationMode>("auto");
   const [activeRunKind, setActiveRunKind] = useState<"document" | "query" | null>(null);
 
   const recentInvestigations = useQuery({
@@ -218,8 +190,7 @@ export function ChatInterface() {
                 onRemoveAttachment={(index) =>
                   setAttachments((prev) => prev.filter((_, i) => i !== index))
                 }
-                mode={mode}
-                onModeChange={setMode}
+                mode="auto"
                 onAttachClick={() => setAttachModalOpen(true)}
                 attachActive={attachModalOpen}
               />
@@ -235,51 +206,18 @@ export function ChatInterface() {
               )}
             </section>
 
-            {/* Compact starter workflow rows */}
-            <section aria-label="Starter workflows" className="space-y-2">
-              <h2 className="text-[12px] font-medium text-muted-fg">Common workflows</h2>
-              <div className="divide-y divide-border rounded-[6px] border border-border bg-panel">
-                {STARTER_WORKFLOWS.map((wf) => {
-                  const inner = (
-                    <>
-                      <div className="min-w-0">
-                        <p className="text-[13.5px] font-medium text-fg">{wf.title}</p>
-                        <p className="mt-0.5 truncate text-[12.5px] text-muted-fg">{wf.detail}</p>
-                      </div>
-                      <ArrowRight className="h-4 w-4 shrink-0 text-muted-fg transition-transform group-hover:translate-x-0.5 group-hover:text-accent" />
-                    </>
-                  );
-
-                  if (wf.action === "link" && wf.href) {
-                    return (
-                      <Link
-                        key={wf.title}
-                        href={wf.href}
-                        className="group flex items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-panel-secondary"
-                      >
-                        {inner}
-                      </Link>
-                    );
-                  }
-
-                  return (
-                    <button
-                      key={wf.title}
-                      type="button"
-                      onClick={() => {
-                        if (wf.prompt) setPromptValue(wf.prompt);
-                        if (wf.action === "attach") setAttachModalOpen(true);
-                      }}
-                      className="group flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-panel-secondary"
-                    >
-                      {inner}
-                    </button>
-                  );
-                })}
+            <section aria-label="Starter prompts" className="space-y-3">
+              <h2 className="text-[12px] font-medium text-muted-fg">Try asking</h2>
+              <div className="flex flex-wrap gap-2">
+                {STARTER_PROMPTS.map((starter) => (
+                  <button key={starter.title} type="button" onClick={() => setPromptValue(starter.prompt)}
+                    className="min-h-10 rounded-lg border border-border bg-panel px-3 py-2 text-left text-[13px] font-medium text-fg-secondary hover:border-border-strong hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+                    {starter.title}
+                  </button>
+                ))}
               </div>
+              <p className="text-[12px] leading-5 text-muted-fg">Suggestions fill your draft. Some investigations need historical versions, additional inputs, or confirmation in the relevant workbench.</p>
             </section>
-
-            <CapabilityExplorer onDraftPrompt={setPromptValue} />
 
             {/* Real recent investigations (shown only when present) */}
             {recentItems.length > 0 && (
@@ -455,8 +393,7 @@ export function ChatInterface() {
                 onRemoveAttachment={(index) =>
                   setAttachments((prev) => prev.filter((_, i) => i !== index))
                 }
-                mode={mode}
-                onModeChange={setMode}
+                mode="auto"
                 onAttachClick={() => setAttachModalOpen(true)}
                 attachActive={attachModalOpen}
               />
