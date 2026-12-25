@@ -5,6 +5,7 @@ import { ArrowUp, FileText, Loader2, Paperclip, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatFileBytes, validateAttachment, validateAttachmentTotal } from "./PdfUploadButton";
 import { PluginPicker } from "./PluginPicker";
+import { LocalDictation } from "./LocalDictation";
 
 export type InvestigationMode = "auto" | "guided" | "expert";
 
@@ -51,6 +52,17 @@ export function QueryInput({
   const [dragging, setDragging] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const latestDraft = useRef(value);
+  latestDraft.current = value;
+  const dictationAllowed = useRef(true);
+  dictationAllowed.current = !disabled && !submitting;
+  const appendDictation = (text: string) => {
+    if (!dictationAllowed.current) return;
+    const prior = latestDraft.current;
+    const next = prior + (prior && !/\s$/.test(prior) ? " " : "") + text;
+    latestDraft.current = next;
+    setValue(next);
+  };
 
   const hasText = Boolean(value.trim());
   const hasFiles = attachments.length > 0;
@@ -71,6 +83,8 @@ export function QueryInput({
     if (!canSubmit) return;
     const trimmed = value.trim();
     const filesSnapshot = [...attachments];
+    dictationAllowed.current = false;
+    latestDraft.current = "";
     setValue("");
     if (textareaRef.current) textareaRef.current.style.height = "auto";
     setValidationError(null);
@@ -259,6 +273,7 @@ export function QueryInput({
           )}
           <span className="h-3.5 w-px bg-border" aria-hidden="true" />
           <PluginPicker disabled={disabled} />
+          <LocalDictation disabled={Boolean(disabled || submitting)} onTranscript={appendDictation} />
         </div>
 
         <div className="flex items-center gap-2 text-[12px] text-muted-fg">
