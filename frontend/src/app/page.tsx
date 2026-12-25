@@ -97,7 +97,7 @@ export default function LandingPage() {
           <div className="mt-8 flex flex-wrap items-start justify-between gap-4 rounded-[6px] border border-border p-4 sm:p-5"><div className="max-w-2xl"><h3 className="text-base font-semibold">Working with your own historical versions?</h3><p className="mt-2 text-sm leading-6 text-fg-secondary">The authenticated workspace exposes source registration, replay, receipts and health views. Actual capture, storage and scheduled or AI-assisted functions depend on operator configuration, permissions and available services.</p></div><Link href="/replay" className={secondary}>Open workspace</Link></div>
         </section>
       </main>
-      <footer className="border-t border-border"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5 text-xs text-muted-fg sm:px-6"><span>MetricTrace</span><span>Historical metric comparison · evidence review</span><a href={sampleHref} className="text-fg-secondary hover:underline">Synthetic sample</a></div></footer>
+      <footer className="border-t border-border"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5 text-xs text-muted-fg sm:px-6"><span>MetricTrace</span><span>Historical metric comparison · evidence review</span></div></footer>
     </div>
   );
 }
