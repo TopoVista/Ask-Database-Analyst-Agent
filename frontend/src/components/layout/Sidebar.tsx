@@ -192,7 +192,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       {
         href: "/dashboard",
-        label: "AI investigation",
+        label: "AI chat",
         icon: LayoutDashboard,
         color: "accent",
         tagline: "Ask a question or attach files",
@@ -201,7 +201,7 @@ export const NAV_GROUPS: NavGroup[] = [
       },
       {
         href: "/investigations",
-        label: "Investigations",
+        label: "Investigation runs",
         icon: FileSearch,
         color: "accent",
         tagline: "Structured investigation DAGs",
@@ -210,11 +210,11 @@ export const NAV_GROUPS: NavGroup[] = [
       },
       {
         href: "/history",
-        label: "Investigation history",
+        label: "Query history",
         icon: History,
         color: "blue",
-        tagline: "Browse past investigations",
-        what: "Every question and investigation is saved here. Reopen any session to inspect SQL, charts, and evidence.",
+        tagline: "Reopen past question threads",
+        what: "Reopen a saved analytical session to inspect its question chain and recorded insight trail.",
         example: "Re-check last week's churn analysis",
       },
       {
