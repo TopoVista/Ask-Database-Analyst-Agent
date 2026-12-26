@@ -22,17 +22,21 @@ function formatTimestamp(value: string | null) {
 
 export default function SystemHealthPage() {
   const { getToken, isLoaded, userId } = useAuth();
+  const canLoadWorkspace = isLoaded && Boolean(userId);
   const workspace = useQuery({
-    queryKey: ["metrictrace", "replay-workspace"],
+    queryKey: ["metrictrace", "replay-workspace", userId],
     queryFn: async () => getReplayWorkspace(await getToken()),
-    enabled: isLoaded && Boolean(userId),
+    enabled: canLoadWorkspace,
     retry: false,
   });
+  const workspaceId = canLoadWorkspace && !workspace.isError ? workspace.data?.workspace_id : undefined;
   const health = useQuery({
-    queryKey: ["metrictrace", "system-health", workspace.data?.workspace_id],
-    queryFn: async () =>
-      getSystemHealth(workspace.data!.workspace_id, await getToken()),
-    enabled: Boolean(workspace.data?.workspace_id),
+    queryKey: ["metrictrace", "system-health", userId, workspaceId],
+    queryFn: async () => {
+      if (!workspaceId) throw new Error("An authorized workspace is required.");
+      return getSystemHealth(workspaceId, await getToken());
+    },
+    enabled: Boolean(workspaceId),
     retry: false,
     refetchInterval: 15_000,
   });
@@ -43,12 +47,24 @@ export default function SystemHealthPage() {
     staleTime: 60_000,
   });
   const audit = useQuery({
-    queryKey: ["metrictrace", "audit-events", workspace.data?.workspace_id],
-    queryFn: async () => listWorkspaceAuditEvents(workspace.data!.workspace_id, 20, await getToken()),
-    enabled: Boolean(workspace.data?.workspace_id),
+    queryKey: ["metrictrace", "audit-events", userId, workspaceId],
+    queryFn: async () => {
+      if (!workspaceId) throw new Error("An authorized workspace is required.");
+      return listWorkspaceAuditEvents(workspaceId, 20, await getToken());
+    },
+    enabled: Boolean(workspaceId),
     retry: false,
   });
-  const queue = health.data?.queue;
+  function refresh() {
+    if (!canLoadWorkspace) return;
+    if (!workspaceId) {
+      void workspace.refetch();
+      return;
+    }
+    void health.refetch();
+    void audit.refetch();
+  }
+  const queue = workspaceId ? health.data?.queue : undefined;
   const components = health.data?.components ?? [];
   const cards = queue
     ? ([
@@ -79,12 +95,12 @@ export default function SystemHealthPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void health.refetch()}
-            disabled={health.isFetching}
+            onClick={refresh}
+            disabled={!canLoadWorkspace || workspace.isFetching || health.isFetching}
           >
             <RefreshCw
               className={
-                health.isFetching
+                workspace.isFetching || health.isFetching
                   ? "mr-1.5 h-3.5 w-3.5 animate-spin"
                   : "mr-1.5 h-3.5 w-3.5"
               }
@@ -114,12 +130,20 @@ export default function SystemHealthPage() {
         </CardContent>
       </Card>
 
-      {workspace.isLoading || health.isLoading ? (
+      {!isLoaded ? (
+        <Card><CardContent className="py-10 text-sm text-muted-fg" aria-busy="true">Loading account state…</CardContent></Card>
+      ) : !userId ? (
+        <Card><CardContent className="flex gap-2 py-5 text-sm text-muted-fg" role="status">Sign in to view authorized workspace queue state.</CardContent></Card>
+      ) : workspace.isLoading || health.isLoading ? (
         <Card>
           <CardContent className="py-10 text-sm text-muted-fg" aria-busy="true">
             Loading authorized queue state…
           </CardContent>
         </Card>
+      ) : workspace.isError ? (
+        <Card><CardContent className="flex gap-2 py-5 text-sm text-danger" role="alert"><CircleAlert className="h-4 w-4 shrink-0" />The authorized workspace could not be loaded. Refresh to retry workspace lookup; queue state is unknown.</CardContent></Card>
+      ) : !workspaceId ? (
+        <Card><CardContent className="flex gap-2 py-5 text-sm text-muted-fg" role="status">No authorized workspace was returned. Queue state is unknown.</CardContent></Card>
       ) : health.isError ? (
         <Card>
           <CardContent
@@ -238,7 +262,9 @@ export default function SystemHealthPage() {
             </CardContent>
           </Card>
         </>
-      ) : null}
+      ) : (
+        <Card><CardContent className="flex gap-2 py-5 text-sm text-danger" role="alert"><CircleAlert className="h-4 w-4 shrink-0" />The system health response did not include queue aggregates. Queue state is unknown.</CardContent></Card>
+      )}
     </section>
   );
 }
