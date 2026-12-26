@@ -19,9 +19,9 @@ for (const width of [320, 390, 768, 1440]) {
     if (width < 1024) await page.getByRole("button", { name: "Open navigation menu" }).click();
     const nav = page.getByRole("navigation", { name: "Primary navigation" });
     await expect(nav.getByRole("link", { name: "New investigation" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Replay Lab" })).toBeHidden();
+    await expect(nav.getByRole("link", { name: "Data Change Review" })).toBeVisible();
     await nav.getByText("Tools", { exact: true }).click();
-    await expect(nav.getByRole("link", { name: "Replay Lab" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Data Change Review" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "System Health" })).toBeVisible();
     if (width < 1024) {
       await page.keyboard.press("Escape");
