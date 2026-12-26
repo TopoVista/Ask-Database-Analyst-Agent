@@ -220,12 +220,14 @@ def resolve_chat_capabilities(
     for route in routes:
         if route["capability_id"] != "historical_replay":
             continue
-        if len(viable_sources) != 1 or len(viable_metrics) != 1:
+        if (len(viable_sources) != 1 or len(viable_metrics) != 1
+            or len(viable_sources[0]) != 2 or len(viable_metrics[0]) != 2):
             route["status"] = "needs_evidence_selection"
             route["reason"] = (
                 "Historical replay requires exactly one authorized source with two "
                 "immutable versions and one metric with two definitions for the "
-                "selected connection. Chat will not guess among alternatives."
+                "selected connection. Chat will not guess among alternatives, including "
+                "which pair to use when more versions are available."
             )
             continue
 
