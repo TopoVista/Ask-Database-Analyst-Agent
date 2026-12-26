@@ -47,6 +47,39 @@ _PLUGIN_SIGNALS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 
+
+def classify_drive_chat_intent(question: str) -> str | None:
+    """Recognize explicit Drive-source requests; never infer permission from wording.
+
+    Only bounded general file listing is supported by the existing connector.
+    Named-file searches, contents, cross-source and other operations abstain.
+    A bare reference to the Google Drive product is not itself a file request.
+    """
+    q = " ".join(question.casefold().split()).strip("?.!")
+    source = r"(?:(?:my|our|your|the) )?(?:google )?drive"
+    explicit = re.search(r"\b(?:my|our|your) (?:google )?drive\b|\b(?:in|on|from) " + source + r"\b|\b(?:google )?drive files?\b", q)
+    named = re.search(r"\bgoogle drive\b", q) and re.search(r"\b(?:files?|folders?|documents?|pdfs?|spreadsheets?|reports?|list|search|read|find|show|browse|open|summari[sz]e|upload|download|delete|move)\b", q)
+    if not explicit and not named:
+        return None
+    q = re.sub(r"^please ", "", q)
+    q = re.sub(r"(?:,)? please$", "", q).strip()
+    listing = (
+        r"(?:list|show(?: me)?|display) (?:the |all )?(?:files? (?:in|on|from) " + source + r"|" + source + r" files?)",
+        r"(?:what|which) (?:are the )?files? (?:are )?(?:in|on|from) " + source,
+        r"(?:what|which) files? (?:do i have|are there) (?:in|on) " + source,
+        r"(?:what is|what's) (?:in|on) " + source,
+    )
+    return "list" if any(re.fullmatch(pattern, q) for pattern in listing) else "unsupported"
+
+
+def format_drive_listing(items: list[dict[str, object]]) -> str:
+    """Display only bounded provider-returned names, never implied document contents."""
+    names = [" ".join(str(item.get("name", "")).split())[:160] for item in items[:5] if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip()]
+    if not names:
+        return "Google Drive returned no displayable file names in this bounded listing. This does not prove your whole Drive is empty. No file contents or SQL were queried."
+    return "Google Drive returned these file names (up to five, not a complete inventory):\n" + "\n".join(f"{i}. {name}" for i, name in enumerate(names, 1)) + "\nOnly bounded file metadata was retrieved; no file contents or SQL were queried."
+
+
 def plan_plugin_recommendations(
     question: str,
     *,

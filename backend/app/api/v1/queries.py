@@ -14,6 +14,8 @@ from app.schemas.auth import AuthenticatedUser
 from app.schemas.query import QueryRequest
 from app.services.connection_service import ConnectionService
 from app.services.chat_capability_router import (
+    classify_drive_chat_intent,
+    format_drive_listing,
     plan_plugin_recommendations,
     resolve_chat_capabilities,
 )
@@ -88,6 +90,34 @@ def build_plugin_evidence_prompt(question: str, plugin_contexts: list[dict]) -> 
 # is created after all env-vars / Settings validators have run.
 
 
+async def _answer_drive_chat(intent: str, enabled_plugins: list[str], user_id: UUID, db) -> str:
+    """Fail closed before SQL or unrelated connector access for Drive-only requests."""
+    if "gdrive" not in enabled_plugins:
+        return "Google Drive is off for this chat. Open Plugins, connect Google Drive if necessary, enable it for chat, and resend your request. No Drive files or SQL were queried."
+    if intent != "list":
+        return "This chat supports a bounded Google Drive file-name listing, not file contents, named-file searches, or mixed-source analysis. Ask 'List my Google Drive files', or attach the exact document for analysis. No Drive files or SQL were queried."
+    try:
+        service = PluginService(db)
+        catalog = await service.list_plugins(user_id)
+        drive = next((item for item in catalog if item.id == "gdrive"), None)
+        if drive is None or not drive.connected or "search_files" not in drive.capabilities:
+            return "Google Drive is not connected or its file-listing capability is unavailable. Open Plugins and check its connection, then retry. No Drive files or SQL were queried."
+        result = await service.execute_action(user_id, "gdrive", "search_files", {"query": "", "max_results": 5})
+        if not result.success or result.plugin_id != "gdrive" or result.action != "search_files":
+            return "Google Drive did not return a successful file listing. Check the connection and try again. No SQL was queried."
+        return format_drive_listing(result.items)
+    except Exception:
+        # Do not expose provider errors or credentials. Do not fall back to SQL.
+        return "Google Drive could not return file names. Check its connection and retry. No SQL was queried."
+
+
+def _drive_only_response(message: str) -> StreamingResponse:
+    async def events():
+        yield f"data: {json.dumps({'type': 'insight_token', 'data': {'token': message}})}\n\n"
+        yield f"data: {json.dumps({'type': 'done', 'data': {'connector_only': True, 'execution_time_ms': None}})}\n\n"
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
 @router.post("/run")
 async def run_query(
     request: QueryRequest,
@@ -95,6 +125,10 @@ async def run_query(
     db=Depends(get_db),
 ):
     user = await ensure_user(db, current_user)
+    drive_intent = classify_drive_chat_intent(request.question)
+    if drive_intent is not None:
+        message = await _answer_drive_chat(drive_intent, request.enabled_plugins, user.id, db)
+        return _drive_only_response(message)
     conn_service = ConnectionService(db)
     connection_string = await conn_service.get_decrypted_connection_string(request.connection_id, user.id)
     if not connection_string:

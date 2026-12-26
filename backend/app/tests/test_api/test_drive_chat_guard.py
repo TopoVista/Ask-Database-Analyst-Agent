@@ -1,0 +1,70 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+import json
+import pytest
+
+from app.services.chat_capability_router import classify_drive_chat_intent
+
+
+@pytest.mark.parametrize("prompt,expected", [
+    ("What files are in my Google Drive?", "list"),
+    ("What are the files in my Google Drive?", "list"),
+    ("Please show me Google Drive files, please.", "list"),
+    ("Which files do I have in Drive?", "list"),
+    ("List all files on our Drive", "list"),
+    ("What's in my Drive?", "list"),
+    ("Find the Q4 budget document in Google Drive", "unsupported"),
+    ("List my Google Drive files and email them", "unsupported"),
+    ("Summarize Google Drive PDF contents", "unsupported"),
+    ("What is the revenue in my Drive?", "unsupported"),
+    ("Delete files from my Drive", "unsupported"),
+    ("Which revenue drivers explain margin?", None),
+    ("Analyze the sales table by region", None),
+    ("How did Google Drive revenue grow?", None),
+    ("Summarize yesterday’s SQL report", None),
+])
+def test_explicit_drive_intents(prompt, expected):
+    assert classify_drive_chat_intent(prompt) == expected
+
+
+def events(response):
+    return [json.loads(line.removeprefix("data: ")) for line in response.text.splitlines() if line.startswith("data: ")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled,connected,successful,prompt,expected,expected_list,expected_action", [
+    ([], True, True, "List my Google Drive files", "off for this chat", 0, 0),
+    (["gmail"], True, True, "List my Drive files", "off for this chat", 0, 0),
+    (["gdrive"], True, True, "Read the budget PDF in Google Drive", "not file contents", 0, 0),
+    (["gdrive"], False, True, "List my Google Drive files", "not connected", 1, 0),
+    (["gdrive", "slack"], True, True, "What files are in my Google Drive?", "Budget.csv", 1, 1),
+    (["gdrive"], True, False, "List my Google Drive files", "could not return", 1, 1),
+])
+async def test_drive_branch_never_uses_sql_or_unrelated_plugins(client, monkeypatch, enabled, connected, successful, prompt, expected, expected_list, expected_action):
+    from app.api.v1 import queries
+    # No real database connection, provider or SQL engine used. Auth fixture uses local SQLite.
+    list_mock = AsyncMock(return_value=[SimpleNamespace(id="gdrive", connected=connected, capabilities=["search_files"])])
+    execute_mock = AsyncMock(return_value=SimpleNamespace(success=True, plugin_id="gdrive", action="search_files", items=[{"name":"Budget.csv","webViewLink":"https://private.invalid"}]))
+    if not successful:
+        execute_mock.side_effect = RuntimeError("provider secret must not leak")
+    monkeypatch.setattr(queries.PluginService, "list_plugins", list_mock)
+    monkeypatch.setattr(queries.PluginService, "execute_action", execute_mock)
+    connection_mock = AsyncMock(side_effect=AssertionError("No SQL connection lookup permitted"))
+    fetch_mock = AsyncMock(side_effect=AssertionError("No generic connector context permitted"))
+    monkeypatch.setattr(queries.ConnectionService, "get_decrypted_connection_string", connection_mock)
+    monkeypatch.setattr(queries.PluginService, "fetch_chat_context", fetch_mock)
+    monkeypatch.setattr(queries, "AgentPipeline", lambda: pytest.fail("No SQL pipeline permitted"))
+    response = await client.post("/api/v1/queries/run", json={"question":prompt,"connection_id":"not-a-db-id","enabled_plugins":enabled})
+    assert response.status_code == 200
+    ev = events(response)
+    assert [e["type"] for e in ev] == ["insight_token", "done"]
+    assert expected in ev[0]["data"]["token"]
+    assert "SQL were queried" in ev[0]["data"]["token"] or "SQL was queried" in ev[0]["data"]["token"]
+    assert "provider secret" not in response.text and "private.invalid" not in response.text
+    assert list_mock.await_count == expected_list
+    assert execute_mock.await_count == expected_action
+    connection_mock.assert_not_awaited()
+    fetch_mock.assert_not_awaited()
+    if expected_action:
+        _user, plugin_id, action, params = execute_mock.await_args.args
+        assert (plugin_id, action, params) == ("gdrive","search_files", {"query":"","max_results":5})
