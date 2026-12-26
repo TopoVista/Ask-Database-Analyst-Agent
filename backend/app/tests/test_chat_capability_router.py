@@ -114,3 +114,48 @@ def test_plugin_recommendation_never_repeats_an_enabled_source():
 
     assert recommendations == []
 
+
+
+def test_resolver_refuses_to_guess_a_pair_with_three_or_more_versions():
+    versions = [
+        {"id": f"v{i}", "source_id": "source-a", "source_name": "Orders", "connection_id": "connection-a", "captured_at": f"2026-01-0{i}T00:00:00Z", "content_hash": f"h{i}"}
+        for i in range(1, 4)
+    ]
+    definitions = [
+        {"id": f"d{i}", "metric_id": "metric-a", "metric_name": "Revenue", "version": str(i), "sql_hash": f"s{i}"}
+        for i in range(1, 4)
+    ]
+    for version_count, definition_count in ((3, 2), (2, 3), (3, 3)):
+        route = resolve_chat_capabilities(
+            "Run a historical replay for revenue",
+            connection_id="connection-a",
+            replay_options={"dataset_versions": versions[:version_count], "metric_definitions": definitions[:definition_count]},
+        )[0]
+        assert route["status"] == "needs_evidence_selection"
+        assert "resolved_inputs" not in route
+        assert "which pair" in route["reason"]
+
+def test_plugin_recommendations_do_not_treat_word_fragments_as_source_requests():
+    for question in (
+        "What drives revenue growth?",
+        "Which factors drive our gross margin?",
+        "Which driver categories explain margin?",
+        "How does recalendarization affect unit economics?",
+        "What is the targeting efficiency?",
+        "Summarize the multi-channelized attribution column.",
+    ):
+        assert plan_plugin_recommendations(question, plugins=[]) == []
+
+
+def test_plugin_recommendations_recognize_explicit_sources_plural_and_punctuation():
+    cases = {
+        "Compare launch dates from calendars and deployments.": {"gcalendar"},
+        "Review Google Drive PDFs, please.": {"gdrive"},
+        "Find the customer complaints in our inboxes.": {"gmail"},
+        "Forecasts and budgets are stored in spreadsheets.": {"gsheets"},
+        "Look at Slack incident threads.": {"slack"},
+        "Compare the runbooks and postmortems.": {"notion"},
+        "Find the CSV files in our Drive.": {"gdrive"},
+    }
+    for question, expected in cases.items():
+        assert {x["plugin_id"] for x in plan_plugin_recommendations(question, plugins=[])} == expected
