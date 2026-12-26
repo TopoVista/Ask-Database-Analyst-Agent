@@ -51,7 +51,7 @@ export function MessageBubble({ message }: { message: Message }) {
         </div>
 
         {/* Content */}
-        {isUser || message.isError ? (
+        {isUser || message.isError || message.plainText ? (
           <p className="whitespace-pre-wrap text-sm leading-7 text-fg/90">
             {message.content || (message.isStreaming ? "…" : "")}
           </p>

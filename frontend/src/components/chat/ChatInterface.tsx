@@ -26,6 +26,7 @@ import { PluginRecommendationPanel } from "./PluginRecommendationPanel";
 import { CapabilityExplorer } from "./CapabilityExplorer";
 import { SpecialistActivityPanel } from "./SpecialistActivityPanel";
 import { formatDate } from "@/lib/utils";
+import { classifyDriveChatIntent } from "@/lib/driveChat";
 
 const STARTER_WORKFLOWS = [
   {
@@ -62,8 +63,10 @@ const STARTER_WORKFLOWS = [
 
 export function ChatInterface() {
   const router = useRouter();
-  const { messages, addMessage, activeConnectionId } = useChatStore();
+  const { messages: storedMessages, addMessage, activeConnectionId } = useChatStore();
   const { getToken, isLoaded, userId } = useAuth();
+  // Drive result transcripts belong to the account that explicitly requested them.
+  const messages = storedMessages.filter((message) => !message.scopeOwnerId || (isLoaded && message.scopeOwnerId === userId));
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const shouldStickRef = useRef(true);
@@ -73,7 +76,7 @@ export function ChatInterface() {
   const [promptValue, setPromptValue] = useState("");
   const [attachments, setAttachments] = useState<File[]>([]);
   const [mode, setMode] = useState<InvestigationMode>("auto");
-  const [activeRunKind, setActiveRunKind] = useState<"document" | "query" | null>(null);
+  const [activeRunKind, setActiveRunKind] = useState<"document" | "query" | "drive" | null>(null);
 
   const recentInvestigations = useQuery({
     queryKey: ["investigations", "recent"],
@@ -113,8 +116,8 @@ export function ChatInterface() {
 
   const isStreaming = isQueryStreaming || isPdfStreaming;
   const currentSteps = isPdfStreaming ? pdfSteps : querySteps;
-  const currentResults = isPdfStreaming ? pdfResults : queryResults;
-  const currentDashboard = isPdfStreaming ? pdfDashboard : queryDashboard;
+  const currentResults = activeRunKind === "drive" ? null : isPdfStreaming ? pdfResults : queryResults;
+  const currentDashboard = activeRunKind === "drive" ? null : isPdfStreaming ? pdfDashboard : queryDashboard;
 
   useEffect(() => {
     if (!autoScroll || !shouldStickRef.current) return;
@@ -155,6 +158,16 @@ export function ChatInterface() {
     submittedFiles: File[],
     selectedMode: InvestigationMode,
   ) => {
+    if (classifyDriveChatIntent(question)) {
+      setActiveRunKind("drive");
+      if (submittedFiles.length > 0) {
+        addMessage({ role: "user", content: question, scopeOwnerId: userId ?? undefined });
+        addMessage({ role: "assistant", content: "This request includes Google Drive and uploaded files. To avoid mixing sources, choose either Drive listing or analysis of the attached files. Nothing was queried.", plainText: true, scopeOwnerId: userId ?? undefined });
+        return;
+      }
+      await runQuery(question, activeConnectionId);
+      return;
+    }
     if (submittedFiles.length > 0) {
       setActiveRunKind("document");
       setAttachments([]);
@@ -178,9 +191,9 @@ export function ChatInterface() {
 
   const isEmpty = messages.length === 0;
   const recentItems = (recentInvestigations.data ?? []).slice(0, 4);
-  const hasInspectorContent = Boolean(businessContext || documentParsed);
-  const hasInvestigationArtifacts = capabilities.length > 0 || artifacts.length > 0 || Boolean(investigationReport);
-  const visibleSpecialistCoverage = activeRunKind === "document" ? documentSpecialistCoverage : specialistCoverage;
+  const hasInspectorContent = activeRunKind !== "drive" && Boolean(businessContext || documentParsed);
+  const hasInvestigationArtifacts = activeRunKind !== "drive" && (capabilities.length > 0 || artifacts.length > 0 || Boolean(investigationReport));
+  const visibleSpecialistCoverage = activeRunKind === "drive" ? [] : activeRunKind === "document" ? documentSpecialistCoverage : specialistCoverage;
   const handleConfirmReplay = async () => {
     const replay = await confirmReplayCandidate();
     if (replay?.replay_id) {
@@ -224,7 +237,7 @@ export function ChatInterface() {
                 attachActive={attachModalOpen}
               />
 
-              {!activeConnectionId && attachments.length === 0 && (
+              {!activeConnectionId && attachments.length === 0 && !classifyDriveChatIntent(promptValue) && (
                 <p className="text-[12.5px] text-muted-fg">
                   No database is selected. Attach a PDF, CSV, or Parquet file for document analysis, or{" "}
                   <Link href="/connections" className="text-accent underline underline-offset-4 hover:text-accent-strong">
@@ -353,7 +366,7 @@ export function ChatInterface() {
 
                 <SpecialistActivityPanel specialists={visibleSpecialistCoverage} isStreaming={isStreaming} />
 
-                {replayCandidate && (
+                {activeRunKind !== "drive" && replayCandidate && (
                   <ReplayConfirmationCard
                     candidate={replayCandidate}
                     isSubmitting={isSubmittingReplay}
@@ -362,10 +375,10 @@ export function ChatInterface() {
                   />
                 )}
 
-                {capabilityRoutes.length > 0 && <CapabilityRoutePanel routes={capabilityRoutes} />}
+                {activeRunKind !== "drive" && capabilityRoutes.length > 0 && <CapabilityRoutePanel routes={capabilityRoutes} />}
 
                 <PluginRecommendationPanel
-                  recommendations={pluginRecommendations}
+                  recommendations={activeRunKind === "drive" ? [] : pluginRecommendations}
                   onOpenPlugins={() => window.dispatchEvent(new Event("metrictrace:open-plugins"))}
                 />
 

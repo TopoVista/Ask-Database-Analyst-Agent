@@ -7,6 +7,8 @@ export interface Message {
   content: string;
   isStreaming?: boolean;
   isError?: boolean;
+  plainText?: boolean;
+  scopeOwnerId?: string;
   metadata?: InsightMetadata;
   createdAt: string;
 }
@@ -16,6 +18,8 @@ interface ChatStore {
   activeConnectionId: string | null;
   currentSessionId: string;
   enabledPlugins: string[];
+  driveChatOwnerId: string | null;
+  setDriveChatEnabled: (ownerId: string | null, enabled: boolean) => void;
   addMessage: (msg: Omit<Message, "id" | "createdAt">) => void;
   updateLastMessage: (content: string, updates?: Partial<Message>) => void;
   setActiveConnection: (id: string | null) => void;
@@ -32,6 +36,11 @@ export const useChatStore = create<ChatStore>((set) => ({
   activeConnectionId: null,
   currentSessionId: createId(),
   enabledPlugins: [],
+  driveChatOwnerId: null,
+  setDriveChatEnabled: (ownerId, enabled) => set((state) => ({
+    driveChatOwnerId: enabled && ownerId ? ownerId : null,
+    enabledPlugins: [...state.enabledPlugins.filter((id) => id !== "gdrive"), ...(enabled && ownerId ? ["gdrive"] : [])],
+  })),
 
   addMessage: (msg) =>
     set((state) => ({

@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { useChatStore } from "@/stores/chatStore";
 import { cn } from "@/lib/utils";
+import { isDriveChatEnabled } from "@/lib/driveChat";
 import { ConnectorLogo } from "./ConnectorLogo";
 import { CONNECTOR_LOGOS } from "./connectorLogos";
 
@@ -23,9 +24,10 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const { getToken, isLoaded } = useAuth();
+  const { getToken, isLoaded, userId } = useAuth();
   const queryClient = useQueryClient();
-  const { enabledPlugins, togglePlugin, setEnabledPlugins } = useChatStore();
+  const { enabledPlugins, togglePlugin, setEnabledPlugins, driveChatOwnerId, setDriveChatEnabled } = useChatStore();
+  const driveActive = isDriveChatEnabled(enabledPlugins, driveChatOwnerId, isLoaded ? userId ?? null : null);
 
   useEffect(() => {
     const openPicker = () => setOpen(true);
@@ -40,7 +42,7 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
     error: pluginLoadError,
     refetch: refetchPlugins,
   } = useQuery({
-    queryKey: ["plugins"],
+    queryKey: ["plugins", userId],
     queryFn: async () => listPlugins(await getToken()),
     enabled: isLoaded && open,
     retry: false,
@@ -57,7 +59,11 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
     const connectedId = url.searchParams.get("plugin_connected");
     const oauthErr = url.searchParams.get("plugin_error");
     if (connectedId) {
-      if (!enabledPlugins.includes(connectedId)) {
+      if (connectedId === "gdrive") {
+        // Connection is not chat consent. Require the explicit owner-bound Enable button.
+        setDriveChatEnabled(null, false);
+        setOpen(true);
+      } else if (!enabledPlugins.includes(connectedId)) {
         setEnabledPlugins([...enabledPlugins, connectedId]);
       }
       queryClient.invalidateQueries({ queryKey: ["plugins"] });
@@ -70,7 +76,7 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
       url.searchParams.delete("plugin_error");
       window.history.replaceState({}, "", url.toString());
     }
-  }, [enabledPlugins, queryClient, setEnabledPlugins]);
+  }, [enabledPlugins, queryClient, setEnabledPlugins, setDriveChatEnabled]);
 
   const handleGoogleConnect = async (pluginId: string) => {
     setBusyId(pluginId);
@@ -115,7 +121,9 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
     setErrorMsg(null);
     try {
       await disconnectPlugin(pluginId, await getToken());
-      if (enabledPlugins.includes(pluginId)) {
+      if (pluginId === "gdrive") {
+        setDriveChatEnabled(null, false);
+      } else if (enabledPlugins.includes(pluginId)) {
         togglePlugin(pluginId);
       }
       await queryClient.invalidateQueries({ queryKey: ["plugins"] });
@@ -126,7 +134,7 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
     }
   };
 
-  const activeCount = enabledPlugins.length;
+  const activeCount = enabledPlugins.filter((id) => id !== "gdrive").length + Number(driveActive);
 
   return (
     <>
@@ -220,7 +228,7 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
                 <div className="divide-y divide-border rounded-[6px] border border-border bg-bg-nav">
                   {plugins.map((plugin) => {
                     const logo = CONNECTOR_LOGOS[plugin.id];
-                    const isEnabled = enabledPlugins.includes(plugin.id);
+                    const isEnabled = plugin.id === "gdrive" ? driveActive : enabledPlugins.includes(plugin.id);
                     const isBusy = busyId === plugin.id;
                     const isTokenEditing = tokenPluginId === plugin.id;
 
@@ -254,7 +262,9 @@ export function PluginPicker({ disabled }: { disabled?: boolean }) {
                               <>
                                 <button
                                   type="button"
-                                  onClick={() => togglePlugin(plugin.id)}
+                                  disabled={plugin.id === "gdrive" && (!isLoaded || !userId)}
+                                  aria-pressed={isEnabled}
+                                  onClick={() => plugin.id === "gdrive" ? setDriveChatEnabled(userId ?? null, !driveActive) : togglePlugin(plugin.id)}
                                   className={cn(
                                     "rounded-[4px] border px-2.5 py-1 text-[12px] font-medium transition-colors",
                                     isEnabled
