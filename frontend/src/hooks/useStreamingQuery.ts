@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { API_URL } from "@/lib/constants";
-import { submitReplay } from "@/lib/api";
+import { submitReplay, listPlugins, executePluginAction } from "@/lib/api";
+import { classifyDriveChatIntent, answerDriveChat, isDriveChatEnabled } from "@/lib/driveChat";
 import { consumeEventStream } from "@/lib/streaming";
 import { parseApiErrorResponse } from "@/lib/errors";
 import { useChatStore } from "@/stores/chatStore";
@@ -61,10 +62,23 @@ export function useStreamingQuery() {
   const [isSubmittingReplay, setIsSubmittingReplay] = useState(false);
   const [replaySubmissionError, setReplaySubmissionError] = useState<string | null>(null);
   const { addMessage, updateLastMessage, currentSessionId, enabledPlugins } = useChatStore();
-  const { getToken } = useAuth();
+  const { getToken, isLoaded, userId } = useAuth();
+  const currentUserRef = useRef<string | null>(null);
+  currentUserRef.current = isLoaded ? userId ?? null : null;
+  useEffect(() => {
+    const owner = isLoaded ? userId ?? null : null;
+    currentUserRef.current = owner;
+    const state = useChatStore.getState();
+    if (state.driveChatOwnerId && state.driveChatOwnerId !== owner) {
+      state.setDriveChatEnabled(null, false);
+    }
+    return () => {
+      if (currentUserRef.current === owner) currentUserRef.current = null;
+    };
+  }, [isLoaded, userId]);
 
   const runQuery = useCallback(
-    async (question: string, connectionId: string) => {
+    async (question: string, connectionId: string | null) => {
       setIsStreaming(true);
       setCurrentSteps([]);
       setCurrentResults(null);
@@ -74,6 +88,34 @@ export function useStreamingQuery() {
       setSpecialistCoverage([]);
       setReplayCandidate(null);
       setReplaySubmissionError(null);
+
+      const driveIntent = classifyDriveChatIntent(question);
+      if (driveIntent) {
+        addMessage({ role: "user", content: question, scopeOwnerId: userId ?? undefined });
+        addMessage({ role: "assistant", content: "", isStreaming: true, plainText: true, scopeOwnerId: userId ?? undefined });
+        try {
+          const message = await answerDriveChat(driveIntent, {
+            isEnabled: () => {
+              const state = useChatStore.getState();
+              return currentUserRef.current === userId && isDriveChatEnabled(state.enabledPlugins, state.driveChatOwnerId, currentUserRef.current);
+            },
+            getToken,
+            listPlugins,
+            execute: executePluginAction,
+          });
+          if (useChatStore.getState().currentSessionId === currentSessionId && currentUserRef.current === (userId ?? null)) {
+            updateLastMessage(message, { isStreaming: false, plainText: true });
+          }
+        } finally {
+          setIsStreaming(false);
+        }
+        return;
+      }
+      if (!connectionId) {
+        addMessage({ role: "assistant", content: "Select an authorized database or attach a file before requesting SQL analysis.", isError: true });
+        setIsStreaming(false);
+        return;
+      }
 
       const token = await getToken();
       let insightBuffer = "";
@@ -95,7 +137,7 @@ export function useStreamingQuery() {
             question,
             connection_id: connectionId,
             session_id: currentSessionId,
-            enabled_plugins: enabledPlugins,
+            enabled_plugins: enabledPlugins.filter((id) => id !== "gdrive" || (currentUserRef.current === userId && isDriveChatEnabled(useChatStore.getState().enabledPlugins, useChatStore.getState().driveChatOwnerId, currentUserRef.current))),
           }),
         });
 
@@ -237,7 +279,7 @@ export function useStreamingQuery() {
         setIsStreaming(false);
       }
     },
-    [addMessage, updateLastMessage, currentSessionId, enabledPlugins, getToken]
+    [addMessage, updateLastMessage, currentSessionId, enabledPlugins, getToken, userId]
   );
 
   const confirmReplayCandidate = useCallback(async () => {

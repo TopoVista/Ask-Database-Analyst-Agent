@@ -5,6 +5,7 @@ import { ArrowUp, FileText, Loader2, Paperclip, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatFileBytes, validateAttachment, validateAttachmentTotal } from "./PdfUploadButton";
 import { PluginPicker } from "./PluginPicker";
+import { classifyDriveChatIntent } from "@/lib/driveChat";
 
 export type InvestigationMode = "auto" | "guided" | "expert";
 
@@ -54,10 +55,11 @@ export function QueryInput({
 
   const hasText = Boolean(value.trim());
   const hasFiles = attachments.length > 0;
-  const hasInputs = Boolean(hasConnection || hasFiles);
+  const driveIntent = classifyDriveChatIntent(value);
+  const hasInputs = Boolean(hasConnection || hasFiles || driveIntent);
   const canSubmit = !disabled && !submitting && hasInputs && (hasText || hasFiles);
 
-  const operatingLabel = hasConnection
+  const operatingLabel = driveIntent ? "Google Drive request" : hasConnection
     ? hasFiles
       ? "Connected DB + Attachments"
       : "Connected DB"
