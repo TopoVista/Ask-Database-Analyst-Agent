@@ -57,19 +57,19 @@ test("sign-in page renders", async ({ page }) => {
 test("dashboard — empty state with investigation launcher", async ({ page }) => {
   await page.goto("/dashboard", { waitUntil: "networkidle", timeout: 20000 });
   await page.waitForSelector("aside", { timeout: 10000 }).catch(() => {});
-  await expect(page.getByRole("heading", { name: /What changed, and why/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /What would you like to investigate/i })).toBeVisible();
   await expect(page.getByLabel("Investigation prompt")).toBeVisible();
   await page.screenshot({ path: `${SCREENSHOTS}/07-dashboard-empty.png`, fullPage: false });
 });
 
-test("dashboard — sidebar tooltip", async ({ page }) => {
+test("dashboard — sidebar context navigation", async ({ page }) => {
   await page.goto("/dashboard", { waitUntil: "networkidle", timeout: 20000 });
   await page.waitForSelector("aside", { timeout: 10000 }).catch(() => {});
   const connectionsLink = page.locator("aside a[href='/connections']");
   await connectionsLink.waitFor({ timeout: 5000 });
   await connectionsLink.hover();
   await page.waitForTimeout(400);
-  await page.screenshot({ path: `${SCREENSHOTS}/08-sidebar-tooltip.png`, fullPage: false });
+  await page.screenshot({ path: `${SCREENSHOTS}/08-sidebar-context.png`, fullPage: false });
 });
 
 test("dashboard — attachment dialog unclipped and supports file removal and validation", async ({ page }) => {

@@ -9,8 +9,7 @@ import {
   ShieldCheck, GitMerge, ClipboardCheck, GitPullRequestArrow,
   FileCheck2, FileSearch, Network, Siren, Activity, CalendarClock, ChevronLeft, ChevronRight, ChevronDown,
 } from "lucide-react";
-import { useState, useEffect } from "react";
-import { createPortal } from "react-dom";
+import { useState } from "react";
 
 /* ─── Nav data ────────────────────────────────────────────────────── */
 
@@ -264,202 +263,86 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-const STORAGE_KEY = "metrictrace.sidebar.groups.v1";
+const PRIMARY_PATHS = ["/dashboard", "/history", "/investigations", "/connections", "/sources", "/datasets"] as const;
 
-/* ─── Tooltip (portal, viewport-clamped) ─────────────────────────── */
-function NavTooltip({
-  item, anchorRect,
-}: {
-  item: NavItem;
-  anchorRect: DOMRect | null;
-}) {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => { setMounted(true); }, []);
+function isCurrent(pathname: string, href: string) {
+  return pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
+}
 
-  if (!mounted || !anchorRect) return null;
+const ALL_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
+const PRIMARY = PRIMARY_PATHS.map((href) => ALL_ITEMS.find((item) => item.href === href)!);
+const primaryPaths = new Set<string>(PRIMARY_PATHS);
 
-  const maxTop = typeof window !== "undefined" ? Math.max(12, window.innerHeight - 170) : anchorRect.top;
-  const top = Math.min(anchorRect.top, maxTop);
-  const left = anchorRect.right + 10;
-
-  return createPortal(
-    <div
-      style={{ position: "fixed", top, left, zIndex: 9999, width: 248 }}
-      className="pointer-events-none rounded-[6px] border border-border-strong bg-panel p-3.5 shadow-overlay"
-    >
-      <p className="text-[12px] font-semibold text-fg">{item.label}</p>
-      <p className="mt-1 text-[12px] leading-5 text-fg-secondary">{item.what}</p>
-      <p className="mt-2 font-mono text-[11px] text-muted-fg">{item.example}</p>
-    </div>,
-    document.body,
+function NavigationLink({ item, pathname, compact, onNavigate }: { item: NavItem; pathname: string; compact?: boolean; onNavigate?: () => void }) {
+  const active = isCurrent(pathname, item.href);
+  const Icon = item.icon;
+  return (
+    <Link href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined}
+      title={item.label} aria-label={compact ? item.label : undefined}
+      className={cn("mt-nav-link", active && "mt-nav-current", compact && "mt-nav-compact")}>
+      <Icon className="h-4 w-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+      {!compact && <span className="truncate">{item.href === "/dashboard" ? "New investigation" : item.label}</span>}
+    </Link>
   );
 }
 
-/* ─── Sidebar ─────────────────────────────────────────────────────── */
-export function Sidebar() {
+export function WorkspaceNavigation({ compact = false, onNavigate, onExpandTools }: { compact?: boolean; onNavigate?: () => void; onExpandTools?: () => void }) {
   const pathname = usePathname();
-  const [collapsed, setCollapsed] = useState(false);
-  const [hovered, setHovered] = useState<{ href: string; rect: DOMRect } | null>(null);
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
-    const initial: Record<string, boolean> = {};
-    for (const g of NAV_GROUPS) {
-      initial[g.id] = Boolean(g.defaultOpen) || g.items.some((i) => i.href === pathname);
-    }
-    return initial;
-  });
-
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as Record<string, boolean>;
-        setOpenGroups((prev) => {
-          const next = { ...prev, ...parsed };
-          for (const g of NAV_GROUPS) {
-            if (g.items.some((i) => i.href === pathname)) next[g.id] = true;
-          }
-          return next;
-        });
-      }
-    } catch {
-      // Ignore storage failures
-    }
-  }, [pathname]);
-
-  const toggleGroup = (id: string) => {
-    setOpenGroups((prev) => {
-      const next = { ...prev, [id]: !prev[id] };
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage failures
-      }
-      return next;
-    });
-  };
-
+  const activeInDirectory = ALL_ITEMS.some((item) => !primaryPaths.has(item.href) && isCurrent(pathname, item.href));
   return (
-    <aside
-      className={cn(
-        "no-print relative hidden h-full min-h-0 shrink-0 flex-col border-r border-border bg-bg-nav lg:flex",
-        "transition-[width] duration-200 ease-out",
-        collapsed ? "w-[60px]" : "w-[228px]",
+    <nav aria-label="Primary navigation" className="mt-nav-scroll">
+      <div className="mt-nav-section">
+        {!compact && <h2>Workspace</h2>}
+        {PRIMARY.slice(0, 3).map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} compact={compact} onNavigate={onNavigate} />)}
+      </div>
+      <div className="mt-nav-section">
+        {!compact && <h2>Data</h2>}
+        {PRIMARY.slice(3).map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} compact={compact} onNavigate={onNavigate} />)}
+      </div>
+      {compact ? (
+        <div className="mt-nav-section">
+          {ALL_ITEMS.filter((item) => !primaryPaths.has(item.href) && isCurrent(pathname, item.href)).map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} compact onNavigate={onNavigate} />)}
+          <button type="button" className="mt-nav-link mt-nav-compact w-full" onClick={onExpandTools} title="Show tools" aria-label="Show tools and expand sidebar"><ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
+        </div>
+      ) : (
+        <details key={pathname} className="mt-tool-directory" open={activeInDirectory || undefined}>
+          <summary>Tools <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" /></summary>
+          <div className="mt-tool-directory-body">
+            {NAV_GROUPS.map((group) => {
+              const items = group.items.filter((item) => !primaryPaths.has(item.href));
+              return items.length > 0 && (
+                <div className="mt-nav-section" key={group.id}>
+                  <h2>{group.label}</h2>
+                  {items.map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />)}
+                </div>
+              );
+            })}
+          </div>
+        </details>
       )}
-    >
-      {/* Top brand strip */}
-      <div
-        className={cn(
-          "flex h-12 shrink-0 items-center border-b border-border px-3.5",
-          collapsed ? "justify-center" : "justify-between",
-        )}
-      >
-        {!collapsed && (
-          <Link href="/dashboard" className="flex items-center gap-2.5">
-            <span className="inline-block h-2.5 w-2.5 rounded-[2px] bg-accent" />
-            <span className="text-[14px] font-semibold tracking-tight text-fg">MetricTrace</span>
-          </Link>
-        )}
-        {collapsed && (
-          <Link href="/dashboard" aria-label="MetricTrace home" className="flex h-7 w-7 items-center justify-center rounded-[4px] border border-border bg-panel">
-            <span className="inline-block h-2 w-2 rounded-[1px] bg-accent" />
-          </Link>
-        )}
-        <button
-          type="button"
-          onClick={() => setCollapsed(!collapsed)}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className={cn(
-            "flex h-6 w-6 items-center justify-center rounded-[4px] border border-border bg-panel text-muted-fg transition hover:border-border-strong hover:text-fg",
-            collapsed && "absolute -right-3 top-3 z-10 shadow-overlay",
-          )}
-        >
-          {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
+    </nav>
+  );
+}
+
+export function WorkspaceBrand({ compact = false }: { compact?: boolean }) {
+  return <Link href="/dashboard" className="mt-brand" aria-label="MetricTrace workspace">
+    <span className="mt-brand-mark" aria-hidden="true"><Activity size={23} strokeWidth={2} /></span>
+    {!compact && <span>MetricTrace<small>Analysis workspace</small></span>}
+  </Link>;
+}
+
+export function Sidebar() {
+  const [collapsed, setCollapsed] = useState(false);
+  return (
+    <aside className={cn("mt-sidebar no-print hidden lg:flex", collapsed && "mt-sidebar-compact")}>
+      <div className="mt-sidebar-header">
+        <WorkspaceBrand compact={collapsed} />
+        <button type="button" className="mt-sidebar-toggle" onClick={() => setCollapsed(!collapsed)}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed}>
+          {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
         </button>
       </div>
-
-      {/* Nav groups — independently scrollable */}
-      <nav aria-label="Primary navigation" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-3">
-        {NAV_GROUPS.map((group) => {
-          const isOpen = collapsed || Boolean(openGroups[group.id]);
-          const hasActive = group.items.some((item) => item.href === pathname);
-
-          return (
-            <div key={group.id} className="mb-3">
-              {!collapsed && (
-                <button
-                  type="button"
-                  onClick={() => toggleGroup(group.id)}
-                  aria-expanded={isOpen}
-                  className="flex w-full items-center justify-between px-3.5 py-1 text-left transition hover:text-fg"
-                >
-                  <span
-                    className={cn(
-                      "text-[11px] font-medium",
-                      hasActive ? "text-fg" : "text-muted-fg",
-                    )}
-                  >
-                    {group.label}
-                  </span>
-                  <ChevronDown
-                    className={cn(
-                      "h-3 w-3 text-muted-fg transition-transform duration-150",
-                      isOpen ? "rotate-0" : "-rotate-90",
-                    )}
-                  />
-                </button>
-              )}
-
-              {isOpen && (
-                <div className="mt-0.5 space-y-0.5 px-2">
-                  {group.items.map((item) => {
-                    const active = pathname === item.href;
-                    const isHovered = hovered?.href === item.href;
-                    const Icon = item.icon;
-                    return (
-                      <div
-                        key={item.href}
-                        className="relative"
-                        onMouseEnter={(e) => {
-                          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                          setHovered({ href: item.href, rect });
-                        }}
-                        onMouseLeave={() => setHovered(null)}
-                      >
-                        <Link
-                          href={item.href}
-                          className={cn(
-                            "group flex items-center gap-2.5 rounded-[4px] border-l-2 px-2.5 py-1.5 text-[13px] transition-colors duration-150",
-                            active
-                              ? "border-accent bg-panel-secondary font-medium text-fg"
-                              : "border-transparent text-fg-secondary hover:bg-panel hover:text-fg",
-                            collapsed && "justify-center border-l-0 px-0",
-                          )}
-                        >
-                          <Icon
-                            className={cn(
-                              "h-4 w-4 shrink-0 transition-colors",
-                              active ? "text-accent" : "text-muted-fg group-hover:text-fg",
-                            )}
-                            strokeWidth={1.6}
-                          />
-                          {!collapsed && <span className="truncate">{item.label}</span>}
-                        </Link>
-
-                        {isHovered && !active && (
-                          <NavTooltip
-                            item={item}
-                            anchorRect={hovered.rect}
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </nav>
+      <WorkspaceNavigation compact={collapsed} onExpandTools={() => setCollapsed(false)} />
     </aside>
   );
 }

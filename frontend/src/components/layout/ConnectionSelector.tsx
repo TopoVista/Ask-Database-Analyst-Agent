@@ -36,21 +36,22 @@ export function ConnectionSelector() {
 
   if (!connections.length) {
     return (
-      <div className="rounded-[6px] border border-border bg-panel px-3.5 py-2 text-xs text-muted-fg">
-        No connections
+      <div className="min-w-0 truncate text-xs text-muted-fg">
+        <span className="sm:hidden">No DB</span><span className="hidden sm:inline">No connections</span>
       </div>
     );
   }
 
   return (
     <select
+      aria-label="Active database connection"
       value={activeConnectionId ?? ""}
       onChange={(event) => {
         setActiveConnection(event.target.value);
         setMirrorConnection(event.target.value);
       }}
       className={cn(
-        "h-9 min-w-[13rem] rounded-[6px] border border-border bg-panel px-3 text-sm text-fg outline-none focus:border-accent/60 focus:ring-1 focus:ring-accent/30 transition"
+        "h-9 min-w-0 w-[7rem] sm:w-[13rem] rounded-[6px] border border-border bg-panel px-3 text-sm text-fg outline-none focus:border-accent/60 focus:ring-1 focus:ring-accent/30 transition"
       )}
     >
       {connections.map((connection) => (

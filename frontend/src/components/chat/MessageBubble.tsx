@@ -3,13 +3,13 @@
 import type { Message } from "@/stores/chatStore";
 import { cn } from "@/lib/utils";
 import { RichTextMessage } from "./RichTextMessage";
-import { Zap, User } from "lucide-react";
+import { Activity, User } from "lucide-react";
 
 export function MessageBubble({ message }: { message: Message }) {
   const isUser = message.role === "user";
 
   return (
-    <div className={cn("flex gap-3", isUser ? "flex-row-reverse" : "flex-row")}>
+    <div className={cn("mt-message flex gap-3", isUser ? "flex-row-reverse" : "flex-row")}>
       {/* Avatar */}
       <div className={cn(
         "mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border",
@@ -19,23 +19,23 @@ export function MessageBubble({ message }: { message: Message }) {
       )}>
         {isUser
           ? <User className="h-3.5 w-3.5 text-accent" />
-          : <Zap className="h-3.5 w-3.5 text-blue" />}
+          : <Activity className="h-3.5 w-3.5 text-blue" />}
       </div>
 
       {/* Bubble */}
       <div
         className={cn(
-          "max-w-[min(42rem,calc(100%-3rem))] rounded-[6px] border px-5 py-4 ",
+          "max-w-[min(42rem,calc(100%-3rem))] min-w-0 break-words rounded-[6px] border px-4 py-3",
           isUser
-            ? "rounded-tr-sm border-accent/18 bg-[linear-gradient(145deg,rgba(60,46,14,0.75),rgba(30,22,8,0.9))]"
-            : "rounded-tl-sm border-border bg-panel"
+            ? "mt-user-bubble border-border bg-panel-secondary"
+            : "mt-answer-bubble border-transparent bg-transparent"
         )}
       >
         {/* Role label */}
         <div className="mb-2 flex items-center gap-2">
           <span className={cn(
-            "text-[10px] font-semibold uppercase tracking-[0.22em]",
-            isUser ? "text-accent/70" : "text-blue/70"
+            "text-xs font-semibold",
+            isUser ? "text-muted-fg" : "text-fg"
           )}>
             {isUser ? "You" : "MetricTrace"}
           </span>

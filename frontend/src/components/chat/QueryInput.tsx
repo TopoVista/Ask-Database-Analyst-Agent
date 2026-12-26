@@ -65,7 +65,7 @@ export function QueryInput({
       ? attachments.some((f) => /\.(csv|parquet|json)$/i.test(f.name))
         ? "Dataset-backed mode"
         : "Document-only mode"
-      : "No DB connected (attach files for document-only)";
+      : "Connect data or attach a file";
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -128,7 +128,7 @@ export function QueryInput({
       onDragLeave={() => setDragging(false)}
       onDrop={handleDrop}
       className={cn(
-        "relative rounded-[6px] border transition-colors duration-150",
+        "mt-composer relative border transition-colors duration-150",
         dragging
           ? "border-accent bg-panel-secondary"
           : "border-border bg-panel hover:border-border-strong focus-within:border-accent",
@@ -190,10 +190,10 @@ export function QueryInput({
               : "Describe the problem you want to investigate...")
           }
           disabled={disabled}
-          rows={2}
+          rows={3}
           aria-label="Investigation prompt"
-          className="w-full resize-none bg-transparent px-3.5 py-3 pr-24 text-[14px] leading-6 text-fg outline-none placeholder:text-muted-fg disabled:cursor-not-allowed disabled:opacity-50"
-          style={{ minHeight: "64px", maxHeight: "160px" }}
+          className="w-full resize-none bg-transparent px-4 py-4 pr-24 text-base leading-6 text-fg outline-none placeholder:text-muted-fg disabled:cursor-not-allowed disabled:opacity-50"
+          style={{ minHeight: "88px", maxHeight: "160px" }}
         />
 
         <div className="absolute bottom-2.5 right-3 flex items-center gap-1.5">
@@ -241,6 +241,7 @@ export function QueryInput({
                 key={item.id}
                 type="button"
                 title={item.hint}
+                aria-pressed={mode === item.id}
                 onClick={() => onModeChange?.(item.id)}
                 className={cn(
                   "rounded-[4px] px-2 py-0.5 text-[12px] font-medium transition-colors",
