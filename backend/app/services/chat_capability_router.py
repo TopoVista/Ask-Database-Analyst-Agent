@@ -8,6 +8,7 @@ when the wording and available evidence make that safe.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+import re
 
 
 @dataclass(frozen=True)
@@ -37,12 +38,12 @@ _ROUTES: tuple[tuple[str, str, tuple[str, ...], bool], ...] = (
 # enable a connected source before its read-only context is fetched, and any
 # state-changing connector action remains behind its dedicated confirmation.
 _PLUGIN_SIGNALS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    ("gmail", "Gmail", ("email", "emails", "inbox", "customer message", "customer complaint")),
-    ("gcalendar", "Google Calendar", ("calendar", "meeting", "launch", "release", "deployment", "schedule")),
-    ("gsheets", "Google Sheets", ("spreadsheet", "sheet", "target", "budget", "forecast")),
-    ("gdrive", "Google Drive", ("drive", "pdf", "report", "document", "csv file")),
-    ("slack", "Slack", ("slack", "incident thread", "channel", "team discussion")),
-    ("notion", "Notion", ("notion", "postmortem", "runbook", "metric definition", "documentation")),
+    ("gmail", "Gmail", ("email", "emails", "inbox", "inboxes", "customer message", "customer messages", "customer complaint", "customer complaints")),
+    ("gcalendar", "Google Calendar", ("calendar", "calendars", "meeting", "meetings", "launch", "launches", "release", "releases", "deployment", "deployments", "schedule", "schedules")),
+    ("gsheets", "Google Sheets", ("spreadsheet", "spreadsheets", "sheet", "sheets", "target", "targets", "budget", "budgets", "forecast", "forecasts")),
+    ("gdrive", "Google Drive", ("google drive", "my drive", "our drive", "drive file", "drive files", "from drive", "in drive", "on drive", "pdf", "pdfs", "report", "reports", "document", "documents", "csv file", "csv files")),
+    ("slack", "Slack", ("slack", "incident thread", "incident threads", "channel", "channels", "team discussion", "team discussions")),
+    ("notion", "Notion", ("notion", "postmortem", "postmortems", "runbook", "runbooks", "metric definition", "metric definitions", "documentation")),
 )
 
 
@@ -65,7 +66,7 @@ def plan_plugin_recommendations(
     }
     recommendations: list[dict[str, object]] = []
     for plugin_id, title, triggers in _PLUGIN_SIGNALS:
-        if not any(trigger in normalized for trigger in triggers):
+        if not any(re.search(r"(?<!\w)" + re.escape(trigger) + r"(?!\w)", normalized) for trigger in triggers):
             continue
         plugin = by_id.get(plugin_id, {})
         connected = bool(plugin.get("connected"))
