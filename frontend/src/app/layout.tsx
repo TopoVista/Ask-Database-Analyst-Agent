@@ -10,7 +10,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "MetricTrace",
-  description: "Time travel for business metrics",
+  description: "Constrained order fulfillment planning",
 };
 
 const hasClerkKey =

@@ -9,7 +9,7 @@ test.beforeAll(() => {
 });
 
 test("landing page — hero section", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/legacy");
   await page.waitForSelector("h1");
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${SCREENSHOTS}/01-landing-hero.png`, fullPage: false });
@@ -17,14 +17,14 @@ test("landing page — hero section", async ({ page }) => {
 });
 
 test("landing page — full scroll", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/legacy");
   await page.waitForSelector("h1");
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${SCREENSHOTS}/02-landing-full.png`, fullPage: true });
 });
 
 test("landing page — chart preview section", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/legacy");
   await page.waitForSelector("h1");
   await page.evaluate(() => window.scrollBy(0, 1100));
   await page.waitForTimeout(600);
@@ -32,7 +32,7 @@ test("landing page — chart preview section", async ({ page }) => {
 });
 
 test("landing page — features grid", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/legacy");
   await page.waitForSelector("h1");
   await page.evaluate(() => window.scrollBy(0, 2600));
   await page.waitForTimeout(300);
@@ -40,7 +40,7 @@ test("landing page — features grid", async ({ page }) => {
 });
 
 test("landing page — CTA banner", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/legacy");
   await page.waitForSelector("h1");
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight - 600));
   await page.waitForTimeout(300);
