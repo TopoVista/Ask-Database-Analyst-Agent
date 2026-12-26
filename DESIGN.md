@@ -1,20 +1,20 @@
 ---
 version: alpha
 colors:
-  background: "hsl(221 42% 7%)"
-  foreground: "hsl(214 24% 96%)"
-  panel: "hsl(221 29% 12%)"
-  accent: "hsl(39 94% 63%)"
-  success: "#45d483"
-  danger: "#ff6b6b"
+  background: "#181916"
+  foreground: "#f4f1e8"
+  panel: "#22241f"
+  accent: "#d3b784"
+  success: "#78A98B"
+  danger: "#D47A73"
 typography:
   interface:
     fontFamily: "var(--font-sans), sans-serif"
   evidence:
     fontFamily: "var(--font-mono), monospace"
 rounded:
-  card: "1rem"
-  control: "1rem"
+  card: "6px"
+  control: "6px"
 spacing:
   page: "1.5rem"
   section: "1.5rem"
@@ -35,18 +35,18 @@ this file mirrors their accepted semantic roles.
 
 ## Colors
 
-Deep blue-black surfaces keep attention on evidence. Amber is reserved for
+Warm graphite surfaces keep attention on evidence. Amber is reserved for
 primary action and historical focus; green and red communicate completed and
 failed execution states, never decoration.
 
 ## Typography
 
-Space Grotesk is the interface voice. JetBrains Mono is reserved for IDs,
+IBM Plex Sans is the interface voice. IBM Plex Mono is reserved for IDs,
 metric results and execution evidence so values read as inspectable artifacts.
 
 ## Layout
 
-Use dense but breathable cards with a 24px page rhythm. Tables preserve their
+Prioritize the conversational analysis desk and its composer; six workspace/data links are visible by default, with the tool directory disclosed on demand. All existing specialist routes remain accessible. Use flat rows rather than repeated grids and keep evidence readable. Tables preserve their
 tabular form with horizontal overflow on narrow screens; never hide replay
 inputs that change the result.
 

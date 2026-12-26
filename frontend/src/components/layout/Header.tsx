@@ -1,13 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Menu, User, X } from "lucide-react";
 import { UserButton } from "@clerk/nextjs";
 import { ConnectionSelector } from "./ConnectionSelector";
-import { NAV_GROUPS } from "./Sidebar";
-import { cn } from "@/lib/utils";
+import { WorkspaceBrand, WorkspaceNavigation } from "./Sidebar";
 
 const hasClerk =
   typeof process !== "undefined" && !!process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
@@ -25,6 +23,8 @@ function UserAvatar() {
 
 const PAGE_META: Record<string, { label: string; section: string }> = {
   "/dashboard": { label: "New investigation", section: "Investigate" },
+  "/system-health": { label: "System Health", section: "Tools" },
+  "/observations": { label: "Observation Schedules", section: "Tools" },
   "/investigations": { label: "Investigations", section: "Investigate" },
   "/history": { label: "History", section: "Investigate" },
   "/connections": { label: "Connections", section: "Data" },
@@ -48,6 +48,28 @@ const PAGE_META: Record<string, { label: string; section: string }> = {
 export function Header() {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const menuRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const trigger = menuRef.current;
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); setMobileOpen(false); return; }
+      if (event.key !== "Tab") return;
+      const controls = Array.from(drawerRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]), a[href], summary") ?? [])
+        .filter((element) => element.getClientRects().length > 0);
+      const first = controls[0], last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    };
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const onResize = () => { if (wide.matches) setMobileOpen(false); };
+    wide.addEventListener("change", onResize);
+    window.addEventListener("keydown", onKey);
+    return () => { wide.removeEventListener("change", onResize); window.removeEventListener("keydown", onKey); if (!wide.matches) trigger?.focus(); };
+  }, [mobileOpen]);
 
   const meta =
     PAGE_META[pathname] ??
@@ -57,14 +79,16 @@ export function Header() {
 
   return (
     <>
-      <header className="no-print z-20 shrink-0 border-b border-border bg-bg-nav px-4 py-2.5 md:px-6">
+      <header className="mt-header no-print z-20 shrink-0 px-4 py-2.5 md:px-6">
         <div className="flex items-center justify-between gap-3">
           {/* Left: mobile menu toggle + breadcrumb + title */}
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
+              ref={menuRef}
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
+              aria-expanded={mobileOpen}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border border-border bg-panel text-fg-secondary transition hover:border-border-strong hover:text-fg lg:hidden"
             >
               <Menu className="h-4 w-4" />
@@ -79,7 +103,7 @@ export function Header() {
           </div>
 
           {/* Right: connection context + user menu */}
-          <div className="flex shrink-0 items-center gap-2.5">
+          <div className="flex min-w-0 shrink items-center gap-2">
             <ConnectionSelector />
             <div className="flex h-8 w-8 items-center justify-center rounded-[4px] border border-border bg-panel">
               <UserAvatar />
@@ -100,14 +124,12 @@ export function Header() {
             className="fixed inset-0 bg-black/70"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="relative z-10 flex h-full w-64 max-w-[85vw] flex-col border-r border-border bg-bg-nav shadow-overlay">
+          <div ref={drawerRef} className="relative z-10 flex h-full w-64 max-w-[85vw] flex-col border-r border-border bg-bg-nav shadow-overlay">
             <div className="flex items-center justify-between border-b border-border px-4 py-3.5">
-              <div className="flex items-center gap-2.5">
-                <span className="inline-block h-2.5 w-2.5 rounded-[2px] bg-accent" />
-                <p className="text-[14px] font-semibold text-fg">MetricTrace</p>
-              </div>
+              <WorkspaceBrand />
               <button
                 type="button"
+                ref={closeRef}
                 onClick={() => setMobileOpen(false)}
                 aria-label="Close navigation menu"
                 className="flex h-7 w-7 items-center justify-center rounded-[4px] border border-border bg-panel text-muted-fg hover:text-fg"
@@ -115,36 +137,7 @@ export function Header() {
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <nav className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
-              {NAV_GROUPS.map((group) => (
-                <div key={group.id}>
-                  <p className="mb-1 px-2 text-[11px] font-medium text-muted-fg">
-                    {group.label}
-                  </p>
-                  <div className="space-y-0.5">
-                    {group.items.map(({ href, label, icon: Icon }) => {
-                      const active = pathname === href;
-                      return (
-                        <Link
-                          key={href}
-                          href={href}
-                          onClick={() => setMobileOpen(false)}
-                          className={cn(
-                            "flex items-center gap-2.5 rounded-[4px] px-2.5 py-1.5 text-[13px] transition-colors",
-                            active
-                              ? "border-l-2 border-accent bg-panel-secondary font-medium text-fg"
-                              : "text-fg-secondary hover:bg-panel hover:text-fg",
-                          )}
-                        >
-                          <Icon className="h-3.5 w-3.5 shrink-0 text-muted-fg" strokeWidth={1.6} />
-                          <span>{label}</span>
-                        </Link>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </nav>
+            <WorkspaceNavigation onNavigate={() => setMobileOpen(false)} />
           </div>
         </div>
       )}

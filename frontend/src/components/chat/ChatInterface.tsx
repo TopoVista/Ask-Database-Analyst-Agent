@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -194,19 +194,19 @@ export function ChatInterface() {
         /* Restrained investigation launcher: heading + prominent composer + compact workflows */
         <div
           ref={scrollContainerRef}
-          className="min-h-0 flex-1 overflow-y-auto px-4 py-8 md:px-8 lg:px-12"
+          className="min-h-0 flex-1 overflow-y-auto px-5 py-8 md:px-10 lg:px-14"
         >
-          <div className="mx-auto max-w-3xl space-y-8">
-            <header className="space-y-2">
-              <h1 className="text-[28px] font-semibold leading-tight tracking-tight text-fg sm:text-[32px]">
-                What changed, and why?
+          <div className="mt-launch mx-auto max-w-3xl">
+            <header className="mt-launch-title">
+              <h1>
+                What would you like to investigate?
               </h1>
               <p className="text-[14.5px] leading-6 text-fg-secondary">
-                Investigate a business problem using your data and documents.
+                Ask a business question, attach evidence, or investigate why a metric changed.
               </p>
             </header>
 
-            <section aria-label="Investigation composer" className="space-y-3">
+            <section aria-label="Investigation composer" className="mt-compose-zone">
               <QueryInput
                 value={promptValue}
                 onChange={setPromptValue}
@@ -236,15 +236,15 @@ export function ChatInterface() {
             </section>
 
             {/* Compact starter workflow rows */}
-            <section aria-label="Starter workflows" className="space-y-2">
-              <h2 className="text-[12px] font-medium text-muted-fg">Common workflows</h2>
-              <div className="divide-y divide-border rounded-[6px] border border-border bg-panel">
+            <section aria-label="Starter workflows" className="mt-starter">
+              <h2>Start with a question or a workflow</h2>
+              <div className="mt-starter-list">
                 {STARTER_WORKFLOWS.map((wf) => {
                   const inner = (
                     <>
                       <div className="min-w-0">
                         <p className="text-[13.5px] font-medium text-fg">{wf.title}</p>
-                        <p className="mt-0.5 truncate text-[12.5px] text-muted-fg">{wf.detail}</p>
+                        <p className="mt-0.5 text-[12.5px] leading-5 text-muted-fg">{wf.detail}</p>
                       </div>
                       <ArrowRight className="h-4 w-4 shrink-0 text-muted-fg transition-transform group-hover:translate-x-0.5 group-hover:text-accent" />
                     </>
@@ -255,7 +255,7 @@ export function ChatInterface() {
                       <Link
                         key={wf.title}
                         href={wf.href}
-                        className="group flex items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-panel-secondary"
+                        className="mt-starter-row group"
                       >
                         {inner}
                       </Link>
@@ -270,7 +270,7 @@ export function ChatInterface() {
                         if (wf.prompt) setPromptValue(wf.prompt);
                         if (wf.action === "attach") setAttachModalOpen(true);
                       }}
-                      className="group flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-panel-secondary"
+                      className="mt-starter-row group w-full"
                     >
                       {inner}
                     </button>
@@ -279,11 +279,14 @@ export function ChatInterface() {
               </div>
             </section>
 
-            <CapabilityExplorer onDraftPrompt={setPromptValue} />
+            <details className="mt-capabilities">
+              <summary>Explore all analysis capabilities <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" /></summary>
+              <div className="mt-4"><CapabilityExplorer onDraftPrompt={setPromptValue} /></div>
+            </details>
 
             {/* Real recent investigations (shown only when present) */}
             {recentItems.length > 0 && (
-              <section aria-label="Recent investigations" className="space-y-2">
+              <section aria-label="Recent investigations" className="mt-recent space-y-2">
                 <div className="flex items-center justify-between">
                   <h2 className="text-[12px] font-medium text-muted-fg">Recent investigations</h2>
                   <Link href="/investigations" className="text-[12px] text-accent hover:underline">
@@ -299,7 +302,7 @@ export function ChatInterface() {
                     >
                       <span className="truncate font-medium text-fg">{inv.title}</span>
                       <span className="shrink-0 font-mono text-[11px] text-muted-fg">
-                        {inv.status} Â· {formatDate(inv.created_at)}
+                        {inv.status} · {formatDate(inv.created_at)}
                       </span>
                     </Link>
                   ))}
@@ -316,11 +319,12 @@ export function ChatInterface() {
               ref={scrollContainerRef}
               className="min-h-0 flex-1 overflow-y-auto px-4 py-6 md:px-6 lg:px-8"
             >
-              <div className="mx-auto max-w-4xl space-y-5">
+              <div className="mx-auto max-w-3xl space-y-5">
                 {hasInspectorContent && (
                   <div className="flex justify-end">
                     <button
                       type="button"
+                      aria-expanded={inspectorOpen}
                       onClick={() => setInspectorOpen((v) => !v)}
                       className="inline-flex items-center gap-1.5 rounded-[4px] border border-border bg-panel px-2.5 py-1 text-[12px] text-fg-secondary hover:border-border-strong hover:text-fg"
                     >
@@ -339,7 +343,7 @@ export function ChatInterface() {
                   </div>
                 )}
 
-                <div className="space-y-4">
+                <div className="mt-transcript" aria-label="Investigation conversation">
                   {messages.map((message) => (
                     <MessageBubble key={message.id} message={message} />
                   ))}
@@ -431,7 +435,7 @@ export function ChatInterface() {
             {hasInspectorContent && inspectorOpen && businessContext && (
               <aside
                 aria-label="Evidence inspector"
-                className="no-print hidden w-96 shrink-0 overflow-y-auto border-l border-border bg-bg-nav p-4 xl:block"
+                className="no-print hidden w-[21rem] shrink-0 overflow-y-auto border-l border-border bg-bg-nav p-4 xl:block"
               >
                 <DocumentEvidencePanel
                   businessContext={businessContext}
@@ -442,8 +446,8 @@ export function ChatInterface() {
             )}
           </div>
 
-          <div className="no-print shrink-0 border-t border-border bg-bg-nav px-4 py-3 md:px-6 lg:px-8">
-            <div className="mx-auto max-w-4xl">
+          <div className="no-print shrink-0 border-t border-border bg-bg px-4 py-3 md:px-6 lg:px-8">
+            <div className="mx-auto max-w-3xl">
               <QueryInput
                 value={promptValue}
                 onChange={setPromptValue}
