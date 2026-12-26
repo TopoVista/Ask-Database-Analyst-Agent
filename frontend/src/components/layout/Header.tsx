@@ -97,7 +97,7 @@ export function Header() {
               <span className="hidden text-[12px] text-muted-fg sm:inline">{meta.section}</span>
               <span className="hidden text-[12px] text-border-strong sm:inline">/</span>
               <h2 className="truncate text-[15px] font-semibold leading-tight text-fg">
-                {meta.label}
+                {pathname === "/dashboard" ? <><span className="sm:hidden">Chat</span><span className="hidden sm:inline">{meta.label}</span></> : meta.label}
               </h2>
             </div>
           </div>

@@ -37,7 +37,7 @@ export function ConnectionSelector() {
   if (!connections.length) {
     return (
       <div className="min-w-0 truncate text-xs text-muted-fg">
-        No connections
+        <span className="sm:hidden">No DB</span><span className="hidden sm:inline">No connections</span>
       </div>
     );
   }
