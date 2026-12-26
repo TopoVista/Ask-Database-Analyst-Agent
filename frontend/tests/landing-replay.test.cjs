@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 const React = require('react');
 const {renderToStaticMarkup} = require('react-dom/server');
-const source = fs.readFileSync(path.join(__dirname, '../src/app/page.tsx'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../src/app/legacy/page.tsx'), 'utf8');
 function render() {
   const emitted=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
   const mod={exports:{}};

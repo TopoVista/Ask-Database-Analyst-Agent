@@ -22,6 +22,7 @@ function UserAvatar() {
 }
 
 const PAGE_META: Record<string, { label: string; section: string }> = {
+  "/planner": { label: "Order planner", section: "Operations" },
   "/dashboard": { label: "New investigation", section: "Investigate" },
   "/system-health": { label: "System Health", section: "Tools" },
   "/observations": { label: "Observation Schedules", section: "Tools" },
@@ -104,7 +105,7 @@ export function Header() {
 
           {/* Right: connection context + user menu */}
           <div className="flex min-w-0 shrink items-center gap-2">
-            <ConnectionSelector />
+            {pathname !== "/planner" && <ConnectionSelector />}
             <div className="flex h-8 w-8 items-center justify-center rounded-[4px] border border-border bg-panel">
               <UserAvatar />
             </div>
