@@ -31,7 +31,7 @@ const PAGE_META: Record<string, { label: string; section: string }> = {
   "/sources": { label: "Data sources", section: "Data" },
   "/schema": { label: "Schema", section: "Data" },
   "/datasets": { label: "Datasets", section: "Data" },
-  "/replay": { label: "Replay Lab", section: "Reliability" },
+  "/replay": { label: "Data Change Review", section: "Reliability" },
   "/dataset-diff": { label: "Dataset diff", section: "Reliability" },
   "/sql-regression": { label: "SQL regression", section: "Reliability" },
   "/join-audit": { label: "Join audit", section: "Reliability" },

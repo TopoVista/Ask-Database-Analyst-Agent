@@ -137,10 +137,10 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       {
         href: "/replay",
-        label: "Replay Lab",
+        label: "Data Change Review",
         icon: GitCompareArrows,
         color: "purple",
-        tagline: "Four-way historical replay",
+        tagline: "Verify and save a metric change review",
         what: "Re-run historical versions and definitions to attribute whether data or SQL caused a shift.",
         example: "Verify last quarter's MRR figure matches what was reported",
       },
@@ -263,7 +263,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-const PRIMARY_PATHS = ["/dashboard", "/history", "/investigations", "/connections", "/sources", "/datasets"] as const;
+const PRIMARY_PATHS = ["/dashboard", "/replay", "/history", "/investigations", "/connections", "/sources", "/datasets"] as const;
 
 function isCurrent(pathname: string, href: string) {
   return pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
@@ -293,11 +293,11 @@ export function WorkspaceNavigation({ compact = false, onNavigate, onExpandTools
     <nav aria-label="Primary navigation" className="mt-nav-scroll">
       <div className="mt-nav-section">
         {!compact && <h2>Workspace</h2>}
-        {PRIMARY.slice(0, 3).map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} compact={compact} onNavigate={onNavigate} />)}
+        {PRIMARY.slice(0, 4).map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} compact={compact} onNavigate={onNavigate} />)}
       </div>
       <div className="mt-nav-section">
         {!compact && <h2>Data</h2>}
-        {PRIMARY.slice(3).map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} compact={compact} onNavigate={onNavigate} />)}
+        {PRIMARY.slice(4).map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} compact={compact} onNavigate={onNavigate} />)}
       </div>
       {compact ? (
         <div className="mt-nav-section">
