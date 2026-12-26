@@ -134,3 +134,28 @@ def test_resolver_refuses_to_guess_a_pair_with_three_or_more_versions():
         assert route["status"] == "needs_evidence_selection"
         assert "resolved_inputs" not in route
         assert "which pair" in route["reason"]
+
+def test_plugin_recommendations_do_not_treat_word_fragments_as_source_requests():
+    for question in (
+        "What drives revenue growth?",
+        "Which factors drive our gross margin?",
+        "Which driver categories explain margin?",
+        "How does recalendarization affect unit economics?",
+        "What is the targeting efficiency?",
+        "Summarize the multi-channelized attribution column.",
+    ):
+        assert plan_plugin_recommendations(question, plugins=[]) == []
+
+
+def test_plugin_recommendations_recognize_explicit_sources_plural_and_punctuation():
+    cases = {
+        "Compare launch dates from calendars and deployments.": {"gcalendar"},
+        "Review Google Drive PDFs, please.": {"gdrive"},
+        "Find the customer complaints in our inboxes.": {"gmail"},
+        "Forecasts and budgets are stored in spreadsheets.": {"gsheets"},
+        "Look at Slack incident threads.": {"slack"},
+        "Compare the runbooks and postmortems.": {"notion"},
+        "Find the CSV files in our Drive.": {"gdrive"},
+    }
+    for question, expected in cases.items():
+        assert {x["plugin_id"] for x in plan_plugin_recommendations(question, plugins=[])} == expected
