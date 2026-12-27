@@ -17,6 +17,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { datasetStorageNotice } from "@/lib/datasetStorage";
+import { MissingDataImpact } from "@/components/results/MissingDataImpact";
 
 export default function DatasetsPage() {
   const { isLoaded, userId } = useAuth();
@@ -288,7 +289,7 @@ function DatasetList({
                   <Button variant="outline" size="sm" onClick={() => onPreview(previewId === dataset.id ? null : dataset.id)}>
                     <Eye className="h-3.5 w-3.5" />
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => onProfile(dataset.id)}>
+                  <Button variant="outline" size="sm" aria-label={`Run deep profiling for ${dataset.name}`} onClick={() => onProfile(dataset.id)}>
                     <Sparkles className="h-3.5 w-3.5" />
                   </Button>
                   <Button variant="outline" size="sm" onClick={() => onDelete(dataset.id)} className="text-red-200 hover:bg-red-500/10 hover:text-red-100">
@@ -299,6 +300,7 @@ function DatasetList({
               <div className="mt-3 border-t border-border pt-3">
                 <DatasetStorageStatus status={dataset.storage_status} />
               </div>
+              <MissingDataImpact descriptor={dataset.descriptor} expectedRows={dataset.row_count} />
             </div>
           ))
         ) : (

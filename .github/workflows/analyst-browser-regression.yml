@@ -36,7 +36,7 @@ jobs:
             sleep 2
           done
           curl --silent --fail --max-time 10 "$PLAYWRIGHT_BASE_URL/dashboard" >/dev/null || { cat /tmp/metrictrace-ui.log; exit 1; }
-          npx --no-install playwright test e2e/business-first-report.spec.ts e2e/drive-chat-guard.spec.ts e2e/session-projects.spec.ts e2e/monthly-review.spec.ts e2e/cohort-retention.spec.ts e2e/conversion-experiment.spec.ts --workers=1
+          npx --no-install playwright test e2e/business-first-report.spec.ts e2e/drive-chat-guard.spec.ts e2e/session-projects.spec.ts e2e/monthly-review.spec.ts e2e/cohort-retention.spec.ts e2e/conversion-experiment.spec.ts e2e/missing-data-impact.spec.ts --workers=1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

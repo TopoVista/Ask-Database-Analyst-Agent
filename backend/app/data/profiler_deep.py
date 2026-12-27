@@ -11,6 +11,7 @@ import statistics
 from typing import Any
 
 from app.data.descriptor import DatasetDescriptor
+from app.data.missing_data_impact import missing_data_impact
 
 
 def _coerce_float(v: Any) -> float | None:
@@ -209,6 +210,7 @@ def _quality_checks(columns: list[str], rows: list[dict], descriptor: DatasetDes
     report["overall_completeness_pct"] = (
         round((1 - total_missing / total_cells) * 100, 2) if total_cells else 100.0
     )
+    report["missing_data_impact"] = missing_data_impact(columns, rows, include_patterns=descriptor.deep_profiled)
     descriptor.quality_report = report
 
 
