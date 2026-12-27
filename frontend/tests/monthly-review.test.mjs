@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {normalizePublicTable,uniquePublicTableKeys,isMonthlyReviewResponse} from "../src/lib/monthlyReview.ts";
+import ts from "typescript";
+import {readFileSync} from "node:fs";
+const js=ts.transpileModule(readFileSync(new URL("../src/lib/monthlyReview.ts",import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2020}}).outputText;
+const {normalizePublicTable,uniquePublicTableKeys,isMonthlyReviewResponse}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 
 test("only unambiguous public identifiers can be sent",()=>{
  assert.equal(normalizePublicTable("orders"),"orders");
