@@ -14,7 +14,7 @@ for (const width of [1440,390]){
    if(path.includes("/schema"))return route.fulfill({json:{schema:{tables:{"public.sales":{columns:[{name:"month",type:"date"},{name:"actual",type:"numeric"}]}}}}});
    if(path.endsWith("/plugins"))return route.fulfill({json:[{id:"gdrive",name:"Google Drive",description:"Synthetic fixture",connected:true,capabilities:["search_files","read_text_file"],oauth_configured:true,status:"connected"}]});
    if(path.endsWith("/plugins/gdrive/action")){const req=route.request().postDataJSON();expect(req.action).toBe("search_files");return route.fulfill({json:{success:true,plugin_id:"gdrive",action:"search_files",items:[driveFile]}});}
-   if(path.endsWith("/documents/monthly-review")){submitted=true;const raw=route.request().postData()??"";expect(raw).toContain("sales");expect(raw).toContain("confirm_comparable");if(driveOn){expect(raw).toContain("drive_file_id");expect(raw).toContain(driveFile.id);expect(raw).toContain("drive_content_read_confirmed");return route.fulfill({json:{...fixture,source_evidence:{...fixture.source_evidence,drive_context:driveContext}}});}return route.fulfill({json:fixture});}
+   if(path.endsWith("/documents/monthly-review")){submitted=true;const raw=route.request().postData()??"";expect(raw).toContain("sales");expect(raw).not.toContain('name="aggregation"');expect(raw).not.toContain('name="calendar_timezone"');expect(raw).toContain("confirm_comparable");if(driveOn){expect(raw).toContain("drive_file_id");expect(raw).toContain(driveFile.id);expect(raw).toContain("drive_content_read_confirmed");return route.fulfill({json:{...fixture,source_evidence:{...fixture.source_evidence,drive_context:driveContext}}});}return route.fulfill({json:fixture});}
    return route.fulfill({json:path.endsWith("/datasets")?{datasets:[],total:0}:[]});
   });
   await page.goto("/dashboard");
@@ -50,5 +50,27 @@ for (const width of [1440,390]){
   expect(submitted).toBe(true);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:`test-results/monthly-review-${width}.png`,fullPage:false});
+ });
+}
+
+for(const mode of ["sum","count"] as const){
+ test(`transaction ${mode} explicitly selects UTC, validates schema and shows receipt`,async({page})=>{
+  await page.setViewportSize({width:mode==="sum"?1440:390,height:900});
+  const sum=mode==="sum",actual=sum?null:3;
+  let submitted=0;
+  const fixture={status:sum?"insufficient_overlap":"ready",limitations:["Synthetic transaction review"],artifact:{kind:"monthly_business_review",data:{months:[{month:"2026-01",actual,target:2,actual_minus_target:sum?null:1,mom_change:null,mom_change_pct:null,trailing_3mo_mean:null,evidence:{actual_row:1,target_row:1}}],coverage:{expected_months:1,actual_observed_months:sum?0:1,target_observed_months:1,comparable_months:sum?0:1},summary:{latest_actual_month:sum?null:"2026-01",latest_actual:actual,largest_absolute_target_gap_month:sum?null:"2026-01",largest_absolute_target_gap_signed:sum?null:1},interpretation:[]}},source_evidence:{metric_name:"Orders",unit:sum?"USD":"rows",actual:{connection_id:"c1",schema:"public",table:"orders",month_column:"created_at",actual_column:sum?"amount":"",query_template:"SELECT...",snapshot:"Synthetic",aggregation:mode,calendar_timezone:"UTC",time_field_type:"TIMESTAMP",source_rows:3,monthly_row_counts:[{month:"2026-01",source_rows:3,null_measure_rows:sum?1:null,actual_withheld:sum,aggregate_row:1}],row_limit:10000,start_month:"2026-01",end_month:"2026-01",row_reference:"Aggregate rows",range_policy:"UTC range",null_timestamp_policy:"Excluded null timestamps",duplicate_policy:"Every row once",null_measure_policy:"Null SUM withheld"},target:{filename:"budget.csv",sha256:"a".repeat(64),input_rows:1,month_column:"month",target_column:"target"}}};
+  await page.route("**/api/v1/**",async route=>{const path=new URL(route.request().url()).pathname;
+   if(path.endsWith("/connections"))return route.fulfill({json:[{id:"c1",name:"Commerce fixture",is_active:true,db_type:"postgresql"}]});
+   if(path.includes("/schema"))return route.fulfill({json:{schema:{tables:{"public.orders":{columns:[{name:"created_at",type:"timestamp with time zone"},{name:"month_text",type:"varchar"},{name:"amount",type:"numeric(18,6)"},{name:"approximate",type:"double precision"}]}}}}});
+   if(path.endsWith("/documents/monthly-review")){submitted++;const raw=route.request().postData()??"";expect(raw).toContain(`name="aggregation"\r\n\r\n${mode}`);expect(raw).toContain('name="calendar_timezone"\r\n\r\nUTC');expect(raw).toContain('name="confirm_transaction_rows"\r\n\r\ntrue');expect(raw).toContain(`name="actual_column"\r\n\r\n${sum?"amount":""}\r\n`);return route.fulfill({json:fixture});}
+   return route.fulfill({json:path.endsWith("/datasets")?{datasets:[],total:0}:[]});});
+  await page.goto("/dashboard");await page.getByText("Compare monthly actuals and targets",{exact:true}).click();
+  const desk=page.getByRole("region",{name:"Review actuals against targets"});
+  await desk.getByLabel("Database connection",{exact:true}).selectOption("c1");await desk.getByLabel("Inspected table (public schema)").selectOption("public.orders");await desk.getByLabel("Actuals calculation",{exact:true}).selectOption(mode);
+  const dateField=desk.getByLabel("Transaction date or timestamp",{exact:true});await expect(dateField.getByRole("option",{name:"month_text",exact:true})).toHaveCount(0);await dateField.selectOption("created_at");
+  if(sum){const measure=desk.getByLabel("Transaction SUM measure",{exact:true});await expect(measure.getByRole("option",{name:"approximate",exact:true})).toHaveCount(0);await measure.selectOption("amount");}else await expect(desk.getByLabel("Transaction SUM measure",{exact:true})).toHaveCount(0);
+  await desk.locator('input[type="file"]').setInputFiles({name:"budget.csv",mimeType:"text/csv",buffer:Buffer.from("month,target\n2026-01,2\n")});await desk.getByLabel("First month").fill("2026-01");await desk.getByLabel("Last month").fill("2026-01");await desk.getByLabel("Metric name").fill("Orders");await desk.getByLabel("Unit",{exact:true}).fill(sum?"USD":"rows");
+  const run=desk.getByRole("button",{name:"Run monthly review"});await desk.getByLabel(/I confirm these calculated monthly/).check();await expect(run).toBeDisabled();await desk.getByLabel(/I confirm each source row/).check();await expect(run).toBeEnabled();await run.click();
+  const result=desk.getByRole("region",{name:"Monthly review results"});await expect(result.getByText(sum?"Insufficient overlapping observations":"Observed comparison",{exact:true})).toBeVisible();if(sum)await expect(result.getByRole("cell",{name:"Withheld",exact:true})).toBeVisible();await expect(result.getByText(/3 source rows included/)).toBeVisible();expect(submitted).toBe(1);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  });
 }

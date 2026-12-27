@@ -13,20 +13,12 @@ from typing import Any
 from app.data.descriptor import ColumnProfile, DatasetDescriptor
 from app.data.profiler_deep import (
     _assign_column_groups,
+    _coerce_float,
     _basic_statistics,
     _infer_dataset_type,
     _quality_checks,
 )
 from app.data.semantic import infer_semantic_type
-
-
-def _coerce_float(v: Any) -> float | None:
-    if v is None or v == "":
-        return None
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
 
 
 def _sample_values(col: str, rows: list[dict], n: int = 50) -> list[Any]:
