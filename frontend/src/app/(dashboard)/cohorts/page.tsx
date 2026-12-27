@@ -12,7 +12,7 @@ const field="mt-1 block min-w-0 w-full rounded-[6px] border border-border bg-pan
 const fmt=(v:number)=>v.toLocaleString();
 export default function CohortPage(){
  const {isLoaded,userId,getToken}=useAuth();
- return <main className="mx-auto w-full max-w-[1160px] min-w-0 space-y-6 px-4 py-6 md:px-6"><header><p className="text-xs font-mono text-accent">Customer analytics / Cohort retention</p><h1 className="mt-2 text-2xl font-semibold text-fg">Which acquisition cohorts come back?</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-muted-fg">Compare distinct monthly activity against the original signup population. Separate measured inactivity from months that cannot yet be observed.</p></header>{!isLoaded?<p role="status" className="text-sm text-muted-fg">Loading account…</p>:userId?<CohortDesk key={userId} getToken={getToken}/>:<p className="text-sm text-muted-fg">Sign in to run a private cohort review.</p>}</main>;
+ return <div className="mx-auto w-full max-w-[1160px] min-w-0 space-y-6 px-4 py-6 md:px-6"><header><p className="text-xs font-mono text-accent">Customer analytics / Cohort retention</p><h1 className="mt-2 text-2xl font-semibold text-fg">Which acquisition cohorts come back?</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-muted-fg">Compare distinct monthly activity against the original signup population. Separate measured inactivity from months that cannot yet be observed.</p></header>{!isLoaded?<p role="status" className="text-sm text-muted-fg">Loading account…</p>:userId?<CohortDesk key={userId} getToken={getToken}/>:<p className="text-sm text-muted-fg">Sign in to run a private cohort review.</p>}</div>;
 }
 
 function CohortDesk({getToken}:{getToken:()=>Promise<string|null|undefined>}){
