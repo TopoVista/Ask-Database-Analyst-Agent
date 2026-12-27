@@ -18,6 +18,7 @@ from app.core.registry import Specialist, SpecialistRegistry
 from app.specialists.anomaly_specialist import AnomalySpecialist
 from app.specialists.causal_specialist import CausalSpecialist
 from app.specialists.dashboard_specialist import DashboardSpecialist
+from app.specialists.experiment_specialist import ExperimentSpecialist
 from app.specialists.ml_specialist import MLSpecialist
 from app.specialists.nlp_specialist import NLPSpecialist
 from app.specialists.timeseries_specialist import TimeSeriesSpecialist
@@ -101,6 +102,7 @@ _SPECIALIST_CLASSES: dict[str, type | None] = {
     "ml_scientist": MLSpecialist,
     "causal_analyst": CausalSpecialist,
     "dashboard_expert": DashboardSpecialist,
+    "conversion_experiment_analyst": ExperimentSpecialist,
 }
 
 
@@ -233,6 +235,20 @@ def _register_all() -> SpecialistRegistry:
             capabilities=["causal_inference", "dag_discovery", "effect_estimation"],
             supported_data_types=["tabular"],
             tools=["causal_specialist"],
+            available=True,
+        ),
+        Specialist(
+            id="conversion_experiment_analyst",
+            name="Conversion Experiment Review",
+            description=(
+                "Compare control and variant aggregate visitor/conversion counts. Enter a "
+                "positive minimum worthwhile effect in percentage points; confirm randomization, "
+                "unique independent units, fixed-horizon single outcome and complete comparable measurement "
+                "for conditional inference. No external calls or automatic rollout."
+            ),
+            capabilities=["conversion_experiment_review"],
+            supported_data_types=["tabular"],
+            tools=["conversion_experiment"],
             available=True,
         ),
         Specialist(
