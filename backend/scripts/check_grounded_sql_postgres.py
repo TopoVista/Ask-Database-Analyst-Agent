@@ -80,6 +80,16 @@ async def main():
         assert result["success"], result["error"]
         assert [(row["period"].strftime("%Y-%m"), row["metric_value"]) for row in result["rows"]] == [
             ("2026-01", Decimal("150")), ("2026-02", Decimal("250")), ("2026-03", None), ("2026-04", Decimal("777"))]
+        named_count = build_grounded_query("Count orders", schema, 100)
+        assert named_count.sql and not data_query_reason(named_count.sql, schema), named_count
+        named_result = await executor.execute(FIXTURE, named_count.sql)
+        assert named_result["success"] and named_result["rows"] == [{"row_count":7}], named_result
+        count_by_month = build_grounded_query("monthly count of orders from 2026-01 through 2026-03", schema, 100)
+        assert count_by_month.sql and not data_query_reason(count_by_month.sql, schema), count_by_month
+        count_result = await executor.execute(FIXTURE, count_by_month.sql)
+        assert count_result["success"], count_result
+        assert [(row["period"].strftime("%Y-%m"),row["row_count"]) for row in count_result["rows"]] == [
+            ("2026-01",2), ("2026-02",2), ("2026-03",1)]
         grouped = build_grounded_query("monthly aggregated revenue by region from 2026-01 through 2026-03", schema, 100)
         assert grouped.sql and not data_query_reason(grouped.sql, schema), grouped
         grouped_result = await executor.execute(FIXTURE, grouped.sql)
