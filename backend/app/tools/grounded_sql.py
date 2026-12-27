@@ -170,7 +170,27 @@ def build_grounded_query(question: str, schema: dict | None, max_rows: int) -> G
     if explicit_dates and not (monthly or calendar_range):
         return GroundedQuery(None, "A named date column requires an explicit monthly grain or calendar range.")
     row_count = bool(re.search(r"\b(?:count rows|row count|number of rows|count of rows)\b", q))
-    explicit_tables = [name for name in tables if _matches(q, name) or _matches(q, name.split(".")[-1])]
+    # Count requests name a physical inspected table, not a guessed column or
+    # implied business entity. Only this complete, bounded phrase is accepted.
+    count_phrase = " ".join(re.sub(r"\busing\s+[a-z_][a-z0-9_$]*\b", "", remaining).split()).rstrip("?.!")
+    named_count = re.fullmatch(
+        r"(?:please )?(?:(?:show(?: me)?|give me|tell me) )?(?:the )?(?:monthly )?"
+        r"(?:count(?: of)?|number of|how many) (?P<table>[a-z_][a-z0-9_$.]*(?: [a-z0-9_]+)*)",
+        count_phrase,
+    )
+    if named_count and not row_count:
+        requested = named_count.group("table").replace("_", " ")
+        matched = [name for name in tables
+                   if requested == name.casefold().replace("_", " ")
+                   or ("." not in requested and requested == name.split(".")[-1].casefold().replace("_", " "))]
+        if len(matched) != 1:
+            return GroundedQuery(None, "Name one exact inspected table to count its rows. No entity or distinct-count assumption was made.")
+        row_count = True
+        explicit_tables = matched
+    else:
+        if not row_count and re.search(r"\b(?:count|number of|how many)\b", q):
+            return GroundedQuery(None, "Offline counts require one exact table or an explicit row count; no sum was substituted.")
+        explicit_tables = [name for name in tables if _matches(q, name) or _matches(q, name.split(".")[-1])]
     if len(explicit_tables) > 1:
         return GroundedQuery(None, "More than one inspected table matches the request. Name one table explicitly.")
     candidates = explicit_tables or list(tables)
