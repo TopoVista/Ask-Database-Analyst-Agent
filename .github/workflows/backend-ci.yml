@@ -3,9 +3,9 @@ name: Backend CI
 on:
   push:
     branches: [main]
-    paths: ["backend/**"]
+    paths: ["backend/**", ".github/workflows/backend-ci.yml"]
   pull_request:
-    paths: ["backend/**"]
+    paths: ["backend/**", ".github/workflows/backend-ci.yml"]
 
 jobs:
   test:
@@ -24,7 +24,7 @@ jobs:
       - name: Run tests
         run: |
           cd backend
-          pytest app/tests -v --tb=short
+          pytest app/tests tests -v --tb=short
         env:
           ENVIRONMENT: test
           DATABASE_URL: sqlite+aiosqlite:///./test.db
