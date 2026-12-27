@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import hashlib
 import time
 from typing import Any
 
@@ -11,6 +13,7 @@ import httpx
 from app.config import get_settings
 from app.middleware.request_logger import request_id_context
 from app.schemas.documents import DocumentAnalysisResult
+from app.workers.contract import WORKER_CONTRACT_VERSION
 
 
 class WorkerUnavailableError(RuntimeError):
@@ -45,6 +48,8 @@ class _WorkerClient:
         payload: dict[str, Any],
         *,
         timeout_seconds: float | None = None,
+        expected_kind: str,
+        expected_specialist: str | None = None,
     ) -> dict[str, Any]:
         if not self.settings.worker_shared_token:
             raise WorkerUnavailableError("Worker routing is enabled but WORKER_SHARED_TOKEN is not configured.")
@@ -58,26 +63,47 @@ class _WorkerClient:
         if timeout_seconds is not None:
             timeout = min(timeout, max(0.1, timeout_seconds))
         try:
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(timeout),
-                headers=headers,
-            ) as client:
-                response = await client.post(f"{self.base_url}{path}", json=payload)
-        except httpx.HTTPError as exc:
+            # One total budget covers the compatibility check and execution.
+            # Before sending analytical data, check the fixed configured
+            # worker's declared contract and assigned capability.
+            async with asyncio.timeout(timeout):
+                async with httpx.AsyncClient(
+                    timeout=httpx.Timeout(timeout),
+                    headers=headers,
+                ) as client:
+                    health = await client.get(f"{self.base_url}/health", follow_redirects=False)
+                    capability = self._validated_json(health)
+                    if (capability.get("status") != "ok"
+                            or capability.get("worker_contract") != WORKER_CONTRACT_VERSION
+                            or capability.get("worker_kind") != expected_kind):
+                        raise WorkerUnavailableError("Worker contract is incompatible; using the bounded local fallback.")
+                    if expected_specialist is not None:
+                        assigned = capability.get("specialists")
+                        if not isinstance(assigned, list) or expected_specialist not in assigned:
+                            raise WorkerUnavailableError("The configured worker does not advertise this specialist.")
+                    response = await client.post(f"{self.base_url}{path}", json=payload, follow_redirects=False)
+                    result = self._validated_json(response)
+                    if result.get("worker_contract") != WORKER_CONTRACT_VERSION:
+                        raise WorkerUnavailableError("Worker response contract changed or is incompatible.")
+        except WorkerUnavailableError:
+            self._mark_unavailable()
+            raise
+        except (httpx.HTTPError, TimeoutError) as exc:
             self._mark_unavailable()
             raise WorkerUnavailableError("The worker service is unavailable. Please retry shortly.") from exc
-        if response.status_code >= 400:
-            self._mark_unavailable()
+        _unavailable_until.pop(self.base_url, None)
+        return result
+
+    @staticmethod
+    def _validated_json(response: httpx.Response) -> dict[str, Any]:
+        if response.status_code != 200:
             raise WorkerUnavailableError("The worker could not process this request safely.")
         try:
             result = response.json()
         except ValueError as exc:
-            self._mark_unavailable()
             raise WorkerUnavailableError("The worker returned an invalid response.") from exc
         if not isinstance(result, dict):
-            self._mark_unavailable()
             raise WorkerUnavailableError("The worker returned an invalid response.")
-        _unavailable_until.pop(self.base_url, None)
         return result
 
     def _mark_unavailable(self) -> None:
@@ -97,8 +123,14 @@ class SpecialistWorkerClient(_WorkerClient):
             f"/v1/specialists/{specialist_id}/invoke",
             {"skill": skill, "params": params},
             timeout_seconds=timeout_seconds,
+            expected_kind="specialist",
+            expected_specialist=specialist_id,
         )
-        return result.get("result")
+        if (result.get("specialist_id") != specialist_id or result.get("skill") != skill
+                or not isinstance(result.get("result"), (dict, list))):
+            self._mark_unavailable()
+            raise WorkerUnavailableError("Worker response did not match the requested specialist and skill.")
+        return result["result"]
 
 
 class DocumentWorkerClient(_WorkerClient):
@@ -126,8 +158,24 @@ class DocumentWorkerClient(_WorkerClient):
                 "has_connection": has_connection,
                 "has_datasets": has_datasets,
             },
+            expected_kind="document_evidence",
         )
         try:
-            return DocumentAnalysisResult.model_validate(result)
+            analysis = DocumentAnalysisResult.model_validate(result)
         except ValueError as exc:
+            self._mark_unavailable()
             raise WorkerUnavailableError("The worker returned an invalid document analysis.") from exc
+        from app.services.document_intelligence import detect_file_type, sanitize_filename
+
+        expected_name = sanitize_filename(filename)
+        expected_hash = hashlib.sha256(raw_bytes).hexdigest()
+        citations = [
+            *analysis.business_context.source_citations,
+            *(claim.citation for claim in analysis.business_context.reported_claims),
+        ]
+        if (analysis.filename != expected_name or analysis.file_type != detect_file_type(expected_name)
+                or analysis.content_hash != expected_hash
+                or any(c.document_id != document_id or c.content_hash != expected_hash for c in citations)):
+            self._mark_unavailable()
+            raise WorkerUnavailableError("Worker document evidence did not match the submitted document.")
+        return analysis
