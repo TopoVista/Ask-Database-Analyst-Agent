@@ -25,7 +25,6 @@ jobs:
       - name: Exercise report, source isolation and project resume
         env:
           NEXT_PUBLIC_LOCAL_DEMO: "true"
-          NEXT_PUBLIC_LOCAL_DEMO_AUTH_FIXTURE: "true"
           BACKEND_API_URL: "http://127.0.0.1:8011"
           PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3018"
         run: |
@@ -37,10 +36,48 @@ jobs:
             sleep 2
           done
           curl --silent --fail --max-time 10 "$PLAYWRIGHT_BASE_URL/dashboard" >/dev/null || { cat /tmp/metrictrace-ui.log; exit 1; }
-          npx --no-install playwright test e2e/business-first-report.spec.ts e2e/drive-chat-guard.spec.ts e2e/session-projects.spec.ts e2e/monthly-review.spec.ts e2e/cohort-retention.spec.ts e2e/conversion-experiment.spec.ts e2e/missing-data-impact.spec.ts --workers=1
+          npx --no-install playwright test e2e/business-first-report.spec.ts e2e/drive-chat-guard.spec.ts e2e/session-projects.spec.ts e2e/monthly-review.spec.ts e2e/cohort-retention.spec.ts e2e/conversion-experiment.spec.ts --workers=1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: synthetic-analyst-browser-proof
+          path: frontend/test-results/
+          retention-days: 3
+
+  synthetic-missing-data-browser:
+    # Separate clean runner: the no-token Drive guard must not see this fixture.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm ci
+      - name: Install browser for synthetic UI checks
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Exercise authenticated dataset profiling with mocked synthetic data
+        env:
+          NEXT_PUBLIC_LOCAL_DEMO: "true"
+          NEXT_PUBLIC_LOCAL_DEMO_AUTH_FIXTURE: "true"
+          BACKEND_API_URL: "http://127.0.0.1:8011"
+          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3018"
+        run: |
+          npm run dev -- --port 3018 > /tmp/metrictrace-ui.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 40); do
+            if curl --silent --fail --max-time 5 "$PLAYWRIGHT_BASE_URL/datasets" >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --silent --fail --max-time 10 "$PLAYWRIGHT_BASE_URL/datasets" >/dev/null || { cat /tmp/metrictrace-ui.log; exit 1; }
+          npx --no-install playwright test e2e/missing-data-impact.spec.ts --workers=1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-missing-data-browser-proof
           path: frontend/test-results/
           retention-days: 3
