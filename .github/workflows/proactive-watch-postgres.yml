@@ -28,7 +28,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install pinned migration dependencies
-        run: python -m pip install sqlalchemy==2.0.31 alembic==1.13.2 psycopg2-binary==2.9.9
+      - name: Install production dependencies for real service gate
+        run: python -m pip install -r backend/requirements.txt anyio==4.4.0
       - name: Verify additive migration with disposable Postgres
         run: python backend/scripts/check_proactive_watch_postgres.py
+      - name: Verify durable dataset migration and concurrent quota
+        run: PYTHONPATH=backend python backend/scripts/check_dataset_artifacts_postgres.py

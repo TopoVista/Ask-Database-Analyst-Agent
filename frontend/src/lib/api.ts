@@ -155,6 +155,8 @@ export interface DatasetRead {
   row_count: number | null;
   column_count: number | null;
   created_at: string;
+  storage_status?: string | null;
+  storage_warning?: string | null;
   descriptor: Record<string, unknown> | null;
 }
 

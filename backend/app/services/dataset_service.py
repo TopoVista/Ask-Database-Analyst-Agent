@@ -2,31 +2,120 @@
 
 from __future__ import annotations
 
-import asyncio
+import anyio
+import hashlib
 import json
+import os
+import tempfile
+from threading import Event
 import math
 import sqlite3
 import time
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.config import get_settings
 from app.data.descriptor import DatasetDescriptor
-from app.data.ingestion import IngestionError, MAX_ROWS, ingest_bytes, read_table
+from app.data.ingestion import IngestionError, MAX_ROWS, ingest_bytes
 from app.data.profiler_deep import deep_profile
-from app.models.dataset import Dataset
+from app.models.dataset import Dataset, DatasetArtifact, DatasetArtifactGuard
 
 
 _ANALYSIS_RESULT_LIMIT = 100
 _ANALYSIS_FILE_LIMIT_BYTES = 64 * 1024 * 1024
 _ANALYSIS_GROUP_LABEL_LIMIT = 512
 _ANALYSIS_SCAN_SECONDS = 5.0
+_ARTIFACT_MAX_BYTES = 1024 * 1024
+_ARTIFACT_OWNER_QUOTA_BYTES = 8 * 1024 * 1024
+_ARTIFACT_GLOBAL_QUOTA_BYTES = 32 * 1024 * 1024
+# A conservative local-DB footprint guard, not a claim about provider quota.
+_ARTIFACT_POSTGRES_DB_CAP_BYTES = 256 * 1024 * 1024
+_ARTIFACT_PG_GROWTH_MULTIPLIER = 4
+_DATASET_WORKERS = anyio.CapacityLimiter(2)
+_DATASET_READS = anyio.CapacityLimiter(2)
+
+
+def _read_capped(path: Path, limit: int) -> bytes:
+    """Read a regular cache file without following symlinks or allocating unbounded bytes."""
+    if path.is_symlink() or not path.is_file():
+        raise IngestionError("Dataset cache file is unavailable.")
+    with path.open("rb") as handle:
+        content = handle.read(limit + 1)
+    if len(content) > limit:
+        raise IngestionError("Normalized dataset exceeds the 1 MiB durable upload limit. Split into smaller files.")
+    return content
+
+
+def _valid_bytes(content: bytes, size: int, digest: str) -> bool:
+    return 0 < size <= _ARTIFACT_MAX_BYTES and len(content) == size and hashlib.sha256(content).hexdigest() == digest
+
+
+def _prepare_durable_upload(filename: str, content: bytes, dataset_id: str):
+    """The worker owns its private temp directory, including cancellation."""
+    with tempfile.TemporaryDirectory(prefix="metric-dataset-ingest-") as root:
+        descriptor, path, _rows = ingest_bytes(filename, content, dataset_id=dataset_id, uploads_dir=Path(root))
+        artifact = _read_capped(path, _ARTIFACT_MAX_BYTES)
+        if not artifact:
+            raise IngestionError("Normalized dataset is empty.")
+        return descriptor, artifact
+
+
+def _prepare_legacy_upload(filename: str, content: bytes, dataset_id: str, target: Path, cancelled: Event):
+    """Publish only a unique legacy upload; worker cleans late cancellation."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix=".dataset-ingest-", dir=target.parent) as root:
+            descriptor, path, rows = ingest_bytes(filename, content, dataset_id=dataset_id, uploads_dir=Path(root))
+            if cancelled.is_set():
+                raise IngestionError("Upload cancelled.")
+            os.replace(path, target)
+            return descriptor, target, rows
+    finally:
+        if cancelled.is_set():
+            target.unlink(missing_ok=True)
+
+
+def _private_operation(payload: bytes, operation):
+    """Never publish restored bytes to a reusable or owner-shared cache path."""
+    with tempfile.TemporaryDirectory(prefix="metric-dataset-read-") as root:
+        path = Path(root) / "verified.db"
+        path.write_bytes(payload)
+        # Permission is defense in depth; SQLite's URI mode is independently read-only.
+        path.chmod(0o400)
+        return operation(path)
+
+
+def _readonly_table(path: Path, table: str, limit: int | None = None) -> list[dict]:
+    deadline = time.monotonic() + _ANALYSIS_SCAN_SECONDS
+    conn = None
+    try:
+        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only=ON")
+        conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
+        cap = min(limit, MAX_ROWS) if limit is not None else MAX_ROWS + 1
+        cursor = conn.execute(f"SELECT * FROM {_quote_identifier(table)} LIMIT ?", (cap,))
+        rows = []
+        for row in cursor:
+            if time.monotonic() > deadline or len(rows) == MAX_ROWS:
+                raise IngestionError("Dataset read exceeded its supported limits.")
+            rows.append(dict(row))
+        return rows
+    except sqlite3.Error as exc:
+        raise IngestionError("Dataset could not be read safely.") from exc
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 @dataclass(frozen=True)
@@ -39,8 +128,8 @@ class DatasetAnalysisInput:
     descriptor_json: str
 
     @classmethod
-    def from_dataset(cls, dataset: Dataset) -> "DatasetAnalysisInput":
-        return cls(dataset.id, dataset.name, dataset.file_path, dataset.row_count, dataset.descriptor_json)
+    def from_dataset(cls, dataset: Dataset, path: Path) -> "DatasetAnalysisInput":
+        return cls(dataset.id, dataset.name, str(path), dataset.row_count, dataset.descriptor_json)
 
 
 def _quote_identifier(name: str) -> str:
@@ -83,16 +172,113 @@ class DatasetService:
         return Path(self.settings.uploads_dir).resolve()
 
     async def list_datasets(self, user_id: str) -> list[Dataset]:
+        await self._bound_postgres_waits()
         result = await self.db.execute(
             select(Dataset).where(Dataset.user_id == user_id).order_by(Dataset.created_at.desc())
         )
         return list(result.scalars().all())
 
     async def get_dataset(self, dataset_id: str, user_id: str) -> Dataset | None:
+        await self._bound_postgres_waits()
         result = await self.db.execute(
             select(Dataset).where(Dataset.id == dataset_id, Dataset.user_id == user_id)
         )
         return result.scalars().first()
+
+    async def _bound_postgres_waits(self) -> None:
+        if self.db.get_bind().dialect.name == "postgresql":
+            await self.db.execute(text("SET LOCAL lock_timeout = '2000ms'"))
+            await self.db.execute(text("SET LOCAL statement_timeout = '5000ms'"))
+
+    async def _lock_artifact_quota(self) -> None:
+        """Acquire one transaction-scoped write lock across both quota checks.
+
+        PostgreSQL serializes UPDATE on the singleton; SQLite uses its write
+        transaction. The migration seeds the row; create_all test databases
+        can initialize it atomically with the same insert-on-conflict behavior.
+        """
+        dialect = self.db.get_bind().dialect.name
+        insert = pg_insert if dialect == "postgresql" else sqlite_insert if dialect == "sqlite" else None
+        if insert is None:
+            raise IngestionError("Durable uploads require PostgreSQL or SQLite.")
+        await self._bound_postgres_waits()
+        await self.db.execute(insert(DatasetArtifactGuard).values(id=1).on_conflict_do_nothing(index_elements=["id"]))
+        await self.db.execute(update(DatasetArtifactGuard).where(DatasetArtifactGuard.id == 1).values(id=1))
+
+    async def _check_postgres_capacity(self, size: int) -> None:
+        if self.db.get_bind().dialect.name != "postgresql":
+            return
+        try:
+            database_size = (await self.db.execute(text("SELECT pg_database_size(current_database())"))).scalar_one()
+        except Exception as exc:
+            raise IngestionError("Database storage headroom could not be verified; durable upload refused.") from exc
+        if type(database_size) is not int or database_size < 0 or (
+            database_size + size * _ARTIFACT_PG_GROWTH_MULTIPLIER > _ARTIFACT_POSTGRES_DB_CAP_BYTES
+        ):
+            raise IngestionError("Database storage headroom is insufficient; durable upload refused.")
+
+    async def _reserve_artifact(self, user_id: str, size: int) -> None:
+        await self._lock_artifact_quota()
+        await self._check_postgres_capacity(size)
+        total = (await self.db.execute(select(func.coalesce(func.sum(DatasetArtifact.size_bytes), 0)))).scalar_one()
+        owned = (await self.db.execute(
+            select(func.coalesce(func.sum(DatasetArtifact.size_bytes), 0))
+            .join(Dataset, Dataset.id == DatasetArtifact.dataset_id).where(Dataset.user_id == user_id)
+        )).scalar_one()
+        if total + size > _ARTIFACT_GLOBAL_QUOTA_BYTES or owned + size > _ARTIFACT_OWNER_QUOTA_BYTES:
+            raise IngestionError("Durable dataset storage quota reached. Delete unused datasets before uploading more.")
+
+    def _cache_path(self, dataset_id: str) -> Path:
+        try:
+            valid = len(dataset_id) == 32 and uuid.UUID(dataset_id).hex == dataset_id
+        except (ValueError, TypeError):
+            valid = False
+        if not valid:
+            raise IngestionError("Dataset cache identity is invalid.")
+        return self.uploads_dir / f"{dataset_id}.db"
+
+    async def _verified_payload(self, dataset: Dataset) -> bytes:
+        await self._bound_postgres_waits()
+        # One owner-scoped statement is the authority on every durable read.
+        artifact = (await self.db.execute(
+            select(DatasetArtifact.size_bytes, DatasetArtifact.sha256, DatasetArtifact.payload)
+            .join(Dataset, Dataset.id == DatasetArtifact.dataset_id)
+            .where(Dataset.id == dataset.id, Dataset.user_id == dataset.user_id, Dataset.database_backed.is_(True))
+        )).one_or_none()
+        if artifact is None:
+            raise IngestionError("The durable dataset artifact is missing. Please re-upload it.")
+        size, digest, payload = artifact
+        if payload is None or not _valid_bytes(payload, size, digest):
+            raise IngestionError("The durable dataset failed its integrity check. Please re-upload it.")
+        return payload
+
+    def _legacy_path(self, dataset: Dataset) -> Path:
+        path = Path(dataset.file_path)
+        self._require_file(dataset)
+        if path.is_symlink() or path.resolve().parent != self.uploads_dir:
+            raise IngestionError("Legacy dataset cache is outside the upload directory. Please re-upload it.")
+        return path
+
+    async def _read_operation(self, dataset: Dataset, operation):
+        """Read admitted snapshot; worker owns cleanup even after caller cancellation."""
+        async with _DATASET_READS:
+            if dataset.database_backed:
+                payload = await self._verified_payload(dataset)
+                return await anyio.to_thread.run_sync(
+                    partial(_private_operation, payload, operation),
+                    abandon_on_cancel=False, limiter=_DATASET_WORKERS,
+                )
+            path = self._legacy_path(dataset)
+            return await anyio.to_thread.run_sync(
+                partial(operation, path), abandon_on_cancel=False, limiter=_DATASET_WORKERS,
+            )
+
+    async def analyze_dataset(self, dataset: Dataset, *, operation: str, group_by: str | None, measure: str | None):
+        inputs = DatasetAnalysisInput.from_dataset(dataset, Path(dataset.file_path))
+        def run(path: Path):
+            return self.analyze_table(replace(inputs, file_path=str(path)), operation=operation,
+                                      group_by=group_by, measure=measure)
+        return await self._read_operation(dataset, run)
 
     async def ingest_upload(self, user_id: str, filename: str, content: bytes) -> Dataset:
         if len(content) > self.settings.max_upload_bytes:
@@ -100,49 +286,83 @@ class DatasetService:
                 f"file is {len(content)} bytes; upload limit is {self.settings.max_upload_bytes}"
             )
         dataset_id = uuid.uuid4().hex
-        descriptor, db_path, _df = await asyncio.to_thread(
-            ingest_bytes, filename, content, dataset_id=dataset_id, uploads_dir=self.uploads_dir
-        )
-        dataset = Dataset(
-            id=dataset_id,
-            user_id=user_id,
-            name=descriptor.name,
-            filename=filename,
-            source_type=descriptor.source.removeprefix("file:"),
-            file_path=str(db_path),
-            row_count=descriptor.row_count,
-            column_count=descriptor.column_count,
-            descriptor_json=json.dumps(descriptor.to_dict()),
-        )
-        self.db.add(dataset)
-        await self.db.commit()
+        db_path = self._cache_path(dataset_id)
+        durable = self.settings.dataset_database_artifacts_enabled
+        commit_started = False
+        cancelled = Event()
+        try:
+            artifact = None
+            if durable:
+                descriptor, artifact = await anyio.to_thread.run_sync(
+                    partial(_prepare_durable_upload, filename, content, dataset_id),
+                    abandon_on_cancel=False, limiter=_DATASET_WORKERS,
+                )
+                await self._reserve_artifact(user_id, len(artifact))
+            else:
+                descriptor, db_path, _df = await anyio.to_thread.run_sync(
+                    partial(_prepare_legacy_upload, filename, content, dataset_id, db_path, cancelled),
+                    abandon_on_cancel=False, limiter=_DATASET_WORKERS,
+                )
+            await self._bound_postgres_waits()
+            dataset = Dataset(
+                id=dataset_id,
+                user_id=user_id,
+                name=descriptor.name,
+                filename=filename,
+                source_type=descriptor.source.removeprefix("file:"),
+                file_path=str(db_path),
+                row_count=descriptor.row_count,
+                column_count=descriptor.column_count,
+                descriptor_json=json.dumps(descriptor.to_dict()),
+                database_backed=artifact is not None,
+            )
+            self.db.add(dataset)
+            await self.db.flush()
+            if artifact is not None:
+                self.db.add(DatasetArtifact(dataset_id=dataset_id, size_bytes=len(artifact),
+                                            sha256=hashlib.sha256(artifact).hexdigest(), payload=artifact))
+            commit_started = True
+            await self.db.commit()
+        except BaseException:
+            if not durable and not commit_started:
+                cancelled.set()
+            # An ambiguous commit may have succeeded: never remove committed
+            # metadata/payload or the only legacy file solely on timeout.
+            try:
+                await self.db.rollback()
+            finally:
+                if not durable and not commit_started:
+                    db_path.unlink(missing_ok=True)
+            raise
         await self.db.refresh(dataset)
         return dataset
 
     async def run_deep_profile(self, dataset: Dataset) -> Dataset:
-        """Run the deep profiler on an ingested dataset and persist the result."""
         descriptor = self._descriptor(dataset)
-        self._require_file(dataset)
-        rows = await asyncio.to_thread(read_table, Path(dataset.file_path), descriptor.table_name or "data")
         columns = [c.name for c in descriptor.columns]
-        updated = await asyncio.to_thread(deep_profile, columns, rows, descriptor)
+        table = descriptor.table_name or "data"
+        def run(path: Path):
+            return deep_profile(columns, _readonly_table(path, table), descriptor)
+        updated = await self._read_operation(dataset, run)
         dataset.row_count = updated.row_count
         dataset.column_count = updated.column_count
         dataset.descriptor_json = json.dumps(updated.to_dict())
-        await self.db.commit()
+        try:
+            await self.db.commit()
+        except StaleDataError as exc:
+            await self.db.rollback()
+            raise IngestionError("Dataset was deleted during profiling.") from exc
         await self.db.refresh(dataset)
         return dataset
 
-    def preview_table(self, dataset: Dataset, limit: int = 20) -> dict[str, Any]:
+    async def preview_table(self, dataset: Dataset, limit: int = 20) -> dict[str, Any]:
         descriptor = self._descriptor(dataset)
-        self._require_file(dataset)
-        rows = read_table(Path(dataset.file_path), descriptor.table_name or "data", limit=limit)
+        table = descriptor.table_name or "data"
+        rows = await self._read_operation(dataset, partial(_readonly_table, table=table, limit=limit))
         columns = list(rows[0].keys()) if rows else [c.name for c in descriptor.columns]
-        # Keep this response aligned with TablePreviewResponse.  The former
-        # ``rows`` key caused a production-only response-validation 500.
         return {
             "dataset_id": dataset.id,
-            "table_name": descriptor.table_name or "data",
+            "table_name": table,
             "columns": columns,
             "rows_preview": rows[:limit],
         }
@@ -260,14 +480,24 @@ class DatasetService:
         }
 
     def connection_string(self, dataset: Dataset) -> str:
-        """SQLite async connection string so the SQL agent can analyze this dataset."""
-        path = Path(dataset.file_path).resolve().as_posix()
-        return f"sqlite+aiosqlite:///{path}"
+        """Legacy compatibility only; durable artifacts require scoped operations."""
+        if dataset.database_backed:
+            raise IngestionError("Use a verified scoped operation for durable datasets.")
+        path = self._legacy_path(dataset)
+        return f"sqlite+aiosqlite:///{path.resolve().as_posix()}"
 
-    def delete_dataset(self, dataset: Dataset) -> None:
-        path = Path(dataset.file_path)
-        if path.exists():
-            path.unlink(missing_ok=True)
+    async def delete_dataset(self, dataset: Dataset) -> None:
+        await self._lock_artifact_quota()
+        await self.db.execute(delete(DatasetArtifact).where(DatasetArtifact.dataset_id == dataset.id))
+        await self.db.delete(dataset)
+        await self.db.commit()
+        # Cache cleanup follows durable deletion; it is not an authority.
+        try:
+            path = self._cache_path(dataset.id) if dataset.database_backed else Path(dataset.file_path)
+            if path.parent.resolve() == self.uploads_dir:
+                path.unlink(missing_ok=True)
+        except (OSError, IngestionError, ValueError):
+            pass
 
     def _descriptor(self, dataset: Dataset) -> DatasetDescriptor:
         data = json.loads(dataset.descriptor_json)
