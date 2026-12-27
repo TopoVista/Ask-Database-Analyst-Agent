@@ -34,3 +34,6 @@ jobs:
         run: python backend/scripts/check_proactive_watch_postgres.py
       - name: Verify durable dataset migration and concurrent quota
         run: PYTHONPATH=backend python backend/scripts/check_dataset_artifacts_postgres.py
+
+      - name: Verify monthly actuals transaction SUM and COUNT
+        run: PYTHONPATH=backend python backend/scripts/check_monthly_transaction_postgres.py

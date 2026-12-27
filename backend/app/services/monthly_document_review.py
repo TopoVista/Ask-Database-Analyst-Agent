@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.specialists.monthly_business_review import MAX_MONTHS, monthly_business_review, _month_number
+from app.services.monthly_transaction_actuals import MAX_TRANSACTION_ROWS, TRANSACTION_CALENDAR, TransactionReviewInputError, decode_transaction_groups, fetch_transaction_groups
 
 MAX_CSV_BYTES = 64 * 1024
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,62}\Z")
@@ -156,31 +157,82 @@ async def read_monthly_actuals(connection_string: str, *, schema: str, table_nam
         await engine.dispose()
 
 
+def validate_actual_selection(*, schema: str, table_name: str, month_column: str, actual_column: str,
+                              aggregation: str, calendar_timezone: str, confirm_transaction_rows: bool,
+                              start: str, end: str) -> None:
+    schema, table_name, month_column = map(_identifier, (schema, table_name, month_column))
+    if schema.lower().startswith("pg_") or schema.lower()=="information_schema":
+        raise MonthlyReviewInputError("Select a non-system schema.")
+    _range(start,end)
+    if aggregation not in {"monthly","sum","count"}:
+        raise MonthlyReviewInputError("Choose monthly actuals, SUM transactions or COUNT source rows.")
+    if aggregation=="count":
+        if actual_column:
+            raise MonthlyReviewInputError("COUNT counts source rows, not distinct entities; leave the actual column empty.")
+    elif _identifier(actual_column)==month_column:
+        raise MonthlyReviewInputError("Select distinct time and metric fields.")
+    if aggregation!="monthly":
+        if calendar_timezone!=TRANSACTION_CALENDAR or not confirm_transaction_rows:
+            raise MonthlyReviewInputError("Confirm UTC calendar, one source row per intended transaction, and matching metric scope, unit and currency.")
+        if end=="9999-12":
+            raise MonthlyReviewInputError("Transaction review must end before 9999-12.")
+    elif calendar_timezone or confirm_transaction_rows:
+        raise MonthlyReviewInputError("Transaction calendar and row confirmation apply only to SUM or COUNT mode.")
+
+
+async def read_transaction_actuals(connection_string: str, *, schema: str, table_name: str, month_column: str,
+                                   actual_column: str, start: str, end: str, aggregation: str):
+    try:
+        async with _READS:
+            groups, template, time_type = await fetch_transaction_groups(connection_string,schema=schema,table_name=table_name,
+                date_column=month_column,measure_column=actual_column,aggregation=aggregation,start=start,end=end)
+        rows, coverage, total = decode_transaction_groups(groups,aggregation=aggregation)
+    except TransactionReviewInputError as exc:
+        raise MonthlyReviewInputError(str(exc)) from exc
+    return rows, {"schema":schema,"table":table_name,"month_column":month_column,"actual_column":actual_column,
+        "start_month":start,"end_month":end,"row_limit":MAX_TRANSACTION_ROWS,"query_template":template,
+        "read_mode":"read_only_transaction","snapshot":"Aggregates observed during this request; not an immutable historical snapshot.",
+        "aggregation":aggregation,"calendar_timezone":TRANSACTION_CALENDAR,"time_field_type":time_type,
+        "source_rows":total,"monthly_row_counts":coverage,
+        "row_reference":"Actual row references identify ordered month aggregates, not transaction records.",
+        "range_policy":"Inclusive first calendar month start; exclusive start of month after the last month, UTC.",
+        "null_timestamp_policy":"Null timestamps cannot be assigned to a month and are excluded; their number is not measured.",
+        "duplicate_policy":"Every selected source row contributes once; no entity deduplication or joins.",
+        "null_measure_policy":"SUM: any null measure withholds that month's actual; COUNT counts every selected source row."}
+
+
 async def execute_monthly_review(connection_string: str, content: bytes, *, filename: str, connection_id: str,
                                  schema: str, table_name: str, month_column: str, actual_column: str,
                                  csv_month_column: str, csv_target_column: str, start: str, end: str,
-                                 metric_name: str, unit: str) -> dict[str, Any]:
+                                 metric_name: str, unit: str, aggregation: str = "monthly", calendar_timezone: str = "",
+                                 confirm_transaction_rows: bool = False) -> dict[str, Any]:
     if not metric_name.strip() or not unit.strip() or max(len(metric_name), len(unit)) > 128:
         raise MonthlyReviewInputError("Provide the common metric name and unit (up to 128 characters each).")
-    targets = parse_target_csv(content, csv_month_column, csv_target_column, start, end)
-    actual, query_evidence = await read_monthly_actuals(connection_string, schema=schema, table_name=table_name,
-                                                        month_column=month_column, actual_column=actual_column,
-                                                        start=start, end=end)
+    validate_actual_selection(schema=schema,table_name=table_name,month_column=month_column,actual_column=actual_column,
+        aggregation=aggregation,calendar_timezone=calendar_timezone,confirm_transaction_rows=confirm_transaction_rows,start=start,end=end)
+    targets = parse_target_csv(content,csv_month_column,csv_target_column,start,end)
+    if aggregation=="monthly":
+        actual, query_evidence = await read_monthly_actuals(connection_string,schema=schema,table_name=table_name,month_column=month_column,actual_column=actual_column,start=start,end=end)
+    else:
+        actual, query_evidence = await read_transaction_actuals(connection_string,schema=schema,table_name=table_name,month_column=month_column,actual_column=actual_column,start=start,end=end,aggregation=aggregation)
     try:
         result = monthly_business_review(actual, targets, start_month=start, end_month=end)
     except ValueError as exc:
         raise MonthlyReviewInputError(str(exc)) from exc
+    if aggregation!="monthly":
+        result["evidence"]["row_reference"]="Actual references identify one-based aggregate rows; targets identify one-based supplied CSV records."
+        result["interpretation"].extend(["Null timestamps are excluded and not counted; months without source rows are missing, not zero.","SUM with any null measure is withheld. No inferred deduplication, filters, currency conversion or joins."])
     comparable = result["coverage"]["comparable_months"]
     availability = "ready" if comparable else "insufficient_overlap"
     return {
         "status": availability,
         "artifact": {"kind":"monthly_business_review", "title":"Monthly actuals vs targets", "data":result},
-        "source_evidence": {"metric_name":metric_name.strip(), "unit":unit.strip(), "comparison_definition":"User confirmed matching metric, scope, monthly grain and unit.",
+        "source_evidence": {"metric_name":metric_name.strip(), "unit":unit.strip(), "comparison_definition":("User confirmed matching metric, scope, monthly grain and unit." if aggregation=="monthly" else "User confirmed UTC calendar, matching metric scope, unit/currency and each source row representing one intended transaction; no deduplication."),
                             "actual": {"connection_id":connection_id, **query_evidence},
                             "target": {"filename":PurePath(filename.replace("\\", "/")).name[:255], "sha256":hashlib.sha256(content).hexdigest(),
                                        "byte_size":len(content), "month_column":csv_month_column, "target_column":csv_target_column,
                                        "input_rows":len(targets), "row_reference":"One-based data record after header."}},
-        "limitations": ["Only one explicitly selected monthly table and one supplied CSV were read.",
+        "limitations": [("Only one explicitly selected monthly table and one supplied CSV were read." if aggregation=="monthly" else "Only one explicitly selected transaction table and one supplied monthly target CSV were read."),
                         "The review does not establish causal drivers, forecasts, independently verified unit equivalence or source completeness.",
                         "No Drive files or unrelated SQL were queried; no data or review was persisted by this endpoint."],
     }

@@ -15,8 +15,23 @@ export function normalizeDriveChoices(items: unknown): DriveFileChoice[] {
   }
   return choices;
 }
+export type AggregationMode = "monthly"|"sum"|"count";
+export type TransactionMonthReceipt = {month:string;source_rows:number;null_measure_rows:number|null;actual_withheld:boolean;aggregate_row:number};
+export type TransactionReceipt = {aggregation:"sum"|"count";calendar_timezone:"UTC";time_field_type:string;source_rows:number;monthly_row_counts:TransactionMonthReceipt[];row_limit:number;start_month:string;end_month:string;row_reference:string;range_policy:string;null_timestamp_policy:string;duplicate_policy:string;null_measure_policy:string};
+export function eligibleReviewPeriod(type:string,mode:AggregationMode):boolean {
+ return (mode==="monthly"?/^(?:date|text|string|varchar|character varying|character|char)(?:\s*\(\d+\))?$/i:/^(?:date|timestamptz(?:\s*\(\d+\))?|timestamp(?:\s*\(\d+\))?(?: with(?:out)? time zone)?)$/i).test(type.trim());
+}
+export function eligibleReviewMeasure(type:string,mode:AggregationMode):boolean {
+ return mode!=="count"&&(mode==="monthly"?/^(?:smallint|integer|bigint|int|numeric|decimal|real|double precision|float|serial|smallserial|bigserial)(?:\s*\(\d+(?:\s*,\s*\d+)?\))?$/i:/^(?:smallint|integer|bigint|int|numeric|decimal|serial|smallserial|bigserial)(?:\s*\(\d+(?:\s*,\s*\d+)?\))?$/i).test(type.trim());
+}
+export function transactionReviewFields(mode:AggregationMode,confirmed:boolean):Record<string,string>|null {
+ return mode==="monthly"?{}:confirmed?{aggregation:mode,calendar_timezone:"UTC",confirm_transaction_rows:"true"}:null;
+}
+export function validReviewRange(start:string,end:string,mode:AggregationMode):boolean {
+ return month(start)&&month(end)&&monthIndex(end)>=monthIndex(start)&&monthIndex(end)-monthIndex(start)<120&&(mode==="monthly"||end!=="9999-12");
+}
 export type Month = {month: string; actual: number | null; target: number | null; actual_minus_target: number | null; mom_change: number | null; mom_change_pct: number | null; trailing_3mo_mean: number | null; evidence: {actual_row: number | null; target_row: number | null}};
-export type Review = {status: "ready" | "insufficient_overlap"; artifact: {kind: "monthly_business_review"; data: {months: Month[]; coverage: {expected_months: number; actual_observed_months: number; target_observed_months: number; comparable_months: number}; summary: {latest_actual_month: string | null; latest_actual: number | null; largest_absolute_target_gap_month: string | null; largest_absolute_target_gap_signed: number | null}; interpretation: string[]}}; source_evidence: {metric_name: string; unit: string; actual: {connection_id: string; schema: string; table: string; month_column: string; actual_column: string; query_template: string; snapshot: string}; target: {filename: string; sha256: string; input_rows: number; month_column: string; target_column: string}; drive_context?:DriveContext}; limitations: string[]};
+export type Review = {status: "ready" | "insufficient_overlap"; artifact: {kind: "monthly_business_review"; data: {months: Month[]; coverage: {expected_months: number; actual_observed_months: number; target_observed_months: number; comparable_months: number}; summary: {latest_actual_month: string | null; latest_actual: number | null; largest_absolute_target_gap_month: string | null; largest_absolute_target_gap_signed: number | null}; interpretation: string[]}}; source_evidence: {metric_name: string; unit: string; actual: {connection_id: string; schema: string; table: string; month_column: string; actual_column: string; query_template: string; snapshot: string} & Partial<TransactionReceipt>; target: {filename: string; sha256: string; input_rows: number; month_column: string; target_column: string}; drive_context?:DriveContext}; limitations: string[]};
 
 const identifier = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 export function normalizePublicTable(name: string): string | null {
@@ -30,7 +45,7 @@ export function uniquePublicTableKeys(keys: string[]): string[] {
   return keys.filter(key=>{ const normalized=normalizePublicTable(key); return normalized!==null && counts.get(normalized)===1; });
 }
 
-type Expected = {connectionId:string; table:string; monthColumn:string; actualColumn:string; csvMonth:string; csvTarget:string; start:string; end:string; metric:string; unit:string; filename:string; drive?:DriveFileChoice};
+type Expected = {connectionId:string; table:string; monthColumn:string; actualColumn:string; csvMonth:string; csvTarget:string; start:string; end:string; metric:string; unit:string; filename:string; drive?:DriveFileChoice; aggregation?:AggregationMode};
 function object(value: unknown): value is Record<string, unknown> {return typeof value === "object" && value!==null && !Array.isArray(value);}
 function nullableNumber(value:unknown): value is number|null {return value===null || typeof value==="number" && Number.isFinite(value);}
 function nullableRow(value:unknown) {return value===null || typeof value==="number" && Number.isInteger(value) && value>=1 && value<=120;}
@@ -54,6 +69,24 @@ function validDriveContext(value:unknown, expected:Expected): boolean {
   return true;
 }
 
+function validTransactionReceipt(actual:Record<string,unknown>,months:unknown[],expected:Expected):boolean {
+ const mode=expected.aggregation??"monthly";
+ if(mode==="monthly")return actual.aggregation===undefined&&actual.monthly_row_counts===undefined&&actual.calendar_timezone===undefined;
+ if(actual.aggregation!==mode||actual.calendar_timezone!=="UTC"||actual.start_month!==expected.start||actual.end_month!==expected.end||actual.row_limit!==10000||typeof actual.time_field_type!=="string"||!eligibleReviewPeriod(actual.time_field_type,mode))return false;
+ if(![actual.row_reference,actual.range_policy,actual.null_timestamp_policy,actual.duplicate_policy,actual.null_measure_policy].every(v=>typeof v==="string"&&v.length>0&&v.length<=500))return false;
+ const sourceRows=actual.source_rows,records=actual.monthly_row_counts;
+ if(typeof sourceRows!=="number"||!Number.isInteger(sourceRows)||sourceRows<0||sourceRows>10000||!Array.isArray(records)||records.length>120)return false;
+ let total=0,previous="";const byMonth=new Map<string,Record<string,unknown>>();
+ for(const [i,r] of records.entries()){
+  if(!object(r)||!month(r.month)||r.month<expected.start||r.month>expected.end||r.month<=previous||r.aggregate_row!==i+1||typeof r.source_rows!=="number"||!Number.isInteger(r.source_rows)||r.source_rows<1||r.source_rows>10000||typeof r.actual_withheld!=="boolean")return false;
+  if(mode==="count"?r.null_measure_rows!==null||r.actual_withheld:typeof r.null_measure_rows!=="number"||!Number.isInteger(r.null_measure_rows)||r.null_measure_rows<0||r.null_measure_rows>r.source_rows||r.actual_withheld!==(r.null_measure_rows>0))return false;
+  previous=r.month;byMonth.set(r.month,r);total+=r.source_rows;
+ }
+ if(total!==sourceRows)return false;
+ for(const r of months){if(!object(r)||!month(r.month)||!object(r.evidence))return false;const receipt=byMonth.get(r.month);if(!receipt){if(r.actual!==null||r.evidence.actual_row!==null)return false;continue;}if(r.evidence.actual_row!==receipt.aggregate_row)return false;if(mode==="count"?r.actual!==receipt.source_rows:receipt.actual_withheld?r.actual!==null:r.actual===null)return false;}
+ return true;
+}
+
 /** Validate the entire portion of the server payload that this desk renders. */
 export function isMonthlyReviewResponse(value: unknown, expected:Expected): value is Review {
   if (!object(value) || !["ready","insufficient_overlap"].includes(String(value.status)) || !strings(value.limitations)) return false;
@@ -71,6 +104,7 @@ export function isMonthlyReviewResponse(value: unknown, expected:Expected): valu
     if(![row.actual,row.target,row.actual_minus_target,row.mom_change,row.mom_change_pct,row.trailing_3mo_mean].every(nullableNumber) || !nullableRow(row.evidence.actual_row) || !nullableRow(row.evidence.target_row)) return false;
     if((row.actual!==null && Math.abs(row.actual as number)>1e12) || (row.target!==null && Math.abs(row.target as number)>1e12)) return false;
   }
+  if(!validTransactionReceipt(actual,months,expected))return false;
   for(const key of ["expected_months","actual_observed_months","target_observed_months","comparable_months"] as const) if(!count(coverage[key]) || Number(coverage[key])>months.length) return false;
   if(coverage.expected_months!==months.length || coverage.actual_observed_months!==months.filter(row=>row.actual!==null).length || coverage.target_observed_months!==months.filter(row=>row.target!==null).length || coverage.comparable_months!==months.filter(row=>row.actual!==null && row.target!==null).length || (value.status==="ready")!==(Number(coverage.comparable_months)>0)) return false;
   if(!nullableNumber(summary.latest_actual) || !nullableNumber(summary.largest_absolute_target_gap_signed) || !(summary.latest_actual_month===null || month(summary.latest_actual_month)) || !(summary.largest_absolute_target_gap_month===null || month(summary.largest_absolute_target_gap_month))) return false;
