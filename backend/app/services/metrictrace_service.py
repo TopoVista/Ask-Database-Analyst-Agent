@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.domain.attribution import four_way_attribution
+from app.domain.proactive_alerts import build_policy, evaluate_watch
 from app.infrastructure.capture import CaptureLimits, CaptureTable, PostgresSnapshotCapture
 from app.infrastructure.storage import LocalParquetStorage
 from app.infrastructure.storage.snapshot_store import snapshot_store_from_settings
@@ -1719,6 +1720,7 @@ class MetricTraceService:
             "definition_id": str(schedule.definition_id),
             "source_id": str(schedule.source_id),
             "interval_seconds": schedule.interval_seconds,
+            "alert_policy": schedule.alert_policy,
             "is_active": schedule.is_active,
             "last_enqueued_at": schedule.last_enqueued_at.isoformat() if schedule.last_enqueued_at else None,
             "created_at": schedule.created_at.isoformat(),
@@ -1726,9 +1728,14 @@ class MetricTraceService:
         }
 
     async def create_observation_schedule(
-        self, user: User, workspace_id: UUID, definition_id: UUID, source_id: UUID, interval_seconds: int
+        self, user: User, workspace_id: UUID, definition_id: UUID, source_id: UUID, interval_seconds: int,
+        alert_policy: dict | None = None,
     ) -> MetricObservationSchedule:
         """Enable one bounded cadence for a definition against one owned source."""
+        if alert_policy is not None:
+            await self._workspace_owner(user, workspace_id)
+            alert_policy = build_policy(**alert_policy)
+            alert_policy["requested_by_user_id"] = str(user.id)
         if interval_seconds < 300 or interval_seconds > 2_592_000:
             raise ValueError("Observation interval must be between 300 seconds and 30 days.")
         workspace = await self._workspace_writer(user, workspace_id)
@@ -1748,7 +1755,7 @@ class MetricTraceService:
                     MetricObservationSchedule.workspace_id == workspace.id,
                     MetricObservationSchedule.definition_id == definition.id,
                     MetricObservationSchedule.source_id == source.id,
-                )
+                ).with_for_update()
             )
         ).scalars().first()
         if schedule is None:
@@ -1757,14 +1764,19 @@ class MetricTraceService:
                 definition_id=definition.id,
                 source_id=source.id,
                 interval_seconds=interval_seconds,
+                alert_policy=alert_policy,
             )
             self.db.add(schedule)
         else:
+            if schedule.alert_policy is not None:
+                await self._workspace_owner(user, workspace_id)
             schedule.interval_seconds, schedule.is_active = interval_seconds, True
+            schedule.alert_policy = alert_policy
         await self.db.flush()
         self._record_audit(
             user, workspace.id, "observation_schedule.enabled", "metric_observation_schedule", schedule.id,
-            {"definition_id": str(definition.id), "source_id": str(source.id), "interval_seconds": interval_seconds},
+            {"definition_id": str(definition.id), "source_id": str(source.id), "interval_seconds": interval_seconds,
+             "alert_policy": alert_policy},
         )
         return schedule
 
@@ -2226,6 +2238,36 @@ class MetricTraceService:
                     .with_for_update()
                 )
             ).scalars().first()
+            # Re-read under lock after the bounded read-only execution. A
+            # deactivation made while the query ran suppresses all drafts.
+            fresh_schedule = await self.db.get(
+                MetricObservationSchedule, schedule_id, with_for_update=True, populate_existing=True
+            )
+            watch_warnings = []
+            if observation is not None and observation.status == "completed":
+                # Preserve the receipt on worker retry, even if policy changed.
+                watch_warnings = observation.warnings
+            elif fresh_schedule is not None and fresh_schedule.alert_policy is not None:
+                previous = (await self.db.execute(
+                    select(MetricObservation.id).where(
+                        MetricObservation.schedule_id == schedule_id,
+                        MetricObservation.dataset_version_id == version.id,
+                        MetricObservation.status == "completed",
+                        MetricObservation.durable_job_id != durable_job_id,
+                    ).limit(1)
+                )).scalar_one_or_none()
+                watch_warnings = [evaluate_watch(
+                    fresh_schedule.alert_policy, result,
+                    version.source_snapshot_at or version.captured_at, datetime.now(timezone.utc),
+                    enabled=fresh_schedule.is_active, already_evaluated=previous is not None,
+                    evidence={
+                        "definition_id": str(definition.id),
+                        "dataset_version_id": str(version.id),
+                        "content_hash": version.content_hash,
+                        "sql_hash": definition.normalized_sql_hash,
+                        "snapshot_at": (version.source_snapshot_at or version.captured_at).isoformat(),
+                    },
+                )]
             if observation is None:
                 observation = MetricObservation(
                     definition_id=definition.id,
@@ -2234,13 +2276,14 @@ class MetricTraceService:
                     durable_job_id=durable_job_id,
                     result_text=result,
                     status="completed",
+                    warnings=watch_warnings,
                     duration_ms=duration,
                 )
                 self.db.add(observation)
             else:
                 observation.result_text = result
                 observation.status = "completed"
-                observation.warnings = []
+                observation.warnings = watch_warnings
                 observation.duration_ms = duration
             await self.db.flush()
             return {"observation_id": str(observation.id), "status": observation.status, "duration_ms": duration}

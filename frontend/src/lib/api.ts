@@ -170,6 +170,16 @@ export interface TablePreviewResponse {
   rows_preview: Record<string, unknown>[];
 }
 
+export interface DatasetAnalysisResponse {
+  dataset_id: string;
+  dataset_name: string;
+  operation: "schema_summary" | "group_count" | "group_sum";
+  columns: string[];
+  rows: Record<string, unknown>[];
+  row_count: number;
+  evidence: Record<string, unknown>;
+}
+
 export async function listDatasets(token?: string | null) {
   return apiFetch<DatasetListResponse>("/api/v1/datasets", token);
 }
@@ -198,6 +208,17 @@ export async function previewDataset(datasetId: string, token?: string | null, l
     `/api/v1/datasets/${datasetId}/preview?limit=${limit}`,
     token
   );
+}
+
+export async function analyzeDataset(
+  datasetId: string,
+  body: { operation: "schema_summary" | "group_count" | "group_sum"; group_by?: string; measure?: string },
+  token?: string | null,
+) {
+  return apiFetch<DatasetAnalysisResponse>(`/api/v1/datasets/${datasetId}/analysis`, token, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
 }
 
 export async function deleteDataset(datasetId: string, token?: string | null) {
@@ -309,9 +330,26 @@ export interface SystemHealth { queue: { status_counts: Record<string, number>; 
 export async function getSystemHealth(workspaceId: string, token?: string | null) { return apiFetch<SystemHealth>(`/api/v1/metrictrace/system-health?workspace_id=${encodeURIComponent(workspaceId)}`, token); }
 export interface DeploymentVersion { app_version: string; api_contract_version: string; commit_sha: string | null; build_timestamp: string | null; environment: string; python_version: string; features: string[]; }
 export async function getDeploymentVersion() { return apiFetch<DeploymentVersion>("/api/v1/version"); }
-export interface ObservationSchedule { id: string; workspace_id: string; definition_id: string; source_id: string; interval_seconds: number; is_active: boolean; last_enqueued_at: string | null; created_at: string; updated_at: string; }
+export interface MetricWatchPolicy {
+  operator: "above" | "below";
+  threshold: string;
+  max_age_seconds: number;
+  destination: "in_app" | "self_email_draft" | "self_calendar_draft";
+}
+export interface MetricWatchReceipt {
+  code?: string; status?: string; value?: string; threshold?: string; operator?: string;
+  evidence?: { dataset_version_id?: string; definition_id?: string; snapshot_at?: string; content_hash?: string; sql_hash?: string };
+  draft?: { destination?: string; status?: string; title?: string; body?: string };
+}
+export interface WatchObservation {
+  id: string; schedule_id: string | null; result: string | null; status: string; warnings: MetricWatchReceipt[]; created_at: string;
+}
+export async function listWatchObservations(workspaceId: string, definitionId: string, token?: string | null) {
+  return apiFetch<{ observations: WatchObservation[] }>(`/api/v1/metrictrace/observations?workspace_id=${encodeURIComponent(workspaceId)}&definition_id=${encodeURIComponent(definitionId)}&limit=50`, token);
+}
+export interface ObservationSchedule { id: string; workspace_id: string; definition_id: string; source_id: string; interval_seconds: number; alert_policy?: MetricWatchPolicy | null; is_active: boolean; last_enqueued_at: string | null; created_at: string; updated_at: string; }
 export async function listObservationSchedules(workspaceId: string, token?: string | null) { return apiFetch<{ schedules: ObservationSchedule[] }>(`/api/v1/metrictrace/observation-schedules?workspace_id=${encodeURIComponent(workspaceId)}`, token); }
-export async function createObservationSchedule(input: { workspace_id: string; definition_id: string; source_id: string; interval_seconds: number }, token?: string | null) { return apiFetch<ObservationSchedule>("/api/v1/metrictrace/observation-schedules", token, { method: "POST", body: JSON.stringify(input) }); }
+export async function createObservationSchedule(input: { workspace_id: string; definition_id: string; source_id: string; interval_seconds: number; alert_policy?: MetricWatchPolicy }, token?: string | null) { return apiFetch<ObservationSchedule>("/api/v1/metrictrace/observation-schedules", token, { method: "POST", body: JSON.stringify(input) }); }
 export async function deactivateObservationSchedule(workspaceId: string, scheduleId: string, token?: string | null) { return apiFetch<ObservationSchedule>(`/api/v1/metrictrace/observation-schedules/${encodeURIComponent(scheduleId)}?workspace_id=${encodeURIComponent(workspaceId)}`, token, { method: "DELETE" }); }
 
 export async function getReplayOptions(workspaceId: string, token?: string | null) {

@@ -81,6 +81,40 @@ async def test_preview_dataset(client):
 
 
 @pytest.mark.asyncio
+async def test_registered_dataset_analysis_is_bounded_and_deterministic(client):
+    created = (await client.post("/api/v1/datasets", files=_csv_file())).json()
+    schema = await client.post(f"/api/v1/datasets/{created['id']}/analysis", json={"operation": "schema_summary"})
+    assert schema.status_code == 200, schema.text
+    assert schema.json()["rows"][0]["column"] == "order_id"
+
+    grouped = await client.post(
+        f"/api/v1/datasets/{created['id']}/analysis",
+        json={"operation": "group_sum", "group_by": "region", "measure": "amount"},
+    )
+    assert grouped.status_code == 200, grouped.text
+    body = grouped.json()
+    assert body["rows"] == [{"region": "east", "sum_amount": 300.25}, {"region": "west", "sum_amount": 215.5}]
+    assert body["evidence"]["excluded_non_numeric_or_missing_measure_values"] == 1
+    assert body["evidence"]["result_limit"] == 100
+
+
+@pytest.mark.asyncio
+async def test_registered_dataset_analysis_rejects_unvalidated_columns_and_operations(client):
+    created = (await client.post("/api/v1/datasets", files=_csv_file())).json()
+    bad_column = await client.post(
+        f"/api/v1/datasets/{created['id']}/analysis",
+        json={"operation": "group_count", "group_by": "region; drop table sales"},
+    )
+    assert bad_column.status_code == 400
+    assert "schema" in bad_column.json()["detail"]
+    arbitrary = await client.post(
+        f"/api/v1/datasets/{created['id']}/analysis",
+        json={"operation": "sql", "group_by": "region"},
+    )
+    assert arbitrary.status_code == 400
+
+
+@pytest.mark.asyncio
 async def test_deep_profile_endpoint(client):
     created = (await client.post("/api/v1/datasets", files=_csv_file())).json()
     resp = await client.post(f"/api/v1/datasets/{created['id']}/profile")
@@ -98,3 +132,74 @@ async def test_delete_dataset(client):
     assert resp.status_code == 204
     listing = (await client.get("/api/v1/datasets")).json()
     assert listing["total"] == 0
+
+@pytest.mark.asyncio
+async def test_analysis_owner_scope_and_group_label_collisions(client):
+    content = b"row_count,sum_amount,amount\nfirst,(missing),1\nsecond,,2\nfirst,(missing),3\n"
+    created = (await client.post("/api/v1/datasets", files={"file": ("collision.csv", io.BytesIO(content), "text/csv")})).json()
+    url = f"/api/v1/datasets/{created['id']}/analysis"
+    foreign = await client.post(url, json={"operation": "schema_summary"}, headers={"Authorization": "Bearer synthetic-other-owner"})
+    assert foreign.status_code == 404
+    counted = await client.post(url, json={"operation":"group_count","group_by":"row_count"})
+    assert counted.status_code == 200, counted.text
+    assert counted.json()["columns"] == ["row_count", "row_count_value"]
+    assert counted.json()["rows"] == [{"row_count":"first","row_count_value":2},{"row_count":"second","row_count_value":1}]
+    summed = await client.post(url, json={"operation":"group_sum","group_by":"sum_amount","measure":"amount"})
+    assert summed.status_code == 200, summed.text
+    assert summed.json()["columns"] == ["sum_amount", "sum_amount_value"]
+    assert summed.json()["rows"] == [{"sum_amount":"(missing)","sum_amount_value":4.0},{"sum_amount":None,"sum_amount_value":2.0}]
+
+
+@pytest.mark.asyncio
+async def test_analysis_excludes_nonfinite_and_rejects_unrepresentable_sum(client):
+    data = b"group,amount\na,0.1\na,0.2\na,NaN\na,inf\na,-inf\na,\na,invalid\n"
+    created = (await client.post("/api/v1/datasets", files={"file": ("finite.csv", io.BytesIO(data), "text/csv")})).json()
+    response = await client.post(f"/api/v1/datasets/{created['id']}/analysis", json={"operation":"group_sum","group_by":"group","measure":"amount"})
+    assert response.status_code == 200, response.text
+    assert response.json()["rows"][0]["sum_amount"] == pytest.approx(0.3)
+    assert response.json()["evidence"]["excluded_non_numeric_or_missing_measure_values"] == 5
+    data = b"group,amount\na,1e308\na,1e308\n"
+    created = (await client.post("/api/v1/datasets", files={"file": ("overflow.csv", io.BytesIO(data), "text/csv")})).json()
+    response = await client.post(f"/api/v1/datasets/{created['id']}/analysis", json={"operation":"group_sum","group_by":"group","measure":"amount"})
+    assert response.status_code == 400
+    assert "numeric range" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_analysis_reports_truncated_groups_and_rejects_scan_row_cap(client, monkeypatch):
+    data = ("group,amount\n" + "".join(f"g{i:03},1\n" for i in range(101))).encode()
+    created = (await client.post("/api/v1/datasets", files={"file": ("many.csv", io.BytesIO(data), "text/csv")})).json()
+    endpoint = f"/api/v1/datasets/{created['id']}/analysis"
+    payload = {"operation":"group_count","group_by":"group"}
+    response = await client.post(endpoint, json=payload)
+    assert response.status_code == 200, response.text
+    evidence = response.json()["evidence"]
+    assert evidence["groups_total"] == 101
+    assert evidence["groups_returned"] == 100 and evidence["results_truncated"] is True
+    from app.services import dataset_service
+    monkeypatch.setattr(dataset_service, "MAX_ROWS", 100)
+    response = await client.post(endpoint, json=payload)
+    assert response.status_code == 400
+    assert "100 input rows" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_analysis_rejects_unbounded_group_label(client):
+    data = ("group,amount\n" + "x"*513 + ",1\n").encode()
+    created = (await client.post("/api/v1/datasets", files={"file": ("long.csv", io.BytesIO(data), "text/csv")})).json()
+    response = await client.post(f"/api/v1/datasets/{created['id']}/analysis", json={"operation":"group_count","group_by":"group"})
+    assert response.status_code == 400
+    assert "512-character" in response.json()["detail"]
+
+@pytest.mark.asyncio
+async def test_analysis_refuses_stale_registered_row_count(client):
+    created = (await client.post("/api/v1/datasets", files=_csv_file())).json()
+    from app.models.database import get_sessionmaker
+    from app.models.dataset import Dataset
+    async with get_sessionmaker()() as db:
+        dataset = await db.get(Dataset, created["id"])
+        dataset.row_count = 4
+        await db.commit()
+    response = await client.post(f"/api/v1/datasets/{created['id']}/analysis", json={"operation":"group_count","group_by":"region"})
+    assert response.status_code == 400
+    assert "registered metadata" in response.json()["detail"]

@@ -17,8 +17,10 @@ import {
   deactivateObservationSchedule,
   getReplayWorkspace,
   listObservationSchedules,
+  listWatchObservations,
+  type MetricWatchPolicy,
 } from "@/lib/api";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 const interval = (seconds: number) =>
   seconds % 86400 === 0
@@ -29,56 +31,133 @@ const interval = (seconds: number) =>
 
 export default function ObservationsPage() {
   const { getToken, isLoaded, userId } = useAuth();
+  const ownerId = isLoaded ? userId ?? null : null;
+  const currentOwner = useRef<string | null>(null);
+  currentOwner.current = ownerId;
+  // Key the private subtree by authenticated actor: switching or signing out
+  // unmounts all form inputs and selected evidence, not just the queries.
+  if (!ownerId) {
+    return <Card><CardHeader>
+      <CardTitle className="text-xl">Observation Schedules</CardTitle>
+      <CardDescription>{isLoaded ? "Sign in to review your private schedules and evidence." : "Checking your session…"}</CardDescription>
+    </CardHeader></Card>;
+  }
+  return <OwnerObservations
+    key={ownerId}
+    ownerId={ownerId}
+    getToken={getToken}
+    isOwnerCurrent={() => currentOwner.current === ownerId}
+  />;
+}
+
+function OwnerObservations({ownerId, getToken, isOwnerCurrent}: {
+  ownerId: string;
+  getToken: () => Promise<string | null>;
+  isOwnerCurrent: () => boolean;
+}) {
   const queryClient = useQueryClient();
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const active = () => mounted.current && isOwnerCurrent();
+  const requireActive = () => {
+    if (!active()) throw new Error("Observation account changed.");
+  };
+  // Check both sides of every asynchronous token/response boundary before
+  // private data is allowed into the actor's query cache.
+  const scopedRequest = async <T,>(request: (token: string | null) => Promise<T>) => {
+    requireActive();
+    const token = await getToken();
+    requireActive();
+    const result = await request(token);
+    requireActive();
+    return result;
+  };
   const [definitionId, setDefinitionId] = useState("");
   const [sourceId, setSourceId] = useState("");
   const [intervalSeconds, setIntervalSeconds] = useState(3600);
+  const [watchEnabled, setWatchEnabled] = useState(false);
+  const [operator, setOperator] = useState<MetricWatchPolicy["operator"]>("below");
+  const [threshold, setThreshold] = useState("");
+  const [maxAgeSeconds, setMaxAgeSeconds] = useState(3600);
+  const [destination, setDestination] = useState<MetricWatchPolicy["destination"]>("in_app");
+  const [history, setHistory] = useState<{ definitionId: string; scheduleId: string } | null>(null);
+  const validThreshold = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(threshold.trim()) && Number.isFinite(Number(threshold)) && threshold.length <= 128;
   const workspace = useQuery({
-    queryKey: ["metrictrace", "replay-workspace"],
-    queryFn: async () => getReplayWorkspace(await getToken()),
-    enabled: isLoaded && Boolean(userId),
+    queryKey: ["metrictrace", "replay-workspace", "observations", ownerId],
+    queryFn: () => scopedRequest(getReplayWorkspace),
     retry: false,
   });
+  const workspaceId = workspace.data?.workspace_id;
+  const currentWorkspace = useRef<string | undefined>(undefined);
+  currentWorkspace.current = workspaceId;
+  const requireWorkspace = () => {
+    requireActive();
+    if (!workspaceId || currentWorkspace.current !== workspaceId) throw new Error("Observation workspace changed.");
+    return workspaceId;
+  };
   const schedules = useQuery({
     queryKey: [
       "metrictrace",
       "observation-schedules",
-      workspace.data?.workspace_id,
+      ownerId,
+      workspaceId,
     ],
-    queryFn: async () =>
-      listObservationSchedules(workspace.data!.workspace_id, await getToken()),
-    enabled: Boolean(workspace.data?.workspace_id),
+    queryFn: () => scopedRequest(token => listObservationSchedules(requireWorkspace(), token)),
+    enabled: Boolean(workspaceId),
     retry: false,
   });
+  const observations = useQuery({
+    queryKey: ["metrictrace", "watch-observations", ownerId, workspaceId, history?.definitionId],
+    queryFn: () => scopedRequest(token => listWatchObservations(requireWorkspace(), history!.definitionId, token)),
+    enabled: Boolean(workspaceId && history?.definitionId),
+    retry: false,
+  });
+  const refreshSchedules = () => {
+    if (!active() || !workspaceId || currentWorkspace.current !== workspaceId) return;
+    queryClient.invalidateQueries({
+      queryKey: ["metrictrace", "observation-schedules", ownerId, workspaceId],
+    });
+    queryClient.invalidateQueries({
+      queryKey: ["metrictrace", "watch-observations", ownerId, workspaceId],
+    });
+  };
   const deactivate = useMutation({
-    mutationFn: async (id: string) =>
-      deactivateObservationSchedule(
-        workspace.data!.workspace_id,
-        id,
-        await getToken(),
-      ),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: ["metrictrace", "observation-schedules"],
-      }),
+    mutationFn: (id: string) => scopedRequest(
+      token => deactivateObservationSchedule(requireWorkspace(), id, token),
+    ),
+    onSuccess: refreshSchedules,
   });
   const create = useMutation({
-    mutationFn: async () =>
-      createObservationSchedule(
-        {
-          workspace_id: workspace.data!.workspace_id,
-          definition_id: definitionId,
-          source_id: sourceId,
-          interval_seconds: intervalSeconds,
-        },
-        await getToken(),
-      ),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: ["metrictrace", "observation-schedules"],
-      }),
+    mutationFn: () => scopedRequest(token => {
+      const id = requireWorkspace();
+      const options = workspace.data?.options;
+      if (!options?.metric_definitions.some(d => d.id === definitionId) ||
+          !options?.dataset_versions.some(v => v.source_id === sourceId)) {
+        throw new Error("Choose a definition and source in the current workspace.");
+      }
+      return createObservationSchedule({
+        workspace_id: id,
+        definition_id: definitionId,
+        source_id: sourceId,
+        interval_seconds: intervalSeconds,
+        ...(watchEnabled ? { alert_policy: { operator, threshold: threshold.trim(), max_age_seconds: maxAgeSeconds, destination } } : {}),
+      }, token);
+    }),
+    onSuccess: refreshSchedules,
   });
   const options = workspace.data?.options;
+  const historyRows = observations.data?.observations.filter((row) => row.schedule_id === history?.scheduleId) ?? [];
+  const receiptLabels: Record<string, string> = {
+    threshold_breached: "Threshold breached",
+    within_threshold: "Within threshold",
+    stale_evidence: "Snapshot too old or in the future",
+    missing_evidence: "Missing usable evidence",
+    duplicate_snapshot: "Snapshot already evaluated",
+    disabled: "Watch disabled",
+  };
   return (
     <section className="space-y-6">
       <Card>
@@ -92,8 +171,8 @@ export default function ObservationsPage() {
             </CardTitle>
             <CardDescription>
               Schedules evaluate owned metric definitions against the latest
-              ready immutable dataset version. They do not send external
-              notifications.
+              ready immutable dataset version. Optional watches create evidence-backed
+              drafts only. No external email or calendar event is sent.
             </CardDescription>
           </div>
           <Button
@@ -132,7 +211,7 @@ export default function ObservationsPage() {
               className="rounded-[4px] border border-border bg-panel p-2 text-sm"
             >
               <option value="">Data source</option>
-              {options?.dataset_versions.map((v) => (
+              {Array.from(new Map(options?.dataset_versions.map((v) => [v.source_id, v]) ?? []).values()).map((v) => (
                 <option key={v.source_id} value={v.source_id}>
                   {v.source_name}
                 </option>
@@ -149,17 +228,54 @@ export default function ObservationsPage() {
               <option value={86400}>Every day</option>
             </select>
           </div>
+          <fieldset className="mt-4 space-y-3 border-t border-border pt-4">
+            <legend className="text-sm font-medium">Optional KPI watch</legend>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={watchEnabled} onChange={(e) => setWatchEnabled(e.target.checked)} />
+              Enable threshold watch (workspace owner only)
+            </label>
+            {watchEnabled && (
+              <>
+                <p className="text-sm text-muted-fg">
+                  Evaluate the selected metric against a new immutable snapshot; no notification is sent automatically. Use the metric’s own units.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <label className="grid gap-1 text-sm">Breach when
+                    <select value={operator} onChange={(e) => setOperator(e.target.value as MetricWatchPolicy["operator"])} className="rounded-[4px] border border-border bg-panel p-2">
+                      <option value="below">Below threshold</option><option value="above">Above threshold</option>
+                    </select>
+                  </label>
+                  <label className="grid gap-1 text-sm">Threshold
+                    <input value={threshold} inputMode="decimal" maxLength={128} onChange={(e) => setThreshold(e.target.value)} className="rounded-[4px] border border-border bg-panel p-2" aria-invalid={!validThreshold} />
+                  </label>
+                  <label className="grid gap-1 text-sm">Maximum snapshot age
+                    <select value={maxAgeSeconds} onChange={(e) => setMaxAgeSeconds(Number(e.target.value))} className="rounded-[4px] border border-border bg-panel p-2">
+                      <option value={300}>5 minutes</option><option value={3600}>1 hour</option><option value={86400}>1 day</option><option value={604800}>7 days</option><option value={2592000}>30 days</option>
+                    </select>
+                  </label>
+                  <label className="grid gap-1 text-sm">Draft destination
+                    <select value={destination} onChange={(e) => setDestination(e.target.value as MetricWatchPolicy["destination"])} className="rounded-[4px] border border-border bg-panel p-2">
+                      <option value="in_app">In-app evidence</option><option value="self_email_draft">Self email draft</option><option value="self_calendar_draft">Self calendar draft</option>
+                    </select>
+                  </label>
+                </div>
+                {!validThreshold && <p className="text-xs text-muted-fg">Enter a finite decimal threshold.</p>}
+              </>
+            )}
+          </fieldset>
+          <p className="mt-3 text-xs text-muted-fg">Saving the same metric and source replaces that schedule policy. Leaving the watch off removes its rule.</p>
           <Button
             className="mt-3"
-            disabled={!definitionId || !sourceId || create.isPending}
+            disabled={!workspaceId || !options?.metric_definitions.some(d => d.id === definitionId) ||
+              !options?.dataset_versions.some(v => v.source_id === sourceId) || create.isPending || (watchEnabled && !validThreshold)}
             onClick={() => create.mutate()}
           >
-            Create schedule
+            {watchEnabled ? "Create watched schedule" : "Create schedule"}
           </Button>
           {create.isError && (
             <p role="alert" className="mt-2 text-sm text-danger">
               Schedule could not be created. Confirm the selected source and
-              definition belong to this workspace.
+              definition belong to this workspace, the watch is valid, and you are an owner if enabling a watch.
             </p>
           )}
         </CardContent>
@@ -196,6 +312,14 @@ export default function ObservationsPage() {
                       {schedule.source_id}
                     </p>
                   </div>
+                  <div className="space-y-2 text-sm">
+                    {schedule.alert_policy && (
+                      <p className="text-muted-fg">Watch: {schedule.alert_policy.operator} {schedule.alert_policy.threshold} · freshness {interval(schedule.alert_policy.max_age_seconds)} · drafts only</p>
+                    )}
+                    <Button variant="outline" size="sm" onClick={() => setHistory({ definitionId: schedule.definition_id, scheduleId: schedule.id })}>
+                      Review observations
+                    </Button>
+                  </div>
                   {schedule.is_active && (
                     <Button
                       variant="outline"
@@ -217,6 +341,29 @@ export default function ObservationsPage() {
           )}
         </CardContent>
       </Card>
+      {history && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Observation evidence</CardTitle>
+            <CardDescription>Up to 50 latest records for the selected definition; filtered to this schedule. Drafts have not been sent.</CardDescription>
+            <Button size="sm" variant="outline" onClick={() => void observations.refetch()}>Refresh evidence</Button>
+          </CardHeader>
+          <CardContent aria-live="polite" className="space-y-3">
+            {observations.isLoading ? <p>Loading evidence…</p> : observations.isError ? <p role="alert">Evidence could not be loaded.</p> : historyRows.length === 0 ? <p>No recorded observation in this window. Wait for a ready snapshot and the scheduled worker.</p> : historyRows.map((row) => {
+              const receipt = row.warnings.find((warning) => warning.code === "proactive_watch");
+              return (
+                <article key={row.id} className="rounded border border-border p-3 text-sm space-y-2">
+                  <div className="flex flex-wrap items-center gap-2"><Badge>{receiptLabels[receipt?.status ?? ""] ?? row.status}</Badge><time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString()}</time></div>
+                  {row.result !== null && <p className="font-medium">Observed value: {row.result}</p>}
+                  {receipt?.draft && <p>{receipt.draft.body} <strong>No external delivery.</strong></p>}
+                  {receipt?.evidence && <details><summary>Exact snapshot evidence</summary><dl className="break-all text-xs text-muted-fg space-y-1"><dt>Snapshot</dt><dd>{receipt.evidence.dataset_version_id}</dd><dt>Snapshot time</dt><dd>{receipt.evidence.snapshot_at}</dd><dt>Content hash</dt><dd>{receipt.evidence.content_hash}</dd><dt>SQL hash</dt><dd>{receipt.evidence.sql_hash}</dd></dl></details>}
+                  {!receipt && <p className="text-muted-fg">Standard observation; no watch decision recorded.</p>}
+                </article>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
     </section>
   );
 }

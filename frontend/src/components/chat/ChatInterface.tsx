@@ -27,6 +27,7 @@ import { CapabilityExplorer } from "./CapabilityExplorer";
 import { SpecialistActivityPanel } from "./SpecialistActivityPanel";
 import { formatDate } from "@/lib/utils";
 import { classifyDriveChatIntent } from "@/lib/driveChat";
+import { DatasetAnalysisDesk } from "./DatasetAnalysisDesk";
 
 const STARTER_WORKFLOWS = [
   {
@@ -63,9 +64,13 @@ const STARTER_WORKFLOWS = [
 
 export function ChatInterface() {
   const router = useRouter();
-  const { messages: storedMessages, addMessage, activeConnectionId } = useChatStore();
+  const { messages: storedMessages, addMessage, activeConnectionId, currentSessionId } = useChatStore();
   const { getToken, isLoaded, userId } = useAuth();
-  // Drive result transcripts belong to the account that explicitly requested them.
+  const ownerId = isLoaded ? userId ?? null : null;
+  const ownerRef = useRef<string | null>(null);
+  ownerRef.current = ownerId;
+  const datasetScopeCurrent = () => ownerId !== null && ownerRef.current === ownerId && useChatStore.getState().currentSessionId === currentSessionId;
+  // Owner-scoped result transcripts belong to the account that explicitly requested them.
   const messages = storedMessages.filter((message) => !message.scopeOwnerId || (isLoaded && message.scopeOwnerId === userId));
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -76,7 +81,9 @@ export function ChatInterface() {
   const [promptValue, setPromptValue] = useState("");
   const [attachments, setAttachments] = useState<File[]>([]);
   const [mode, setMode] = useState<InvestigationMode>("auto");
-  const [activeRunKind, setActiveRunKind] = useState<"document" | "query" | "drive" | null>(null);
+  const [datasetBusy, setDatasetBusy] = useState(false);
+  useEffect(() => { setDatasetBusy(false); }, [ownerId, currentSessionId]);
+  const [activeRunKind, setActiveRunKind] = useState<"document" | "query" | "drive" | "dataset" | null>(null);
 
   const recentInvestigations = useQuery({
     queryKey: ["investigations", "recent"],
@@ -117,8 +124,9 @@ export function ChatInterface() {
 
   const isStreaming = isQueryStreaming || isPdfStreaming;
   const currentSteps = isPdfStreaming ? pdfSteps : querySteps;
-  const currentResults = activeRunKind === "drive" ? null : isPdfStreaming ? pdfResults : queryResults;
-  const currentDashboard = activeRunKind === "drive" ? null : isPdfStreaming ? pdfDashboard : queryDashboard;
+  const standaloneResult = activeRunKind === "drive" || activeRunKind === "dataset";
+  const currentResults = standaloneResult ? null : isPdfStreaming ? pdfResults : queryResults;
+  const currentDashboard = standaloneResult ? null : isPdfStreaming ? pdfDashboard : queryDashboard;
 
   useEffect(() => {
     if (!autoScroll || !shouldStickRef.current) return;
@@ -192,15 +200,30 @@ export function ChatInterface() {
 
   const isEmpty = messages.length === 0;
   const recentItems = (recentInvestigations.data ?? []).slice(0, 4);
-  const hasInspectorContent = activeRunKind !== "drive" && Boolean(businessContext || documentParsed);
-  const hasInvestigationArtifacts = activeRunKind !== "drive" && (capabilities.length > 0 || artifacts.length > 0 || Boolean(investigationReport));
-  const visibleSpecialistCoverage = activeRunKind === "drive" ? [] : activeRunKind === "document" ? documentSpecialistCoverage : specialistCoverage;
+  const hasInspectorContent = !standaloneResult && Boolean(businessContext || documentParsed);
+  const hasInvestigationArtifacts = !standaloneResult && (capabilities.length > 0 || artifacts.length > 0 || Boolean(investigationReport));
+  const visibleSpecialistCoverage = standaloneResult ? [] : activeRunKind === "document" ? documentSpecialistCoverage : specialistCoverage;
   const handleConfirmReplay = async () => {
     const replay = await confirmReplayCandidate();
     if (replay?.replay_id) {
       router.push(`/replay?replay=${encodeURIComponent(replay.replay_id)}`);
     }
   };
+
+  const datasetDesk = ownerId && <DatasetAnalysisDesk
+                key={`${ownerId}:${currentSessionId}`}
+                ownerId={ownerId}
+                getToken={getToken}
+                isScopeCurrent={datasetScopeCurrent}
+                disabled={isStreaming}
+                onBusyChange={setDatasetBusy}
+                onTranscript={(question, answer, result) => {
+                  if (!datasetScopeCurrent()) return;
+                  setActiveRunKind("dataset");
+                  addMessage({ role: "user", content: question, scopeOwnerId: ownerId });
+                  addMessage({ role: "assistant", content: answer, plainText: true, scopeOwnerId: ownerId, datasetAnalysis: result });
+                }}
+              />;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -226,7 +249,7 @@ export function ChatInterface() {
                 value={promptValue}
                 onChange={setPromptValue}
                 onSubmit={handleSubmit}
-                disabled={isStreaming}
+                disabled={isStreaming || datasetBusy}
                 hasConnection={Boolean(activeConnectionId)}
                 attachments={attachments}
                 onAddAttachments={handleAddAttachments}
@@ -238,6 +261,8 @@ export function ChatInterface() {
                 onAttachClick={() => setAttachModalOpen(true)}
                 attachActive={attachModalOpen}
               />
+
+              {datasetDesk}
 
               {!activeConnectionId && attachments.length === 0 && !classifyDriveChatIntent(promptValue) && (
                 <p className="text-[12.5px] text-muted-fg">
@@ -368,7 +393,7 @@ export function ChatInterface() {
 
                 <SpecialistActivityPanel specialists={visibleSpecialistCoverage} isStreaming={isStreaming} />
 
-                {activeRunKind !== "drive" && replayCandidate && (
+                {!standaloneResult && replayCandidate && (
                   <ReplayConfirmationCard
                     candidate={replayCandidate}
                     isSubmitting={isSubmittingReplay}
@@ -377,7 +402,7 @@ export function ChatInterface() {
                   />
                 )}
 
-                {activeRunKind !== "drive" && capabilityRoutes.length > 0 && <CapabilityRoutePanel routes={capabilityRoutes} />}
+                {!standaloneResult && capabilityRoutes.length > 0 && <CapabilityRoutePanel routes={capabilityRoutes} />}
 
                 {activeRunKind === "query" && sourcePlan.length > 0 && (
                   <details className="rounded-lg border border-border px-4 py-3 text-sm">
@@ -390,7 +415,7 @@ export function ChatInterface() {
                 )}
 
                 <PluginRecommendationPanel
-                  recommendations={activeRunKind === "drive" ? [] : pluginRecommendations}
+                  recommendations={standaloneResult ? [] : pluginRecommendations}
                   onOpenPlugins={() => window.dispatchEvent(new Event("metrictrace:open-plugins"))}
                 />
 
@@ -430,7 +455,7 @@ export function ChatInterface() {
                   </div>
                 )}
 
-                {attachmentsParsed.length > 0 && <DocumentAttachmentsPanel attachments={attachmentsParsed} />}
+                {!standaloneResult && attachmentsParsed.length > 0 && <DocumentAttachmentsPanel attachments={attachmentsParsed} />}
 
                 {currentResults && (
                   <ResultsPanel results={currentResults} dashboard={currentDashboard} />
@@ -453,6 +478,10 @@ export function ChatInterface() {
                   </div>
                 )}
 
+                {ownerId && <details className="rounded-[6px] border border-border px-4 py-3 text-sm">
+                  <summary className="cursor-pointer font-medium">Analyze another uploaded dataset</summary>
+                  {datasetDesk}
+                </details>}
                 <div ref={messagesEndRef} />
               </div>
             </div>
@@ -478,7 +507,7 @@ export function ChatInterface() {
                 value={promptValue}
                 onChange={setPromptValue}
                 onSubmit={handleSubmit}
-                disabled={isStreaming}
+                disabled={isStreaming || datasetBusy}
                 hasConnection={Boolean(activeConnectionId)}
                 attachments={attachments}
                 onAddAttachments={handleAddAttachments}

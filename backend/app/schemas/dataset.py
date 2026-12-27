@@ -68,3 +68,25 @@ class TablePreviewResponse(BaseModel):
     columns: list[str]
     rows_preview: list[dict[str, Any]]
 
+
+class DatasetAnalysisRequest(BaseModel):
+    """A deliberately small, deterministic dataset operation surface.
+
+    This is not a SQL endpoint.  Column names are checked against the stored
+    descriptor before the service reads the dataset.
+    """
+
+    operation: str
+    group_by: str | None = None
+    measure: str | None = None
+
+
+class DatasetAnalysisResponse(BaseModel):
+    dataset_id: str
+    dataset_name: str
+    operation: str
+    columns: list[str]
+    rows: list[dict[str, Any]]
+    row_count: int
+    evidence: dict[str, Any]
+
