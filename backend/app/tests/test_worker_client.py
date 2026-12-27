@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import pytest
+
+from app.workers.contract import WORKER_CONTRACT_VERSION
 
 from app.config import get_settings
 from app.middleware.request_logger import request_id_context
-from app.services.worker_client import SpecialistWorkerClient, WorkerUnavailableError, reset_worker_cooldowns
+from app.services.worker_client import DocumentWorkerClient, SpecialistWorkerClient, WorkerUnavailableError, reset_worker_cooldowns
 
 
 @pytest.fixture(autouse=True)
@@ -25,7 +29,7 @@ async def test_worker_client_forwards_request_correlation_id(monkeypatch):
 
         @staticmethod
         def json():
-            return {"result": {"label": "positive"}}
+            return {"worker_contract": WORKER_CONTRACT_VERSION, "specialist_id": "nlp_text_analyst", "skill": "sentiment", "result": {"label": "positive"}}
 
     class Client:
         def __init__(self, **kwargs):
@@ -36,6 +40,9 @@ async def test_worker_client_forwards_request_correlation_id(monkeypatch):
 
         async def __aexit__(self, *_args):
             return None
+
+        async def get(self, *_args, **_kwargs):
+            return _HealthResponse("specialist")
 
         async def post(self, *_args, **_kwargs):
             return Response()
@@ -67,7 +74,7 @@ async def test_specialist_worker_timeout_cannot_exceed_the_remaining_request_bud
 
         @staticmethod
         def json():
-            return {"result": {"ok": True}}
+            return {"worker_contract": WORKER_CONTRACT_VERSION, "specialist_id": "nlp_text_analyst", "skill": "sentiment", "result": {"ok": True}}
 
     class Client:
         def __init__(self, **kwargs):
@@ -78,6 +85,9 @@ async def test_specialist_worker_timeout_cannot_exceed_the_remaining_request_bud
 
         async def __aexit__(self, *_args):
             return None
+
+        async def get(self, *_args, **_kwargs):
+            return _HealthResponse("specialist")
 
         async def post(self, *_args, **_kwargs):
             return Response()
@@ -113,7 +123,7 @@ async def test_worker_client_uses_local_fallback_cooldown_after_an_unavailable_r
         async def __aexit__(self, *_args):
             return None
 
-        async def post(self, *_args, **_kwargs):
+        async def get(self, *_args, **_kwargs):
             nonlocal requests
             requests += 1
             return Response()
@@ -129,3 +139,136 @@ async def test_worker_client_uses_local_fallback_cooldown_after_an_unavailable_r
         get_settings.cache_clear()
 
     assert requests == 1
+
+
+class _HealthResponse:
+    status_code = 200
+
+    def __init__(self, kind, **overrides):
+        self.payload = {"status": "ok", "worker_contract": WORKER_CONTRACT_VERSION,
+                        "worker_kind": kind, "specialists": ["nlp_text_analyst"], **overrides}
+
+    def json(self):
+        return self.payload
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("health_payload", [
+    {"worker_contract": None},
+    {"worker_contract": "old-worker"},
+    {"worker_kind": "document_evidence"},
+    {"specialists": ["time_series_forecaster"]},
+])
+async def test_incompatible_worker_never_receives_analytical_payload(monkeypatch, health_payload):
+    monkeypatch.setenv("WORKER_SHARED_TOKEN", "worker-test-token")
+    get_settings.cache_clear()
+    sent = []
+
+    class Client:
+        def __init__(self, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def get(self, *args, **kwargs):
+            sent.append("health")
+            return _HealthResponse("specialist", **health_payload)
+        async def post(self, *args, **kwargs):
+            sent.append("post")
+            raise AssertionError("Payload must not be sent to incompatible worker")
+
+    monkeypatch.setattr("app.services.worker_client.httpx.AsyncClient", Client)
+    try:
+        with pytest.raises(WorkerUnavailableError):
+            await SpecialistWorkerClient("https://worker.example.test").invoke("nlp_text_analyst", "sentiment", {"text":"synthetic"})
+        assert sent == ["health"]
+    finally:
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("overrides", [
+    {"worker_contract": "old-worker"}, {"specialist_id": "wrong"}, {"skill": "wrong"},
+    {"result": None}, {"result": "not-structured"},
+])
+async def test_worker_result_requires_matching_contract_identity_and_structure(monkeypatch, overrides):
+    monkeypatch.setenv("WORKER_SHARED_TOKEN", "worker-test-token")
+    get_settings.cache_clear()
+
+    class Client:
+        def __init__(self, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def get(self, *args, **kwargs): return _HealthResponse("specialist")
+        async def post(self, *args, **kwargs):
+            payload={"worker_contract":WORKER_CONTRACT_VERSION,"specialist_id":"nlp_text_analyst","skill":"sentiment","result":{"ok":True},**overrides}
+            return type("Response",(),{"status_code":200,"json":lambda self:payload})()
+
+    monkeypatch.setattr("app.services.worker_client.httpx.AsyncClient", Client)
+    try:
+        with pytest.raises(WorkerUnavailableError):
+            await SpecialistWorkerClient("https://worker.example.test").invoke("nlp_text_analyst", "sentiment", {"text":"synthetic"})
+    finally:
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_total_budget_covers_compatibility_check_and_execution(monkeypatch):
+    monkeypatch.setenv("WORKER_SHARED_TOKEN", "worker-test-token")
+    get_settings.cache_clear()
+
+    class Client:
+        def __init__(self, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def get(self, *args, **kwargs):
+            await asyncio.sleep(.075)
+            return _HealthResponse("specialist")
+        async def post(self, *args, **kwargs):
+            await asyncio.sleep(.075)
+            return _HealthResponse("specialist")
+
+    monkeypatch.setattr("app.services.worker_client.httpx.AsyncClient", Client)
+    try:
+        with pytest.raises(WorkerUnavailableError, match="unavailable"):
+            await SpecialistWorkerClient("https://worker.example.test").invoke("nlp_text_analyst", "sentiment", {}, timeout_seconds=.1)
+    finally:
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mismatch", [None, "hash", "filename", "file_type", "citation_id", "citation_hash"])
+async def test_document_worker_receipt_is_bound_to_submitted_bytes(monkeypatch, mismatch):
+    monkeypatch.setenv("WORKER_SHARED_TOKEN", "worker-test-token")
+    get_settings.cache_clear()
+    raw = b"region,revenue\nNorth,120\n"
+    digest = hashlib.sha256(raw).hexdigest()
+    citation = {"document_id":"synthetic-doc","content_hash":digest,"page_number":1,"excerpt":"North","extraction_method":"structured"}
+    payload = {"worker_contract":WORKER_CONTRACT_VERSION,"filename":"metrics.csv","file_type":"csv","content_hash":digest,
+               "document_kind":"data","extraction_status":"complete","readiness_status":"ready",
+               "business_context":{"source_citations":[citation]}}
+    if mismatch == "hash": payload["content_hash"]="a"*64
+    if mismatch == "filename": payload["filename"]="other.csv"
+    if mismatch == "file_type": payload["file_type"]="txt"
+    if mismatch == "citation_id": citation["document_id"]="other-doc"
+    if mismatch == "citation_hash": citation["content_hash"]="b"*64
+
+    class Client:
+        def __init__(self, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def get(self, *args, **kwargs): return _HealthResponse("document_evidence")
+        async def post(self, *args, **kwargs):
+            return type("Response",(),{"status_code":200,"json":lambda self:payload})()
+
+    monkeypatch.setattr("app.services.worker_client.httpx.AsyncClient", Client)
+    try:
+        client=DocumentWorkerClient("https://worker.example.test")
+        args=dict(document_id="synthetic-doc", filename="metrics.csv", raw_bytes=raw,
+                  user_question=None, has_connection=False, has_datasets=False)
+        if mismatch:
+            with pytest.raises(WorkerUnavailableError, match="submitted document"):
+                await client.analyze(**args)
+        else:
+            result=await client.analyze(**args)
+            assert result.content_hash==digest
+    finally:
+        get_settings.cache_clear()
