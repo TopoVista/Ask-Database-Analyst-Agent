@@ -17,3 +17,18 @@ test("complete bound response accepted",()=>assert.equal(isMonthlyReviewResponse
 test("malformed or mismatched responses refused before render",()=>{
  for(const mutate of [r=>delete r.artifact.data.coverage,r=>delete r.artifact.data.summary,r=>delete r.source_evidence.target,r=>r.artifact.data.months[0].actual=Infinity,r=>r.artifact.data.months[0].evidence=null,r=>r.artifact.data.months[0].month="2026-02",r=>r.source_evidence.actual.table="other",r=>r.source_evidence.actual.connection_id="c2",r=>r.source_evidence.actual.schema="private",r=>r.artifact.data.coverage.comparable_months=0,r=>r.artifact.data.summary.latest_actual=101,r=>r.limitations=[null],r=>r.status="insufficient_overlap"]){const f=fixture();mutate(f);assert.equal(isMonthlyReviewResponse(f,expected),false);}
 });
+
+const {normalizeDriveChoices}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const drive={id:"exact-id",name:"Context.txt",version:"7",mimeType:"text/plain"};
+test("Drive chooser only accepts exact downloadable supported metadata",()=>{
+ const file={...drive,size:"80",capabilities:{canDownload:true}};
+ assert.deepEqual(normalizeDriveChoices([file,{...file,id:"https://external.invalid"},{...file,id:"pdf",mimeType:"application/pdf"},{...file,id:"no-download",capabilities:{canDownload:false}},{...file,id:"large",size:"65537"}]),[drive]);
+ assert.deepEqual(normalizeDriveChoices([file,{...file,version:"8"}]),[]);
+});
+test("Drive context is required only when selected, source-bound and dated",()=>{
+ const f=fixture();const withDrive={...expected,drive};
+ assert.equal(isMonthlyReviewResponse(f,withDrive),false);
+ f.source_evidence.drive_context={source_type:"drive_document",source_id:"gdrive:exact-id",status:"dated_excerpts",eligible_lines:1,omitted_lines:0,excerpts:[{month:"2026-01",line_number:1,excerpt:"2026-01: contextual note",truncated:false}],provenance:{file_id:drive.id,name:drive.name,version:drive.version,mime_type:drive.mimeType,content_sha256:"b".repeat(64),byte_count:80,modified_time:"2026-01-01",retrieved_at:"2026-01-02"},interpretation:"Context only; not causal."};
+ assert.equal(isMonthlyReviewResponse(f,withDrive),true);assert.equal(isMonthlyReviewResponse(f,expected),false);
+ for(const mutate of [r=>r.source_evidence.drive_context.provenance.version="8",r=>r.source_evidence.drive_context.provenance.content_sha256="bad",r=>r.source_evidence.drive_context.excerpts[0].month="2026-02",r=>r.source_evidence.drive_context.excerpts[0].excerpt="undated",r=>r.source_evidence.drive_context.status="no_dated_excerpts",r=>r.source_evidence.drive_context.omitted_lines=1]){const edited=structuredClone(f);mutate(edited);assert.equal(isMonthlyReviewResponse(edited,withDrive),false);}
+});

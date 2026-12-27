@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ChevronDown, PanelRightClose, PanelRightOpen } from "lucide-react";
@@ -73,7 +73,7 @@ export function ChatInterface() {
   const datasetScopeCurrent = () => ownerId !== null && ownerRef.current === ownerId && useChatStore.getState().currentSessionId === currentSessionId;
   // Owner-scoped result transcripts belong to the account that explicitly requested them.
   const sessionScopeReady = Boolean(ownerId && sessionOwnerId === ownerId);
-  const messages = sessionScopeReady ? storedMessages.filter((message) => !message.scopeOwnerId || message.scopeOwnerId === ownerId) : [];
+  const messages = useMemo(() => sessionScopeReady ? storedMessages.filter((message) => !message.scopeOwnerId || message.scopeOwnerId === ownerId) : [], [sessionScopeReady, storedMessages, ownerId]);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const shouldStickRef = useRef(true);
@@ -140,7 +140,7 @@ export function ChatInterface() {
   } = usePdfQuery();
 
   const isStreaming = isQueryStreaming || isPdfStreaming;
-  const currentSteps = activeRunKind === "document" ? pdfSteps : activeRunKind === "query" ? querySteps : [];
+  const currentSteps = useMemo(() => activeRunKind === "document" ? pdfSteps : activeRunKind === "query" ? querySteps : [], [activeRunKind, pdfSteps, querySteps]);
   const standaloneResult = activeRunKind === "drive" || activeRunKind === "dataset";
   const currentResults = activeRunKind === "document" ? pdfResults : activeRunKind === "query" ? queryResults : null;
   const currentDashboard = activeRunKind === "document" ? pdfDashboard : activeRunKind === "query" ? queryDashboard : null;

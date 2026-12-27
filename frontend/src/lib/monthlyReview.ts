@@ -1,5 +1,22 @@
+export type DriveFileChoice = {id:string; name:string; version:string; mimeType:"text/plain"|"application/vnd.google-apps.document"};
+export type DriveContext = {source_type:"drive_document";source_id:string;status:"dated_excerpts"|"no_dated_excerpts";eligible_lines:number;omitted_lines:number;excerpts:{month:string;line_number:number;excerpt:string;truncated:boolean}[];provenance:{file_id:string;name:string;mime_type:string;version:string;modified_time:string;content_sha256:string;byte_count:number;retrieved_at:string};interpretation:string};
+export function normalizeDriveChoices(items: unknown): DriveFileChoice[] {
+  if(!Array.isArray(items)) return [];
+  const choices: DriveFileChoice[]=[];
+  const bounded=items.slice(0,5),ids=new Map<string,number>();
+  for(const value of bounded)if(object(value)&&typeof value.id==="string")ids.set(value.id,(ids.get(value.id)??0)+1);
+  for(const value of bounded) {
+    if(!object(value)||typeof value.id!=="string"||!/^[A-Za-z0-9_-]{1,200}$/.test(value.id)) continue;
+    if(typeof value.name!=="string"||value.name.length<1||value.name.length>255||/[\x00-\x1f]/.test(value.name)||typeof value.version!=="string"||!/^\d{1,24}$/.test(value.version)||!object(value.capabilities)||value.capabilities.canDownload!==true) continue;
+    if(value.mimeType!=="text/plain"&&value.mimeType!=="application/vnd.google-apps.document") continue;
+    if(value.mimeType==="text/plain"&&(typeof value.size!=="string"||!/^\d{1,18}$/.test(value.size)||Number(value.size)>65536)) continue;
+    if(ids.get(value.id)!==1) continue;
+    choices.push({id:value.id,name:value.name,version:value.version,mimeType:value.mimeType});
+  }
+  return choices;
+}
 export type Month = {month: string; actual: number | null; target: number | null; actual_minus_target: number | null; mom_change: number | null; mom_change_pct: number | null; trailing_3mo_mean: number | null; evidence: {actual_row: number | null; target_row: number | null}};
-export type Review = {status: "ready" | "insufficient_overlap"; artifact: {kind: "monthly_business_review"; data: {months: Month[]; coverage: {expected_months: number; actual_observed_months: number; target_observed_months: number; comparable_months: number}; summary: {latest_actual_month: string | null; latest_actual: number | null; largest_absolute_target_gap_month: string | null; largest_absolute_target_gap_signed: number | null}; interpretation: string[]}}; source_evidence: {metric_name: string; unit: string; actual: {connection_id: string; schema: string; table: string; month_column: string; actual_column: string; query_template: string; snapshot: string}; target: {filename: string; sha256: string; input_rows: number; month_column: string; target_column: string}}; limitations: string[]};
+export type Review = {status: "ready" | "insufficient_overlap"; artifact: {kind: "monthly_business_review"; data: {months: Month[]; coverage: {expected_months: number; actual_observed_months: number; target_observed_months: number; comparable_months: number}; summary: {latest_actual_month: string | null; latest_actual: number | null; largest_absolute_target_gap_month: string | null; largest_absolute_target_gap_signed: number | null}; interpretation: string[]}}; source_evidence: {metric_name: string; unit: string; actual: {connection_id: string; schema: string; table: string; month_column: string; actual_column: string; query_template: string; snapshot: string}; target: {filename: string; sha256: string; input_rows: number; month_column: string; target_column: string}; drive_context?:DriveContext}; limitations: string[]};
 
 const identifier = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 export function normalizePublicTable(name: string): string | null {
@@ -13,7 +30,7 @@ export function uniquePublicTableKeys(keys: string[]): string[] {
   return keys.filter(key=>{ const normalized=normalizePublicTable(key); return normalized!==null && counts.get(normalized)===1; });
 }
 
-type Expected = {connectionId:string; table:string; monthColumn:string; actualColumn:string; csvMonth:string; csvTarget:string; start:string; end:string; metric:string; unit:string; filename:string};
+type Expected = {connectionId:string; table:string; monthColumn:string; actualColumn:string; csvMonth:string; csvTarget:string; start:string; end:string; metric:string; unit:string; filename:string; drive?:DriveFileChoice};
 function object(value: unknown): value is Record<string, unknown> {return typeof value === "object" && value!==null && !Array.isArray(value);}
 function nullableNumber(value:unknown): value is number|null {return value===null || typeof value==="number" && Number.isFinite(value);}
 function nullableRow(value:unknown) {return value===null || typeof value==="number" && Number.isInteger(value) && value>=1 && value<=120;}
@@ -22,6 +39,21 @@ function monthIndex(value:string) {return Number(value.slice(0,4))*12+Number(val
 function strings(value:unknown): value is string[] {return Array.isArray(value) && value.length<=30 && value.every(item=>typeof item==="string" && item.length<=2048);}
 function count(value:unknown): value is number {return typeof value==="number" && Number.isInteger(value) && value>=0 && value<=120;}
 
+function validDriveContext(value:unknown, expected:Expected): boolean {
+  if(!expected.drive) return value===undefined;
+  const selected=expected.drive;
+  if(!object(value)||value.source_type!=="drive_document"||value.source_id!==`gdrive:${selected.id}`||!object(value.provenance)||typeof value.interpretation!=="string"||value.interpretation.length>500) return false;
+  const p=value.provenance;
+  if(p.file_id!==selected.id||p.name!==selected.name||p.version!==selected.version||p.mime_type!==selected.mimeType||typeof p.content_sha256!=="string"||!/^[0-9a-f]{64}$/.test(p.content_sha256)||typeof p.byte_count!=="number"||!Number.isInteger(p.byte_count)||p.byte_count<1||p.byte_count>65536||![p.modified_time,p.retrieved_at].every(v=>typeof v==="string"&&v.length>0&&v.length<=64)) return false;
+  if(!Array.isArray(value.excerpts)||value.excerpts.length>12||typeof value.eligible_lines!=="number"||!Number.isInteger(value.eligible_lines)||value.eligible_lines<value.excerpts.length||value.eligible_lines>24000||value.omitted_lines!==value.eligible_lines-value.excerpts.length||(value.status!=="dated_excerpts"&&value.status!=="no_dated_excerpts")||(value.status==="dated_excerpts")!==(value.excerpts.length>0)) return false;
+  const lines=new Set<number>(), perMonth=new Map<string,number>();
+  for(const e of value.excerpts){
+    if(!object(e)||!month(e.month)||e.month<expected.start||e.month>expected.end||typeof e.line_number!=="number"||!Number.isInteger(e.line_number)||e.line_number<1||e.line_number>24000||lines.has(e.line_number)||typeof e.excerpt!=="string"||e.excerpt.length<1||e.excerpt.length>280||typeof e.truncated!=="boolean"||!e.excerpt.startsWith(e.month)) return false;
+    lines.add(e.line_number); const count=(perMonth.get(e.month)??0)+1;if(count>3)return false;perMonth.set(e.month,count);
+  }
+  return true;
+}
+
 /** Validate the entire portion of the server payload that this desk renders. */
 export function isMonthlyReviewResponse(value: unknown, expected:Expected): value is Review {
   if (!object(value) || !["ready","insufficient_overlap"].includes(String(value.status)) || !strings(value.limitations)) return false;
@@ -29,7 +61,7 @@ export function isMonthlyReviewResponse(value: unknown, expected:Expected): valu
   if (!object(artifact) || artifact.kind!=="monthly_business_review" || !object(artifact.data) || !object(source)) return false;
   const {months,coverage,summary,interpretation}=artifact.data;
   const {actual,target}=source;
-  if (!object(actual) || !object(target) || source.metric_name!==expected.metric.trim() || source.unit!==expected.unit.trim()) return false;
+  if (!object(actual) || !object(target) || source.metric_name!==expected.metric.trim() || source.unit!==expected.unit.trim() || !validDriveContext(source.drive_context,expected)) return false;
   if(actual.connection_id!==expected.connectionId || actual.schema!=="public" || actual.table!==expected.table || actual.month_column!==expected.monthColumn || actual.actual_column!==expected.actualColumn || typeof actual.query_template!=="string" || typeof actual.snapshot!=="string") return false;
   if(target.filename!==expected.filename || target.month_column!==expected.csvMonth || target.target_column!==expected.csvTarget || typeof target.sha256!=="string" || !/^[0-9a-f]{64}$/.test(target.sha256) || !count(target.input_rows)) return false;
   if (!Array.isArray(months) || months.length<1 || months.length>120 || !object(coverage) || !object(summary) || !strings(interpretation)) return false;

@@ -15,7 +15,7 @@ test("Drive off bypasses SQL and hides prior SQL artifacts even with an active d
     calls.push(path);
     if(path.endsWith("/connections")) return route.fulfill({json:[{id:"synthetic-connection",name:"Fixture DB",is_active:true,db_type:"postgresql"}]});
     if(path.endsWith("/queries/run")) return route.fulfill({status:200,contentType:"text/event-stream",body:querySse});
-    return route.fulfill({json:path.endsWith("/plugins")?[drive]:[]});
+    return route.fulfill({json:path.endsWith("/plugins")?[drive]:path.endsWith("/datasets")?{datasets:[],total:0}:[]});
   });
   await page.goto("/dashboard");
   await expect(page.getByRole("combobox", {name:"Active database connection"})).toHaveValue("synthetic-connection");
@@ -42,7 +42,7 @@ test("Drive callback alone stays off; explicit toggle still cannot read without 
     const path=new URL(route.request().url()).pathname;
     if(path.endsWith("/plugins/gdrive/action")) actions++;
     if(path.endsWith("/queries/run")) queries++;
-    return route.fulfill({json:path.endsWith("/plugins")?[drive]:[]});
+    return route.fulfill({json:path.endsWith("/plugins")?[drive]:path.endsWith("/datasets")?{datasets:[],total:0}:[]});
   });
   await page.goto("/dashboard?plugin_connected=gdrive");
   const dialog=page.getByRole("dialog",{name:"Chat plugins and connectors"});
@@ -63,4 +63,15 @@ test("Drive callback alone stays off; explicit toggle still cannot read without 
   await submit.click();
   await expect(page.getByText(/file-listing capability is unavailable/)).toBeVisible();
   expect(actions).toBe(0); expect(queries).toBe(0);
+});
+
+test("malformed dataset response does not crash the conversation",async({page})=>{
+  await page.route("**/api/v1/**",async route=>{
+    const path=new URL(route.request().url()).pathname;
+    return route.fulfill({json:path.endsWith("/connections")?[{id:"synthetic-connection",name:"Fixture DB",is_active:true,db_type:"postgresql"}]:[]});
+  });
+  await page.goto("/dashboard");
+  await expect(page.getByRole("textbox",{name:"Investigation prompt"})).toBeVisible();
+  await expect(page.getByText(/Could not load|Unable to load|Failed to load|Dataset list unavailable/i)).toBeVisible();
+  await expect(page.getByText("This workspace could not be displayed",{exact:true})).toHaveCount(0);
 });

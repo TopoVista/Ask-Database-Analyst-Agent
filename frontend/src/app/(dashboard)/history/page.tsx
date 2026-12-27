@@ -147,11 +147,12 @@ function HistoryWorkspace({ ownerId, getToken }: { ownerId: string; getToken: ()
           <label className="grid gap-1.5 text-sm text-fg-secondary">Project name
             <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required disabled={busy} placeholder="e.g. Revenue review" className="h-10 rounded-md border border-border bg-panel px-3 text-fg" />
           </label>
-          <label className="grid gap-1.5 text-sm text-fg-secondary">Database
-            <select value={connectionId} onChange={(e) => setConnectionId(e.target.value)} required disabled={busy} className="h-10 min-w-0 rounded-md border border-border bg-panel px-3 text-fg">
+          <div className="grid gap-1.5 text-sm text-fg-secondary">
+            <label htmlFor="project-database">Database</label>
+            <select id="project-database" value={connectionId} onChange={(e) => setConnectionId(e.target.value)} required disabled={busy} className="h-10 min-w-0 rounded-md border border-border bg-panel px-3 text-fg">
               <option value="">Select an active database</option>{activeSources.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-          </label>
+          </div>
           <Button type="submit" disabled={busy || !name.trim() || !connectionId}>Save project</Button>
           {!activeSources.length && <p className="text-xs text-muted-fg md:col-span-3">Add an active database connection first.</p>}
         </form></CardContent></Card>}

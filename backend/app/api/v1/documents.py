@@ -26,7 +26,10 @@ from app.services.document_investigation import (
     execute_document_and_companion_investigation,
 )
 from app.services.metrictrace_service import MetricTraceService
-from app.services.monthly_document_review import MAX_CSV_BYTES, MonthlyReviewInputError, execute_monthly_review
+from app.services.monthly_document_review import MAX_CSV_BYTES, MonthlyReviewInputError, execute_monthly_review, parse_target_csv
+from app.services.drive_text_source import validate_selection
+from app.services.monthly_drive_context import build_monthly_drive_context
+from app.services.plugin_service import PluginService
 from app.services.user_service import ensure_user
 from app.services.query_session_service import SessionAccessError, existing_session_for_source_boundary
 from app.services.query_session_service import SessionAccessError, get_or_create_query_session
@@ -428,10 +431,14 @@ async def monthly_review_document(
     metric_name: str = Form(...),
     unit: str = Form(...),
     confirm_comparable: bool = Form(default=False),
+    drive_file_id: str | None = Form(default=None, max_length=200),
+    drive_expected_name: str | None = Form(default=None, max_length=255),
+    drive_expected_version: str | None = Form(default=None, max_length=24),
+    drive_content_read_confirmed: bool = Form(default=False),
     current_user: AuthenticatedUser = Depends(get_current_user),
     db=Depends(get_db),
 ):
-    """One read-only PostgreSQL table and one caller-supplied CSV; no inferred mapping."""
+    """Explicit DB actuals and CSV targets, optionally one confirmed Drive context file."""
     if not confirm_comparable:
         raise HTTPException(status_code=422, detail="Confirm that both sources represent the same metric, scope, unit and calendar-month grain.")
     filename = file.filename or "target.csv"
@@ -452,13 +459,43 @@ async def monthly_review_document(
     # Never use a user-supplied SQLite path to access the service filesystem.
     if not connection_string.startswith("postgresql+asyncpg://"):
         raise HTTPException(status_code=422, detail="Choose an owned PostgreSQL connection for monthly review.")
+    drive_context = None
+    if any(value is not None for value in (drive_file_id, drive_expected_name, drive_expected_version)) or drive_content_read_confirmed:
+        try:
+            selection = validate_selection({"file_id":drive_file_id, "expected_name":drive_expected_name,
+                "expected_version":drive_expected_version, "content_read_confirmed":drive_content_read_confirmed})
+            # Reject invalid numeric-source request before reading Drive content.
+            parse_target_csv(content, csv_month_column, csv_target_column, start_month, end_month)
+        except (ValueError, PermissionError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        try:
+            response = await PluginService(db).execute_action(user.id, "gdrive", "read_text_file", selection.model_dump())
+            if not response.success or response.plugin_id != "gdrive" or response.action != "read_text_file":
+                raise ValueError("Selected Drive source could not be read.")
+            drive_context = build_monthly_drive_context(response.data, selection, start_month, end_month)
+        except PermissionError:
+            raise HTTPException(status_code=409, detail="Drive read permission is not verified. Reconnect Drive or explicitly remove the optional source.") from None
+        except ValueError as exc:
+            # Adapter errors contain bounded public text, but never forward arbitrary provider errors.
+            raise HTTPException(status_code=409, detail="Selected Drive source is unavailable, changed or invalid. Refresh the file selection or explicitly remove it.") from None
+        except Exception:
+            raise HTTPException(status_code=503, detail="Selected Drive source could not be read. Retry or explicitly remove it; no comparison was run.") from None
     try:
-        return await execute_monthly_review(
+        result = await execute_monthly_review(
             connection_string, content, filename=filename, connection_id=str(connection_id),
             schema=schema_name, table_name=table_name, month_column=month_column, actual_column=actual_column,
             csv_month_column=csv_month_column, csv_target_column=csv_target_column, start=start_month, end=end_month,
             metric_name=metric_name, unit=unit,
         )
+        if drive_context is not None:
+            result["source_evidence"]["drive_context"] = drive_context
+            result["limitations"] = [
+                "One explicitly selected monthly table, one supplied target CSV and one confirmed Drive text source were read.",
+                *result["limitations"][1:-1],
+                "Drive context contains only bounded, explicitly dated quotations; it does not alter numerical calculations or establish cause.",
+                "No unrelated SQL or other Drive files were queried; no data or review was persisted by this endpoint.",
+            ]
+        return result
     except MonthlyReviewInputError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except asyncio.TimeoutError as exc:

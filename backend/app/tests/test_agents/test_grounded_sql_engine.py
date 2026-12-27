@@ -77,7 +77,7 @@ def test_schema_typed_monthly_sum_is_postgres_syntax_and_real_duckdb_rows():
     ("monthly aggregated revenue", {"tables":{"orders":{"columns":[{"name":"amount","type":"numeric"},{"name":"order_date","type":"date","nullable":True}]}}}),
     ("monthly aggregated revenue", {**SCHEMA,"truncated":True}),
     ("monthly aggregated revenue last month", SCHEMA),
-    ("monthly aggregated revenue by region", SCHEMA),
+    ("monthly aggregated revenue by nonexistent_dimension", SCHEMA),
     ("monthly revenue compared to target", SCHEMA),
     ("monthly revenue", {"tables":{**SCHEMA["tables"], "other":{"columns":[{"name":"revenue","type":"numeric","nullable":True},{"name":"date","type":"date"}]}}}),
     ("monthly revenue", {"tables":{"orders":{"columns":[{"name":"revenue","type":"numeric","nullable":True},{"name":"created_at","type":"timestamp"},{"name":"order_date","type":"date","nullable":True}]}}}),
