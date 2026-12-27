@@ -54,6 +54,8 @@ class DatasetRead(BaseModel):
     row_count: int
     column_count: int
     created_at: datetime
+    storage_status: str = "local_only"
+    storage_warning: str | None = None
     descriptor: DatasetDescriptorRead | None = None
 
 

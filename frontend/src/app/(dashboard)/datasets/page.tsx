@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { BarChart3, Database, Eye, Loader2, Sparkles, Trash2, Upload } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
@@ -16,63 +16,95 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { datasetStorageNotice } from "@/lib/datasetStorage";
 
 export default function DatasetsPage() {
-  const { getToken, isLoaded, userId } = useAuth();
+  const { isLoaded, userId } = useAuth();
+  if (!isLoaded) return <p className="p-6 text-sm text-muted-fg">Loading your account…</p>;
+  if (!userId) return <p className="p-6 text-sm text-muted-fg">Sign in to manage datasets.</p>;
+  return <OwnedDatasetsPage key={userId} owner={userId} />;
+}
+
+function OwnedDatasetsPage({ owner }: { owner: string }) {
+  const { getToken } = useAuth();
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadStorage, setUploadStorage] = useState<{ status: unknown } | null>(null);
+  const active = useRef(false);
+  const uploadPending = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  const ownerToken = async () => {
+    const token = await getToken();
+    if (!active.current || !token) throw new Error("Account changed; sign in again.");
+    return token;
+  };
   const [error, setError] = useState<string | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
 
   const datasetsQuery = useQuery({
-    queryKey: ["datasets"],
-    queryFn: async () => listDatasets(await getToken()),
-    enabled: isLoaded && Boolean(userId),
+    queryKey: ["datasets", owner],
+    queryFn: async () => {
+      const result = await listDatasets(await ownerToken());
+      if (!active.current) throw new Error("Account changed.");
+      return result;
+    },
     retry: false,
   });
 
   const previewQuery = useQuery({
-    queryKey: ["dataset-preview", previewId],
-    queryFn: async () => (previewId ? previewDataset(previewId, await getToken()) : null),
+    queryKey: ["dataset-preview", owner, previewId],
+    queryFn: async () => {
+      const result = previewId ? await previewDataset(previewId, await ownerToken()) : null;
+      if (!active.current) throw new Error("Account changed.");
+      return result;
+    },
     enabled: Boolean(previewId),
     retry: false,
   });
 
   const handleUpload = async (file: File) => {
+    if (uploadPending.current || !active.current) return;
+    uploadPending.current = true;
     setUploading(true);
+    setUploadStorage(null);
     setError(null);
     try {
-      const token = await getToken();
-      await uploadDataset(file, token);
-      queryClient.invalidateQueries({ queryKey: ["datasets"] });
+      const uploaded = await uploadDataset(file, await ownerToken());
+      if (!active.current) return;
+      setUploadStorage({ status: uploaded.storage_status });
+      queryClient.invalidateQueries({ queryKey: ["datasets", owner] });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed");
+      if (active.current) setError(err instanceof Error ? err.message : "Upload failed");
     } finally {
-      setUploading(false);
+      uploadPending.current = false;
+      if (active.current) setUploading(false);
     }
   };
 
   const handleProfile = async (datasetId: string) => {
     setError(null);
     try {
-      const token = await getToken();
-      await profileDataset(datasetId, token);
-      queryClient.invalidateQueries({ queryKey: ["datasets"] });
+      await profileDataset(datasetId, await ownerToken());
+      if (active.current) queryClient.invalidateQueries({ queryKey: ["datasets", owner] });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Profiling failed");
+      if (active.current) setError(err instanceof Error ? err.message : "Profiling failed");
     }
   };
 
   const handleDelete = async (datasetId: string) => {
     setError(null);
     try {
-      const token = await getToken();
-      await deleteDataset(datasetId, token);
+      await deleteDataset(datasetId, await ownerToken());
+      if (!active.current) return;
+      queryClient.removeQueries({ queryKey: ["dataset-preview", owner, datasetId], exact: true });
       if (previewId === datasetId) setPreviewId(null);
-      queryClient.invalidateQueries({ queryKey: ["datasets"] });
+      queryClient.invalidateQueries({ queryKey: ["datasets", owner] });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Delete failed");
+      if (active.current) setError(err instanceof Error ? err.message : "Delete failed");
     }
   };
 
@@ -99,7 +131,7 @@ export default function DatasetsPage() {
           </div>
         </CardHeader>
       </Card>
-      <UploadSection uploading={uploading} error={error} fileInputRef={fileInputRef} onUpload={handleUpload} />
+      <UploadSection uploading={uploading} error={error} fileInputRef={fileInputRef} onUpload={handleUpload} storageNotice={uploadStorage} />
       <div className="grid gap-6 xl:grid-cols-[1fr,1fr]">
         <DatasetList
           datasets={datasets}
@@ -135,16 +167,28 @@ function Metric({
   );
 }
 
+function DatasetStorageStatus({ status }: { status: unknown }) {
+  const notice = datasetStorageNotice(status);
+  return (
+    <div className="min-w-0 space-y-1">
+      <Badge className={notice.tone === "database" ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300" : notice.tone === "warning" ? "border-amber-500/25 bg-amber-500/10 text-amber-200" : "border-border text-muted-fg"}>{notice.label}</Badge>
+      <p className="break-words text-xs leading-5 text-muted-fg">{notice.detail}</p>
+    </div>
+  );
+}
+
 function UploadSection({
   uploading,
   error,
   fileInputRef,
   onUpload,
+  storageNotice,
 }: {
   uploading: boolean;
   error: string | null;
   fileInputRef: React.RefObject<HTMLInputElement>;
   onUpload: (file: File) => void;
+  storageNotice: { status: unknown } | null;
 }) {
   return (
     <Card>
@@ -161,14 +205,18 @@ function UploadSection({
           onChange={(e) => {
             const file = e.target.files?.[0];
             if (file) onUpload(file);
+            e.target.value = "";
           }}
         />
-        <div
+        <button
+          type="button"
+          disabled={uploading}
+          aria-busy={uploading}
           onClick={() => fileInputRef.current?.click()}
-          className="flex cursor-pointer flex-col items-center justify-center rounded-[24px] border border-dashed border-white/14 bg-[rgba(10,16,27,0.7)] px-6 py-12 text-center transition hover:border-accent/40 hover:bg-[rgba(10,16,27,0.85)]"
+          className="flex w-full cursor-pointer disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none flex-col items-center justify-center rounded-[24px] border border-dashed border-white/14 bg-[rgba(10,16,27,0.7)] px-6 py-12 text-center transition hover:border-accent/40 hover:bg-[rgba(10,16,27,0.85)]"
         >
           {uploading ? (
-            <Loader2 className="h-8 w-8 animate-spin text-accent" />
+            <Loader2 className="h-8 w-8 motion-safe:animate-spin text-accent" />
           ) : (
             <Upload className="h-8 w-8 text-accent" />
           )}
@@ -176,6 +224,14 @@ function UploadSection({
             {uploading ? "Uploading..." : "Click to upload a dataset"}
           </p>
           <p className="mt-2 text-xs text-muted-fg">CSV, TSV, or JSON files</p>
+        </button>
+        <div role="status" aria-live="polite">
+          {storageNotice && (
+            <div className="mt-3 rounded-[6px] border border-border bg-panel-secondary p-3">
+              <p className="mb-2 text-xs font-medium text-fg">Upload accepted</p>
+              <DatasetStorageStatus status={storageNotice.status} />
+            </div>
+          )}
         </div>
         {error && (
           <div className="mt-3 rounded-[6px] border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-400">
@@ -214,7 +270,7 @@ function DatasetList({
         ) : datasets.length ? (
           datasets.map((dataset) => (
             <div key={dataset.id} className="rounded-[24px] border border-border bg-[rgba(10,16,27,0.9)] p-4">
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0">
                   <p className="truncate font-medium text-fg">{dataset.name}</p>
                   <p className="mt-1 text-xs text-muted-fg">{dataset.filename}</p>
@@ -239,6 +295,9 @@ function DatasetList({
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
                 </div>
+              </div>
+              <div className="mt-3 border-t border-border pt-3">
+                <DatasetStorageStatus status={dataset.storage_status} />
               </div>
             </div>
           ))

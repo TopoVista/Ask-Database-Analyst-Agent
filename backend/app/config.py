@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     auth_bypass: bool = False
     # Uploads are temporary working files, never application persistence.
     uploads_dir: str = "/tmp/ask-database-uploads"
+    # Enable only after the operator has verified database capacity and backup policy.
+    dataset_database_artifacts_enabled: bool = False
     max_upload_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024)
     # Applies before JSON/form/multipart parsing. Kept above the maximum
     # supported file size to accommodate multipart framing, but bounded for

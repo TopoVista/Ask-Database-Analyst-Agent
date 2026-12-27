@@ -3,10 +3,6 @@
 from __future__ import annotations
 
 import json
-from functools import partial
-
-import anyio
-
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 
 from app.config import get_settings
@@ -20,11 +16,10 @@ from app.schemas.dataset import (
     DatasetRead,
     TablePreviewResponse,
 )
-from app.services.dataset_service import DatasetAnalysisInput, DatasetService
+from app.services.dataset_service import DatasetService
 from app.services.user_service import ensure_user
 
 router = APIRouter(prefix="/datasets", tags=["datasets"])
-_ANALYSIS_LIMITER = anyio.CapacityLimiter(2)
 
 
 async def _read_upload_with_limit(file: UploadFile, max_bytes: int) -> bytes:
@@ -48,6 +43,8 @@ def _to_read(dataset, descriptor) -> DatasetRead:
         row_count=dataset.row_count,
         column_count=dataset.column_count,
         created_at=dataset.created_at,
+        storage_status="database_backed" if dataset.database_backed else "local_only",
+        storage_warning=None if dataset.database_backed else "Local-only dataset: cache may disappear on a service restart. Keep the original file.",
         descriptor=descriptor,
     )
 
@@ -140,7 +137,7 @@ async def preview_dataset(
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
     try:
-        return service.preview_table(dataset, limit=limit)
+        return await service.preview_table(dataset, limit=limit)
     except IngestionError as exc:
         raise HTTPException(status_code=status.HTTP_410_GONE, detail=str(exc)) from exc
 
@@ -160,11 +157,8 @@ async def analyze_dataset(
         # Do not reveal the existence of another user's dataset.
         raise HTTPException(status_code=404, detail="Dataset not found")
     try:
-        return await anyio.to_thread.run_sync(
-            partial(service.analyze_table, DatasetAnalysisInput.from_dataset(dataset),
-                    operation=request.operation, group_by=request.group_by, measure=request.measure),
-            limiter=_ANALYSIS_LIMITER,
-        )
+        return await service.analyze_dataset(dataset, operation=request.operation,
+                                             group_by=request.group_by, measure=request.measure)
     except IngestionError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
@@ -180,6 +174,4 @@ async def delete_dataset(
     dataset = await service.get_dataset(dataset_id, str(user.id))
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
-    service.delete_dataset(dataset)
-    await db.delete(dataset)
-    await db.commit()
+    await service.delete_dataset(dataset)
