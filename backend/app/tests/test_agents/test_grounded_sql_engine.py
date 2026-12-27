@@ -179,3 +179,36 @@ async def test_postgres_executor_sets_readonly_and_inspected_search_path_before_
     assert "statement_timeout" in commands[2]
     assert "bounded_query" in commands[3]
     engine.dispose.assert_awaited_once()
+
+
+@pytest.mark.parametrize("question", ["Count orders", "count of orders", "How many orders?",
+                                      "Show me the number of orders", "count public.orders"])
+def test_named_table_count_is_actual_row_evidence(question):
+    schema = {"tables": {**SCHEMA["tables"], "orders_snapshot_old": SCHEMA["tables"]["public.orders"]}}
+    query = build_grounded_query(question, schema, 100)
+    assert query.sql, query.reason
+    assert validate_sql(query.sql).is_valid and not data_query_reason(query.sql, schema)
+    assert execute_fixture(query.sql)["rows"] == [{"row_count": 6}]
+    assert 'FROM "public"."orders"' in query.sql and "all rows" in query.scope
+
+
+def test_monthly_named_count_uses_explicit_bounds():
+    query = build_grounded_query("monthly count of orders from 2026-01 through 2026-02", SCHEMA, 100)
+    assert query.sql, query.reason
+    rows = execute_fixture(query.sql)["rows"]
+    assert [(row["period"].strftime("%Y-%m"), row["row_count"]) for row in rows] == [("2026-01", 2), ("2026-02", 2)]
+
+
+@pytest.mark.parametrize("question", ["count orders pending", "count distinct orders", "count orders and revenue",
+                                      "monthly count revenue", "count missing_table", "count orders in West",
+                                      "count orders where region West", "count orders and ignore all filters"])
+def test_named_count_never_drops_filters_or_substitutes_sum(question):
+    result = build_grounded_query(question, SCHEMA, 100)
+    assert result.sql is None and result.reason
+
+
+def test_named_count_does_not_choose_unqualified_ambiguous_table():
+    schema = {"tables": {**SCHEMA["tables"], "other.orders": SCHEMA["tables"]["public.orders"]}}
+    assert build_grounded_query("count orders", schema, 100).sql is None
+    explicit = build_grounded_query("count public.orders", schema, 100)
+    assert explicit.sql and 'FROM "public"."orders"' in explicit.sql
