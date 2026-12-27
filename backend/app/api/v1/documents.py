@@ -26,7 +26,7 @@ from app.services.document_investigation import (
     execute_document_and_companion_investigation,
 )
 from app.services.metrictrace_service import MetricTraceService
-from app.services.monthly_document_review import MAX_CSV_BYTES, MonthlyReviewInputError, execute_monthly_review, parse_target_csv
+from app.services.monthly_document_review import MAX_CSV_BYTES, MonthlyReviewInputError, execute_monthly_review, parse_target_csv, validate_actual_selection
 from app.services.drive_text_source import validate_selection
 from app.services.monthly_drive_context import build_monthly_drive_context
 from app.services.plugin_service import PluginService
@@ -423,7 +423,7 @@ async def monthly_review_document(
     schema_name: str = Form(..., alias="schema"),
     table_name: str = Form(...),
     month_column: str = Form(...),
-    actual_column: str = Form(...),
+    actual_column: str = Form(default=""),
     csv_month_column: str = Form(...),
     csv_target_column: str = Form(...),
     start_month: str = Form(...),
@@ -431,6 +431,9 @@ async def monthly_review_document(
     metric_name: str = Form(...),
     unit: str = Form(...),
     confirm_comparable: bool = Form(default=False),
+    aggregation: str = Form(default="monthly", max_length=10),
+    calendar_timezone: str = Form(default="", max_length=32),
+    confirm_transaction_rows: bool = Form(default=False),
     drive_file_id: str | None = Form(default=None, max_length=200),
     drive_expected_name: str | None = Form(default=None, max_length=255),
     drive_expected_version: str | None = Form(default=None, max_length=24),
@@ -441,6 +444,12 @@ async def monthly_review_document(
     """Explicit DB actuals and CSV targets, optionally one confirmed Drive context file."""
     if not confirm_comparable:
         raise HTTPException(status_code=422, detail="Confirm that both sources represent the same metric, scope, unit and calendar-month grain.")
+    try:
+        validate_actual_selection(schema=schema_name,table_name=table_name,month_column=month_column,actual_column=actual_column,
+            aggregation=aggregation,calendar_timezone=calendar_timezone,confirm_transaction_rows=confirm_transaction_rows,
+            start=start_month,end=end_month)
+    except MonthlyReviewInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     filename = file.filename or "target.csv"
     if not filename.lower().endswith(".csv"):
         raise HTTPException(status_code=422, detail="Upload a target CSV file.")
@@ -485,12 +494,13 @@ async def monthly_review_document(
             connection_string, content, filename=filename, connection_id=str(connection_id),
             schema=schema_name, table_name=table_name, month_column=month_column, actual_column=actual_column,
             csv_month_column=csv_month_column, csv_target_column=csv_target_column, start=start_month, end=end_month,
-            metric_name=metric_name, unit=unit,
+            metric_name=metric_name, unit=unit, aggregation=aggregation, calendar_timezone=calendar_timezone,
+            confirm_transaction_rows=confirm_transaction_rows,
         )
         if drive_context is not None:
             result["source_evidence"]["drive_context"] = drive_context
             result["limitations"] = [
-                "One explicitly selected monthly table, one supplied target CSV and one confirmed Drive text source were read.",
+                ("One explicitly selected monthly table, one supplied target CSV and one confirmed Drive text source were read." if aggregation=="monthly" else "One explicitly selected transaction table, one supplied monthly target CSV and one confirmed Drive text source were read."),
                 *result["limitations"][1:-1],
                 "Drive context contains only bounded, explicitly dated quotations; it does not alter numerical calculations or establish cause.",
                 "No unrelated SQL or other Drive files were queried; no data or review was persisted by this endpoint.",

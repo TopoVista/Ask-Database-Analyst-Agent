@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     auth,
+    cohort_retention,
     connections,
     datasets,
     documents,
@@ -19,6 +20,7 @@ from app.api.v1 import (
 
 api_router = APIRouter()
 api_router.include_router(auth.router, prefix="/v1")
+api_router.include_router(cohort_retention.router, prefix="/v1")
 api_router.include_router(connections.router, prefix="/v1")
 api_router.include_router(datasets.router, prefix="/v1")
 api_router.include_router(documents.router, prefix="/v1")

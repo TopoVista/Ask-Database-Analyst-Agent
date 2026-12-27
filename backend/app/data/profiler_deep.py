@@ -14,11 +14,12 @@ from app.data.descriptor import DatasetDescriptor
 
 
 def _coerce_float(v: Any) -> float | None:
-    if v is None or v == "":
+    if v is None or v == "" or isinstance(v, bool):
         return None
     try:
-        return float(v)
-    except (TypeError, ValueError):
+        number = float(v)
+        return number if math.isfinite(number) else None
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -34,15 +35,34 @@ def _paired_numeric_series(a: str, b: str, rows: list[dict]) -> tuple[list[float
 
 def deep_profile(columns: list[str], rows: list[dict], descriptor: DatasetDescriptor) -> DatasetDescriptor:
     # ── Correlations (Pearson, O(n*c^2)) ────────────────────────────────────
+    # Clear previous observations before recomputing against the registered rows.
+    for key in ("correlations", "correlation_scan", "outliers", "duplicate_rows"):
+        descriptor.statistics.pop(key, None)
+    descriptor.relationships = [r for r in descriptor.relationships if r.get("kind") != "candidate_primary_key"]
+    # Limit pairwise work on a 512 MB service: at most 120 column pairs.
+    # Selection and exclusions are explicit; not a representative sample.
     numeric_cols = [c for c in columns if _numeric_series(c, rows)]
-    if len(numeric_cols) >= 2:
+    corr_cols = numeric_cols[:16]
+    descriptor.statistics["correlation_scan"] = {
+        "method": "pearson_pairwise_complete",
+        "rows_observed": len(rows),
+        "columns_eligible": len(numeric_cols),
+        "columns_considered": corr_cols,
+        "pairs_considered": len(corr_cols) * (len(corr_cols) - 1) // 2,
+        "minimum_absolute_correlation": 0.5,
+        "minimum_paired_rows": 3,
+        "result_limit": 20,
+        "causal_inference": False,
+    }
+    if len(corr_cols) >= 2:
         pairs: list[dict] = []
-        for i, a in enumerate(numeric_cols):
-            for b in numeric_cols[i + 1:]:
+        for i, a in enumerate(corr_cols):
+            for b in corr_cols[i + 1:]:
                 left, right = _paired_numeric_series(a, b, rows)
                 r = _pearson(left, right)
                 if r is not None and abs(r) > 0.5:
-                    pairs.append({"a": a, "b": b, "correlation": round(r, 3)})
+                    pairs.append({"a": a, "b": b, "correlation": round(r, 3),
+                                  "paired_rows": len(left), "rows_excluded": len(rows) - len(left)})
         descriptor.statistics["correlations"] = sorted(pairs, key=lambda p: -abs(p["correlation"]))[:20]
 
     # ── Outliers (IQR) ───────────────────────────────────────────────────────
@@ -51,30 +71,33 @@ def deep_profile(columns: list[str], rows: list[dict], descriptor: DatasetDescri
         series = _numeric_series(col, rows)
         if len(series) < 8:
             continue
-        q1, q3 = _quantile(series, 0.25), _quantile(series, 0.75)
+        # Scale before subtraction to avoid overflow on finite extreme values.
+        scale = max(abs(v) for v in series) or 1.0
+        scaled = [v / scale for v in series]
+        q1, q3 = _quantile(scaled, 0.25), _quantile(scaled, 0.75)
         iqr = q3 - q1
         if iqr == 0:
             continue
         lo, hi = q1 - 1.5 * iqr, q3 + 1.5 * iqr
-        count = sum(1 for v in series if v < lo or v > hi)
+        count = sum(1 for v in scaled if v < lo or v > hi)
         if count:
             outliers[col] = count
     if outliers:
         descriptor.statistics["outliers"] = outliers
 
     # ── Duplicate rows ───────────────────────────────────────────────────────
-    row_keys = [tuple(str(r.get(c, "")) for c in columns) for r in rows]
-    duplicates = len(row_keys) - len(set(row_keys))
-    if duplicates:
-        descriptor.statistics["duplicate_rows"] = duplicates
+    row_keys = [tuple((type(r.get(c)).__name__, str(r.get(c))) for c in columns) for r in rows]
+    descriptor.statistics["duplicate_rows"] = len(row_keys) - len(set(row_keys))
 
     # ── Candidate primary key ────────────────────────────────────────────────
     for col in descriptor.columns:
-        if col.unique_count == descriptor.row_count and col.missing_count == 0:
-            descriptor.relationships.append({"kind": "candidate_primary_key", "column": col.name})
+        values = [r.get(col.name) for r in rows]
+        if values and all(v is not None and v != "" for v in values) and len(set((type(v).__name__, str(v)) for v in values)) == len(values):
+            descriptor.relationships.append({"kind": "candidate_primary_key", "column": col.name, "rows_observed": len(values)})
             break
 
     descriptor.deep_profiled = True
+    _basic_statistics(columns, rows, descriptor)
     _quality_checks(columns, rows, descriptor)
     return descriptor
 
@@ -94,13 +117,17 @@ def _pearson(x: list[float], y: list[float]) -> float | None:
     if n < 3:
         return None
     x, y = x[:n], y[:n]
-    mx, my = sum(x) / n, sum(y) / n
+    # Scaling leaves Pearson invariant and prevents overflow in finite data.
+    sx, sy = max(abs(v) for v in x) or 1.0, max(abs(v) for v in y) or 1.0
+    x, y = [v / sx for v in x], [v / sy for v in y]
+    mx, my = math.fsum(x) / n, math.fsum(y) / n
     num = sum((xi - mx) * (yi - my) for xi, yi in zip(x, y))
     dx = math.sqrt(sum((xi - mx) ** 2 for xi in x))
     dy = math.sqrt(sum((yi - my) ** 2 for yi in y))
     if dx == 0 or dy == 0:
         return None
-    return num / (dx * dy)
+    denominator = dx * dy
+    return max(-1.0, min(1.0, num / denominator)) if denominator > 0 else None
 
 
 def _assign_column_groups(descriptor: DatasetDescriptor) -> None:
@@ -121,20 +148,25 @@ def _assign_column_groups(descriptor: DatasetDescriptor) -> None:
 
 
 def _basic_statistics(columns: list[str], rows: list[dict], descriptor: DatasetDescriptor) -> None:
-    stats: dict[str, dict[str, float]] = {}
+    stats: dict[str, dict[str, Any]] = {}
+    descriptor.statistics.pop("numeric_summary", None)
     for col in columns:
         series = _numeric_series(col, rows)
         if not series:
             continue
         n = len(series)
-        mean = sum(series) / n
-        std = math.sqrt(sum((v - mean) ** 2 for v in series) / max(n - 1, 1)) if n > 1 else 0.0
+        scale = max(abs(v) for v in series) or 1.0
+        normalized = [v / scale for v in series]
+        mean = math.fsum(normalized) / n
+        std = (math.sqrt(math.fsum((v - mean) ** 2 for v in normalized) / (n - 1)) * scale) if n > 1 else None
         stats[col] = {
-            "mean": round(mean, 4),
-            "std": round(std, 4),
+            "mean": round(mean * scale, 4),
+            "std": round(std, 4) if std is not None and math.isfinite(std) else None,
             "min": min(series),
             "max": max(series),
-            "median": round(_quantile(series, 0.5), 4),
+            "median": round(_quantile(normalized, 0.5) * scale, 4),
+            "numeric_rows": n,
+            "rows_excluded": len(rows) - n,
         }
     if stats:
         descriptor.statistics["numeric_summary"] = stats
@@ -142,18 +174,37 @@ def _basic_statistics(columns: list[str], rows: list[dict], descriptor: DatasetD
 
 def _quality_checks(columns: list[str], rows: list[dict], descriptor: DatasetDescriptor) -> None:
     report: dict[str, Any] = {}
-    high_missing = [
-        {"column": c.name, "missing_pct": c.missing_pct}
-        for c in descriptor.columns
-        if c.missing_pct > 40
-    ]
+    # Report current observed values, not stale fast-profile metadata.
+    # Missing is NULL/empty string; invalid numeric spellings are separate.
+    coverage = []
+    for col in columns:
+        values = [row.get(col) for row in rows]
+        missing = sum(v is None or v == "" for v in values)
+        valid = sum(_coerce_float(v) is not None for v in values)
+        nonfinite = 0
+        for value in values:
+            if value is None or value == "" or isinstance(value, bool):
+                continue
+            try:
+                if not math.isfinite(float(value)):
+                    nonfinite += 1
+            except (TypeError, ValueError, OverflowError):
+                continue
+        coverage.append({"column": col, "rows_observed": len(rows), "missing_rows": missing,
+                         "finite_numeric_rows": valid, "nonfinite_numeric_rows": nonfinite,
+                         "other_rows": len(rows) - missing - valid - nonfinite})
+    high_missing = [{"column": c["column"], "missing_pct": round(100 * c["missing_rows"] / len(rows), 2)}
+                    for c in coverage if rows and 100 * c["missing_rows"] / len(rows) > 40]
     if high_missing:
         report["high_missingness"] = high_missing
-    constant = [c.name for c in descriptor.columns if c.unique_count <= 1 and descriptor.row_count > 1]
+    constant = [c for c in columns if len(rows) > 1 and len({(type(r.get(c)).__name__, str(r.get(c))) for r in rows
+                                                             if r.get(c) is not None and r.get(c) != ""}) <= 1]
     if constant:
         report["constant_columns"] = constant
-    total_cells = descriptor.row_count * descriptor.column_count
-    total_missing = sum(c.missing_count for c in descriptor.columns)
+    report["column_coverage"] = coverage
+    report["missing_definition"] = "NULL or empty string; nonfinite numeric spellings are separate from missing; whitespace is not empty"
+    total_cells = len(rows) * len(columns)
+    total_missing = sum(c["missing_rows"] for c in coverage)
     report["total_missing"] = total_missing
     report["overall_completeness_pct"] = (
         round((1 - total_missing / total_cells) * 100, 2) if total_cells else 100.0
