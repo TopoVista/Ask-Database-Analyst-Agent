@@ -1,4 +1,5 @@
 import {installReview} from "./review.mjs";
+import {decompose} from "./replayMath.mjs";
 // Static, synthetic, customer-data-free local calculation. SQL below documents
 // equivalent filters; no SQL parser or remote database is invoked here.
 const fixture = Object.freeze({
@@ -36,13 +37,11 @@ export function inspectSampleCell(descriptor){
 export function computeSample(){
  const evidence=Object.fromEntries(descriptors.map(descriptor=>[descriptor.key,inspectSampleCell(descriptor)]));
  const [a,b,c,d]=descriptors.map(descriptor=>BigInt(evidence[descriptor.key].total));
- const data=c-a,definition=b-a,interaction=d-c-b+a,total=d-a;
- const half=n=> n%2n===0n?String(n/2n):((n<0n?"-":"")+String((n<0n?-n:n)/2n)+".5");
  const result={schema:"metrictrace-synthetic-browser-sample/2",source:"Four fixed synthetic input rows; browser BigInt filter/sum; no SQL engine or live workspace",fixture,definitions,
   metric:{name:"Paid revenue",unit:"INR",currency:"INR",grain:"one synthetic paid-channel aggregate per snapshot",window:"one fictional completed Monday; calendar date intentionally unspecified",timezone:"UTC (fixture convention)",snapshotRefs,definitionRefs,counterfactualCells:["old_data_new_definition","new_data_old_definition"]},
   cells:Object.fromEntries(descriptors.map(descriptor=>[descriptor.key,evidence[descriptor.key].total])),
   evidence,
-  attribution:{data_effect:String(data),definition_effect:String(definition),interaction_effect:String(interaction),total_change:String(total),data_contribution:half(data+d-b),definition_contribution:half(definition+d-c),reconciles:data+definition+interaction===total&&data+d-b+definition+d-c===2n*total}};
+  attribution:decompose(a,b,c,d)};
  if(!result.attribution.reconciles)throw new Error("Attribution failed reconciliation");
  return result;
 }
