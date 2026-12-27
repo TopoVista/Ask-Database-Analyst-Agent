@@ -220,3 +220,26 @@ async def test_profile_coverage_keeps_original_registered_rows(client):
     assert amount["numeric_rows"] == 2 and amount["rows_excluded"] == 3
     after = await client.get(f"/api/v1/datasets/{dataset['id']}/preview")
     assert after.status_code == 200 and after.json() == original.json()
+
+
+@pytest.mark.asyncio
+async def test_missing_data_impact_is_read_only_and_deep_patterns_reconcile(client):
+    content = b"id,due,cost\n1,,\n2,today,0\n3,,NaN\n4,today,2\n5,,\n"
+    created = await client.post("/api/v1/datasets", files={"file": ("missing.csv", io.BytesIO(content), "text/csv")})
+    assert created.status_code == 201, created.text
+    dataset = created.json()
+    fast = dataset["descriptor"]["quality_report"]["missing_data_impact"]
+    assert fast["rows_complete"] == 2 and fast["rows_with_missing"] == 3
+    assert fast["total_missing_cells"] == 5
+    assert fast["complete_case_excluded_pct"] == 60
+    assert fast["pattern_analysis"] is None
+    before = await client.get(f"/api/v1/datasets/{dataset['id']}/preview")
+    profiled = await client.post(f"/api/v1/datasets/{dataset['id']}/profile")
+    assert profiled.status_code == 200, profiled.text
+    deep = profiled.json()["descriptor"]["quality_report"]["missing_data_impact"]
+    assert deep["source_modified"] is False
+    assert deep["rows_complete"] == fast["rows_complete"]
+    assert deep["pattern_analysis"]["patterns"][0] == {"missing_columns":["due","cost"],"rows":2}
+    after = await client.get(f"/api/v1/datasets/{dataset['id']}/preview")
+    assert before.status_code == after.status_code == 200
+    assert before.json() == after.json()
