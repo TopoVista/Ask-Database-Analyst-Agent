@@ -17,6 +17,7 @@ from app.core.log_safety import safe_error
 from app.models.plugin import PluginConnection
 from app.schemas.plugins import PluginActionResponse, PluginCatalogRead
 from app.services.encryption_service import EncryptionService
+from app.services.calendar_mcp import list_calendar_mcp, verified_calendar_read
 from app.services.drive_text_source import (
     granted_scopes, has_drive_content_grant, read_selected_drive_text, validate_selection,
 )
@@ -143,7 +144,11 @@ class PluginService:
                     status=conn.status if conn else "disconnected",
                     account_label=conn.account_label if conn else None,
                     capabilities=capabilities,
-                    setup_hint=meta["setup_hint"],
+                    setup_hint=(
+                        "Limited Google MCP mode. List upcoming events only; reauthorize if permission is unverified."
+                        if plugin_id == "gcalendar" and getattr(self.settings, "google_calendar_mcp_enabled", False)
+                        else meta["setup_hint"]
+                    ),
                     token_label=meta.get("token_label", "API Token"),
                     supports_webhook=bool(meta.get("supports_webhook", False)),
                     last_used_at=conn.last_used_at if conn else None,
@@ -281,7 +286,7 @@ class PluginService:
                 "access_token": access_token,
                 "refresh_token": refresh_token,
                 "expires_at": int(time.time()) + expires_in - 60,
-                **({"granted_scopes": granted_scopes(token_data.get("scope"))} if plugin_id == "gdrive" else {}),
+                **({"granted_scopes": granted_scopes(token_data.get("scope"))} if plugin_id in {"gdrive", "gcalendar"} else {}),
             }
         )
         meta = PLUGIN_CATALOG[plugin_id]
@@ -330,6 +335,20 @@ class PluginService:
         if plugin_id == "gmail":
             return await self._run_gmail_action(creds["access_token"], action, params)
         if plugin_id == "gcalendar":
+            if getattr(self.settings, "google_calendar_mcp_enabled", False):
+                if action != "list_events":
+                    raise ValueError("Unsupported Calendar MCP action.")
+                if (conn.auth_type != "oauth2" or not verified_calendar_read(creds)
+                        or int(creds.get("expires_at", 0)) <= int(time.time())):
+                    raise PermissionError("Calendar MCP permission is unverified or expired. Reconnect Calendar.")
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    items = await list_calendar_mcp(client, creds.get("access_token"), params)
+                return PluginActionResponse(
+                    plugin_id="gcalendar", action=action, success=True,
+                    summary=f"Retrieved {len(items)} permitted upcoming calendar event(s) via Google MCP. "
+                            "Default next 7 days; bounded subset, not complete calendar coverage.",
+                    items=items,
+                )
             return await self._run_calendar_action(creds["access_token"], action, params)
         if plugin_id == "gsheets":
             return await self._run_sheets_action(creds["access_token"], action, params)
@@ -462,7 +481,7 @@ class PluginService:
             )
             if resp.status_code == 200:
                 data = resp.json()
-                if getattr(conn, "plugin_id", None) == "gdrive":
+                if getattr(conn, "plugin_id", None) in {"gdrive", "gcalendar"}:
                     if not isinstance(data.get("access_token"), str) or not data["access_token"]:
                         return creds  # No provider-issued replacement; preserve expiry.
                     if "scope" in data:
