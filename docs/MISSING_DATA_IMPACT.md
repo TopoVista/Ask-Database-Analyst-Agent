@@ -1,0 +1,12 @@
+# Missing-data impact review
+
+Dataset management now shows the complete-case impact of **NULL or empty-string** cells in the stored registered profile. It counts incomplete rows once even when several columns are missing. This answers the practical question "How many rows would I lose if I excluded every incomplete row?" It never removes rows, fills values, edits source data, or infers a missing-data mechanism.
+
+- Fast profile: exact observed rows, complete rows, incomplete rows, all-missing rows, cells missing, affected columns and bounded severity bins. Blank and NULL count; whitespace, nonfinite numbers, invalid numerics and other text remain distinct issues in existing coverage. Completeness is not overall quality.
+- Deep profile: ten most frequent nonempty co-missing patterns among at most the 16 columns with highest missing count (ties: source column order). Explicit considered/omitted columns, unlisted pattern rows and selected-denominator counts avoid pretending the pattern subset is exhaustive. The overall row counts always cover every registered column.
+- Review source capture and field semantics before selecting any treatment. For example, 60% hypothetical exclusion is a warning to investigate, not an instruction to delete or impute 60% of records. No data values are included in the pattern output, and no rows are changed.
+- Profiles describe registered observations; this is not a guarantee of original-file fidelity, current backing-storage availability or population completeness.
+
+## Acceptance checks
+
+Six new standard-library synthetic tests pass, including fast and deep profile integration, unchanged source records, multiple missing values per row, null vs empty vs valid zero/False/whitespace, all-missing and empty fixtures, co-missing projection and top-ten reconciliation, and no source-value disclosure. Six existing profile regression functions pass locally. Strict isolated TypeScript component checking passed, five static React-rendered synthetic states passed (valid, legacy, inconsistent totals, fast-only, inconsistent pattern receipt), and the exact original theme compiled. Local Chromium could not launch because its binary was unavailable after cloud reset. A full mocked UI test at desktop, mobile and narrow viewport sizes and owner-scoped dataset API regression are included for repository CI; no claim of actual mobile browser success until run. No new dependencies or production changes.
