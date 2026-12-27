@@ -129,3 +129,34 @@ async def test_direct_specialist_falls_back_when_configured_worker_is_unavailabl
 
     assert response.status_code == 200
     assert response.json()["execution_mode"] == "local_fallback"
+
+
+@pytest.mark.asyncio
+async def test_conversion_experiment_is_discoverable_and_explicit(client):
+    route = "/api/v1/specialists/conversion_experiment_analyst"
+    response = await client.get(route)
+    assert response.status_code == 200
+    metadata = response.json()
+    assert metadata["direct_invocation"] is True
+    assert metadata["execution_preference"] == "local"
+    fields = metadata["skill_inputs"]["conversion_experiment_review"]
+    assert {f["name"] for f in fields if f["kind"] == "number" and f["required"]} == {
+        "control_visitors", "control_successes", "variant_visitors", "variant_successes", "practical_threshold_pp"
+    }
+    confirmations = {f["name"]: f["default"] for f in fields if f["kind"] == "boolean"}
+    assert confirmations == {"randomized_assignment": False, "independent_unique_units": False,
+                             "fixed_horizon_single_outcome": False, "complete_comparable_measurement": False}
+    params = {"control_visitors": 1000, "control_successes": 100,
+              "variant_visitors": 1000, "variant_successes": 180, "practical_threshold_pp": 2}
+    body = {"skill": "conversion_experiment_review", "params": params}
+    response = await client.post(route+"/invoke", json=body)
+    assert response.status_code == 200
+    assert response.json()["result"]["decision"] == "descriptive_only"
+    assert response.json()["result"]["significance_test"] is None
+    params.update({key: True for key in confirmations})
+    response = await client.post(route+"/invoke", json=body)
+    assert response.status_code == 200
+    assert response.json()["result"]["decision"] == "practical_improvement_supported"
+    params["variant_successes"] = 1001
+    response = await client.post(route+"/invoke", json=body)
+    assert response.status_code == 422

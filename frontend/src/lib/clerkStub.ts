@@ -8,9 +8,13 @@
 const localDemo = process.env.NODE_ENV === "development"
   && process.env.NEXT_PUBLIC_LOCAL_DEMO === "true";
 
+// Browser CI mocks every protected request. This marker is never a real
+// credential and never exists outside the explicitly enabled development demo.
+const syntheticAuthFixture = localDemo && process.env.NEXT_PUBLIC_LOCAL_DEMO_AUTH_FIXTURE === "true";
+
 export function useAuth() {
   return {
-    getToken: async () => null as string | null,
+    getToken: async () => (syntheticAuthFixture ? "synthetic-local-browser-fixture" : null) as string | null,
     isLoaded: localDemo,
     userId: localDemo ? "dev-user" : null,
     isSignedIn: localDemo,
