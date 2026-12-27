@@ -123,7 +123,7 @@ async def test_new_chat_session_is_committed_before_stream_history_uses_it(clien
 async def test_chat_does_not_fetch_a_client_enabled_but_disconnected_source(client, monkeypatch):
     """A request toggle cannot turn an unconnected plugin into chat evidence."""
     async with get_sessionmaker()() as db:
-        user = User(clerk_id="source-plan-user", email="source-plan@example.com")
+        user = User(clerk_id="dev-user", email="dev@example.com")
         db.add(user)
         await db.flush()
         connection = DBConnection(

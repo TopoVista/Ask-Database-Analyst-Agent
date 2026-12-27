@@ -10,6 +10,7 @@ import {
   FileCheck2, FileSearch, Network, Siren, Activity, CalendarClock, ChevronLeft, ChevronRight, ChevronDown,
 } from "lucide-react";
 import { useState } from "react";
+import { useChatStore } from "@/stores/chatStore";
 
 /* ─── Nav data ────────────────────────────────────────────────────── */
 
@@ -77,11 +78,11 @@ export const NAV_GROUPS: NavGroup[] = [
       },
       {
         href: "/history",
-        label: "Investigation history",
+        label: "Projects & history",
         icon: History,
         color: "blue",
-        tagline: "Browse past investigations",
-        what: "Every question and investigation is saved here. Reopen any session to inspect SQL, charts, and evidence.",
+        tagline: "Group and resume saved database chats",
+        what: "Create a private single-database project and resume its saved SQL conversations. Connector and document-only chats are not yet saved here.",
         example: "Re-check last week's churn analysis",
       },
     ],
@@ -278,7 +279,7 @@ function NavigationLink({ item, pathname, compact, onNavigate }: { item: NavItem
   const active = isCurrent(pathname, item.href);
   const Icon = item.icon;
   return (
-    <Link href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined}
+    <Link href={item.href} onClick={() => { if (item.href === "/dashboard") useChatStore.getState().newSession(); onNavigate?.(); }} aria-current={active ? "page" : undefined}
       title={item.label} aria-label={compact ? item.label : undefined}
       className={cn("mt-nav-link", active && "mt-nav-current", compact && "mt-nav-compact")}>
       <Icon className="h-4 w-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />

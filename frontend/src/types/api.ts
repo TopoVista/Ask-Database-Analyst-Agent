@@ -46,6 +46,7 @@ export interface SessionRead {
   id: string;
   user_id: string;
   connection_id: string;
+  project_id?: string | null;
   title?: string | null;
   created_at: string;
   updated_at: string;
@@ -79,3 +80,19 @@ export interface TableSchema {
   sample_rows?: Array<Record<string, unknown>>;
 }
 
+
+
+export interface ChatProjectRead {
+  id: string;
+  connection_id: string;
+  name: string;
+  created_at: string;
+}
+
+export interface SessionResumePage {
+  session: SessionRead;
+  history: QueryHistoryRead[];
+  has_more: boolean;
+  next_before: string | null;
+  can_continue: boolean;
+}

@@ -4,7 +4,6 @@ import { AlertTriangle, CheckCircle2, Info, Code2, Table2, BarChart3 } from "luc
 import type { QueryResult } from "@/types/agent";
 import { DataTable } from "./DataTable";
 import { ChartRenderer } from "./ChartRenderer";
-import { InsightCard } from "./InsightCard";
 import { DashboardView } from "./DashboardView";
 import type { DashboardResult } from "@/types/agent";
 import { cn } from "@/lib/utils";
@@ -89,8 +88,8 @@ export function ResultsPanel({
       {/* Primary result */}
       <div className="overflow-hidden rounded-[6px] border border-border bg-panel">
         <SectionHeader
-          title="Query results"
-          description="Primary result — the data, SQL, and execution status."
+          title="Analysis results"
+          description="Data-backed results from this investigation."
           badge={
             <span className={cn(
               "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.18em]",
@@ -99,36 +98,36 @@ export function ResultsPanel({
                 : "border-danger/25 bg-danger/10 text-danger"
             )}>
               <span className={cn("h-1.5 w-1.5 rounded-full", first.success ? "bg-success" : "bg-danger")} />
-              {first.success ? "OK" : "Error"}
+              {first.success ? (first.rows.length ? "Data returned" : "No rows") : "Unavailable"}
             </span>
           }
         />
 
         <div className="p-5 space-y-4">
-          {/* Chart + SQL side by side on large screens */}
-          <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+          {first.success && first.rows.length > 0 && (
             <ChartRenderer rows={first.rows} chartSpec={first.chartSpec} />
-            <div className="flex flex-col gap-3">
-              <SqlBlock sql={first.sql} />
-              <StatusRow result={first} fallbackLabel={rowLabel} />
-            </div>
-          </div>
-
-          {/* Table */}
-          {first.rows.length > 0 && (
-            <div>
-              <div className="mb-2 flex items-center gap-2">
-                <Table2 className="h-3.5 w-3.5 text-muted-fg" />
-                <span className="text-[10px] uppercase tracking-[0.22em] text-muted-fg">Result table</span>
-              </div>
-              <DataTable rows={first.rows} columns={first.columns} />
-            </div>
           )}
+          <StatusRow result={first} fallbackLabel={rowLabel} />
+          <details className="rounded-[6px] border border-border px-4 py-3">
+            <summary className="cursor-pointer text-sm font-medium text-fg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">View data and SQL evidence</summary>
+            <div className="mt-3 space-y-4">
+              {first.sql && <SqlBlock sql={first.sql} />}
+              {first.success && first.rows.length > 0 && (
+                <div>
+                  <div className="mb-2 flex items-center gap-2">
+                    <Table2 className="h-3.5 w-3.5 text-muted-fg" />
+                    <span className="text-xs text-muted-fg">Returned rows</span>
+                  </div>
+                  <DataTable rows={first.rows} columns={first.columns} />
+                </div>
+              )}
+            </div>
+          </details>
         </div>
       </div>
 
       {/* Secondary results */}
-      {results.slice(1).map((result) => {
+      {results.filter((result) => result !== first).map((result) => {
         const rc = result.rowCount ?? result.rows.length;
         const rl = `${rc} ${rc === 1 ? "row" : "rows"} returned`;
         return (
@@ -140,21 +139,21 @@ export function ResultsPanel({
               </div>
             </div>
             <div className="space-y-3 p-5">
-              <SqlBlock sql={result.sql} />
+              {result.success && result.rows.length > 0 && <ChartRenderer rows={result.rows} chartSpec={result.chartSpec} />}
               <StatusRow result={result} fallbackLabel={rl} />
-              {result.rows.length > 0 && (
-                <DataTable rows={result.rows} columns={result.columns} />
-              )}
+              <details className="rounded-[6px] border border-border px-4 py-3">
+                <summary className="cursor-pointer text-sm font-medium text-fg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">View data and SQL evidence</summary>
+                <div className="mt-3 space-y-3">
+                  {result.sql && <SqlBlock sql={result.sql} />}
+                  {result.success && result.rows.length > 0 && <DataTable rows={result.rows} columns={result.columns} />}
+                </div>
+              </details>
             </div>
           </div>
         );
       })}
 
-      <InsightCard
-        title="What this means"
-        summary="The SQL and tables above let you inspect the exact evidence behind the agent's answer."
-      />
-      {dashboard ? <DashboardView dashboard={dashboard} /> : null}
+      {dashboard && results.some(r => r.success && r.rows.length > 0) ? <DashboardView dashboard={dashboard} /> : null}
     </div>
   );
 }

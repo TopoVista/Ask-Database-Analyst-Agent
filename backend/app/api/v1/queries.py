@@ -25,7 +25,7 @@ from app.services.metrictrace_service import MetricTraceService
 from app.services.plugin_service import PluginService
 from app.config import get_settings
 from app.services.user_service import ensure_user
-from app.services.query_session_service import SessionAccessError, get_or_create_query_session
+from app.services.query_session_service import SessionAccessError, get_or_create_query_session, existing_session_for_source_boundary
 
 router = APIRouter(prefix="/queries", tags=["queries"])
 _agent_semaphore: asyncio.Semaphore | None = None
@@ -130,6 +130,13 @@ async def run_query(
 ):
     user = await ensure_user(db, current_user)
     drive_intent = classify_drive_chat_intent(request.question)
+    try:
+        existing = await existing_session_for_source_boundary(db, user.id, request.session_id)
+    except SessionAccessError:
+        raise HTTPException(status_code=404, detail="Session not found") from None
+    project_scoped = bool(existing is not None and existing.project_id is not None)
+    if project_scoped and (drive_intent is not None or request.enabled_plugins):
+        raise HTTPException(status_code=422, detail="Saved project conversations currently use only their pinned database. Start a standalone investigation for connector sources.")
     if drive_intent is not None:
         message = await _answer_drive_chat(drive_intent, request.enabled_plugins, user.id, db)
         return _drive_only_response(message)
@@ -162,11 +169,11 @@ async def run_query(
 
     pipeline = AgentPipeline()
     sessionmaker = get_sessionmaker()
-    replay_catalog = await MetricTraceService(db).replay_workspace_for_user(user)
+    replay_catalog = {"options": {}, "workspace_id": None} if project_scoped else await MetricTraceService(db).replay_workspace_for_user(user)
     replay_options = replay_catalog["options"]
 
     plugin_service = PluginService(db)
-    plugin_catalog = [
+    plugin_catalog = [] if project_scoped else [
         item.model_dump()
         for item in await plugin_service.list_plugins(user.id)
     ]
@@ -185,7 +192,7 @@ async def run_query(
         # supports a chat-safe operation. Recommendations must be based on
         # verified availability, not on a client-provided identifier.
         plugin["enabled"] = str(plugin.get("id")) in eligible_plugin_ids
-    plugin_recommendations = plan_plugin_recommendations(
+    plugin_recommendations = [] if project_scoped else plan_plugin_recommendations(
         request.question,
         plugins=plugin_catalog,
     )

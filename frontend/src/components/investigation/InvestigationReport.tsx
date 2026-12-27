@@ -2,23 +2,11 @@
 import { CheckCircle2, AlertTriangle, XCircle, Info, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export interface Claim {
-  text: string;
-  status: "verified" | "refuted" | "unverifiable" | "partial";
-  evidence?: string;
-}
-
-export interface InvestigationReportData {
-  executive_summary?: string;
-  evidence_status?: "strong" | "partial" | "weak" | "none";
-  claims?: Claim[];
-  arithmetic_checks?: Array<{ label: string; result: string; passed: boolean }>;
-  limitations?: string[];
-  recommendations?: string[];
-}
+import { normalizeInvestigationReport } from "@/lib/investigationReport";
+export type { InvestigationReportData } from "@/lib/investigationReport";
 
 interface Props {
-  report: InvestigationReportData;
+  report: unknown;
 }
 
 const CLAIM_STATUS = {
@@ -32,10 +20,11 @@ const EVIDENCE_STATUS = {
   strong: { label: "Strong Evidence", color: "text-success", bg: "bg-success/10" },
   partial: { label: "Partial Evidence", color: "text-warning", bg: "bg-warning/10" },
   weak: { label: "Weak Evidence", color: "text-danger", bg: "bg-danger/10" },
-  none: { label: "No Evidence", color: "text-muted-fg", bg: "bg-panel-secondary" },
+  none: { label: "No Independent Verification", color: "text-muted-fg", bg: "bg-panel-secondary" },
 };
 
-export function InvestigationReport({ report }: Props) {
+export function InvestigationReport({ report: rawReport }: Props) {
+  const report = normalizeInvestigationReport(rawReport);
   const evidenceCfg = report.evidence_status ? EVIDENCE_STATUS[report.evidence_status] : null;
 
   return (
@@ -55,7 +44,7 @@ export function InvestigationReport({ report }: Props) {
       {report.executive_summary && (
         <div className="rounded-[6px] border border-border bg-panel px-4 py-3">
           <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-widest text-muted-fg">Executive Summary</p>
-          <p className="text-[13.5px] leading-6 text-fg">{report.executive_summary}</p>
+          <p className="whitespace-pre-line text-[13.5px] leading-6 text-fg">{report.executive_summary}</p>
         </div>
       )}
 
@@ -95,8 +84,8 @@ export function InvestigationReport({ report }: Props) {
           <div className="divide-y divide-border">
             {report.arithmetic_checks.map((check, i) => (
               <div key={i} className="flex items-center gap-3 px-4 py-2">
-                <span className={cn("text-[11px] font-medium", check.passed ? "text-success" : "text-danger")}>
-                  {check.passed ? "PASS" : "FAIL"}
+                <span className={cn("text-[11px] font-medium", check.status === "pass" || check.status === "consistent" ? "text-success" : check.status === "fail" ? "text-danger" : "text-warning")}>
+                  {check.status.toUpperCase()}
                 </span>
                 <span className="flex-1 text-[12.5px] text-fg">{check.label}</span>
                 <span className="font-mono text-[11.5px] text-muted-fg">{check.result}</span>

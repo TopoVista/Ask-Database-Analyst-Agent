@@ -13,7 +13,7 @@ test("Drive off bypasses SQL and hides prior SQL artifacts even with an active d
   await page.route("**/api/v1/**",async route=>{
     const path=new URL(route.request().url()).pathname;
     calls.push(path);
-    if(path.endsWith("/connections")) return route.fulfill({json:[{id:"synthetic-connection",name:"Fixture DB"}]});
+    if(path.endsWith("/connections")) return route.fulfill({json:[{id:"synthetic-connection",name:"Fixture DB",is_active:true,db_type:"postgresql"}]});
     if(path.endsWith("/queries/run")) return route.fulfill({status:200,contentType:"text/event-stream",body:querySse});
     return route.fulfill({json:path.endsWith("/plugins")?[drive]:[]});
   });
@@ -24,6 +24,8 @@ test("Drive off bypasses SQL and hides prior SQL artifacts even with an active d
   await prompt.fill("Summarize sales by region");
   await submit.click();
   await expect(page.getByText("Synthetic SQL baseline.")).toBeVisible();
+  await expect(page.getByText("SELECT synthetic_sales FROM fixture",{exact:true})).toBeHidden();
+  await page.getByText("View data and SQL evidence",{exact:true}).click();
   await expect(page.getByText("SELECT synthetic_sales FROM fixture",{exact:true})).toBeVisible();
   await prompt.fill("What are the files in my Google Drive?");
   await submit.click();

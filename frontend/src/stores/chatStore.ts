@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import type { InsightMetadata } from "@/types/agent";
 import type { DatasetAnalysisResponse } from "@/lib/api";
+import type { QueryHistoryRead, SessionRead } from "@/types/api";
+import { resumeTranscript } from "@/lib/sessionResume";
 
 export interface Message {
   id: string;
@@ -19,6 +21,11 @@ interface ChatStore {
   messages: Message[];
   activeConnectionId: string | null;
   currentSessionId: string;
+  sessionOwnerId: string | null;
+  activeProjectId: string | null;
+  pinnedConnectionId: string | null;
+  syncOwner: (ownerId: string | null) => void;
+  resumeSession: (ownerId: string, session: SessionRead, history: QueryHistoryRead[], canContinue: boolean) => boolean;
   enabledPlugins: string[];
   driveChatOwnerId: string | null;
   setDriveChatEnabled: (ownerId: string | null, enabled: boolean) => void;
@@ -33,10 +40,30 @@ interface ChatStore {
 
 const createId = () => globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
 
-export const useChatStore = create<ChatStore>((set) => ({
+export const useChatStore = create<ChatStore>((set, get) => ({
   messages: [],
   activeConnectionId: null,
   currentSessionId: createId(),
+  sessionOwnerId: null,
+  activeProjectId: null,
+  pinnedConnectionId: null,
+  syncOwner: (ownerId) => {
+    if (get().sessionOwnerId !== ownerId) set({
+      sessionOwnerId: ownerId, messages: [], currentSessionId: createId(),
+      activeConnectionId: null, activeProjectId: null, pinnedConnectionId: null,
+      enabledPlugins: [], driveChatOwnerId: null,
+    });
+  },
+  resumeSession: (ownerId, session, history, canContinue) => {
+    if (!ownerId || get().sessionOwnerId !== ownerId || !session.id || !session.user_id || !session.connection_id) return false;
+    set({
+      messages: resumeTranscript(ownerId, session, history), currentSessionId: session.id,
+      activeConnectionId: canContinue ? session.connection_id : null,
+      activeProjectId: session.project_id ?? null, pinnedConnectionId: session.connection_id,
+      enabledPlugins: [], driveChatOwnerId: null,
+    });
+    return true;
+  },
   enabledPlugins: [],
   driveChatOwnerId: null,
   setDriveChatEnabled: (ownerId, enabled) => set((state) => ({
@@ -59,7 +86,9 @@ export const useChatStore = create<ChatStore>((set) => ({
       return { messages };
     }),
 
-  setActiveConnection: (id) => set({ activeConnectionId: id }),
+  setActiveConnection: (id) => set((state) => state.pinnedConnectionId
+    ? { activeConnectionId: id === null ? null : state.activeConnectionId }
+    : { activeConnectionId: id }),
   togglePlugin: (pluginId) =>
     set((state) => ({
       enabledPlugins: state.enabledPlugins.includes(pluginId)
@@ -68,6 +97,9 @@ export const useChatStore = create<ChatStore>((set) => ({
     })),
   setEnabledPlugins: (pluginIds) => set({ enabledPlugins: pluginIds }),
   clearMessages: () => set({ messages: [] }),
-  newSession: () => set({ messages: [], currentSessionId: createId() }),
+  newSession: () => set({
+    messages: [], currentSessionId: createId(), activeProjectId: null, pinnedConnectionId: null,
+    enabledPlugins: [], driveChatOwnerId: null,
+  }),
 }));
 

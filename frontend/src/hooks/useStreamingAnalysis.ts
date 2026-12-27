@@ -20,7 +20,7 @@ import { useChatStore } from "@/stores/chatStore";
 import type { AttachedFile } from "@/components/investigation/AttachmentUploader";
 import type { CapabilityStatus } from "@/components/investigation/CapabilityStatusPanel";
 import type { ArtifactData } from "@/components/investigation/ArtifactViewer";
-import type { InvestigationReportData } from "@/components/investigation/InvestigationReport";
+import { normalizeInvestigationReport, type InvestigationReportData } from "@/lib/investigationReport";
 import type { ErrorInfo } from "@/components/investigation/ErrorBanner";
 
 export type AnalysisPhase =
@@ -227,7 +227,7 @@ export function useStreamingAnalysis() {
               }
 
               case "report.ready": {
-                const rpt = event.data as InvestigationReportData;
+                const rpt = normalizeInvestigationReport(event.data);
                 const opMode = (event.data as Record<string, unknown>)?.operating_mode as string | undefined;
                 setState((prev) => ({
                   ...prev,

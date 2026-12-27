@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from app.agents.base import BaseAgent
+from app.config import get_settings
+from app.services.llm_service import LOCAL_SQL_GENERATION_UNAVAILABLE
+from app.tools.grounded_sql import build_grounded_query, data_query_reason
 from app.services.redaction import mask_pii_in_rows
 from app.tools.sql_validator import validate_sql
 
@@ -53,7 +56,10 @@ class SQLGeneratorAgent(BaseAgent):
                 safe_rows = mask_pii_in_rows(result.get("rows", []))
                 context_str += f"- {result.get('task_description', 'Task')}: {str(safe_rows)[:200]}\n"
 
-        prompt = f"""Task: {task['description']}
+        question = task.get("question", task["description"])
+        schema = task.get("inspected_schema")
+        prompt = f"""Question: {question}
+Task: {task['description']}
 Purpose: {task.get('purpose', '')}
 Schema:
 {schema_context}
@@ -66,13 +72,30 @@ Schema:
             max_tokens=1000,
             use_cache=False,
         )
-        sql = _strip_sql_fences(sql)
+        base = {"task_id": task["id"], "task_description": task["description"]}
+        sql = _strip_sql_fences(sql or "")
+        mode = "provider"
+        scope = ""
+        if sql == LOCAL_SQL_GENERATION_UNAVAILABLE:
+            mode = "deterministic"
+            if task.get("allow_local_fallback", True) is False:
+                return {**base, "sql": None, "generation_mode": "unavailable",
+                        "generation_error": "The SQL model is unavailable; this validation task was not executed."}
+            grounded = build_grounded_query(question, schema, get_settings().max_query_rows)
+            if grounded.sql is None:
+                return {**base, "sql": None, "generation_mode": "unavailable",
+                        "generation_error": "The SQL model provider is unavailable. " + grounded.reason}
+            sql = grounded.sql
+            scope = grounded.scope
         validation = validate_sql(sql)
-        if not validation.is_valid:
-            self.logger.warning("sql_syntax_invalid_pre_execution", error=validation.reason)
-        return {"task_id": task["id"], "task_description": task["description"], "sql": validation.normalized_sql or sql}
+        reason = validation.reason if not validation.is_valid else data_query_reason(sql, schema)
+        if reason:
+            self.logger.warning("sql_generation_rejected", reason=reason)
+            return {**base, "sql": None, "generation_mode": "unavailable" if mode == "deterministic" else "rejected",
+                    "generation_error": reason}
+        return {**base, "sql": validation.normalized_sql, "generation_mode": mode, "generation_scope": scope}
 
-    async def fix_sql(self, sql: str, error: str, schema_context: str) -> str | None:
+    async def fix_sql(self, sql: str, error: str, schema_context: str, inspected_schema: dict | None = None) -> str | None:
         """Attempt to repair a failing query.
 
         Returns the fixed SQL string, or ``None`` if a repair could not be
@@ -95,7 +118,8 @@ Schema context:
         )
         fixed = _strip_sql_fences(fixed)
         validation = validate_sql(fixed)
-        if not validation.is_valid:
-            self.logger.warning("sql_fix_failed", reason=validation.reason)
+        reason = validation.reason if not validation.is_valid else data_query_reason(fixed, inspected_schema)
+        if reason:
+            self.logger.warning("sql_fix_failed", reason=reason)
             return None
         return validation.normalized_sql

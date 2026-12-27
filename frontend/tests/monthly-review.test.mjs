@@ -1,0 +1,16 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {normalizePublicTable,uniquePublicTableKeys,isMonthlyReviewResponse} from "../src/lib/monthlyReview.ts";
+
+test("only unambiguous public identifiers can be sent",()=>{
+ assert.equal(normalizePublicTable("orders"),"orders");
+ assert.equal(normalizePublicTable("public.orders"),"orders");
+ for(const key of ["private.orders","public.deep.orders","public.","public.bad name"]) assert.equal(normalizePublicTable(key),null);
+ assert.deepEqual(uniquePublicTableKeys(["orders","public.orders","public.sales","private.sales","simple"]),["public.sales","simple"]);
+});
+const expected={connectionId:"c1",table:"sales",monthColumn:"month",actualColumn:"actual",csvMonth:"month",csvTarget:"target",start:"2026-01",end:"2026-01",metric:"Revenue",unit:"USD",filename:"budget.csv"};
+const fixture=()=>({status:"ready",limitations:[],artifact:{kind:"monthly_business_review",data:{months:[{month:"2026-01",actual:100,target:90,actual_minus_target:10,mom_change:null,mom_change_pct:null,trailing_3mo_mean:null,evidence:{actual_row:1,target_row:1}}],coverage:{expected_months:1,actual_observed_months:1,target_observed_months:1,comparable_months:1},summary:{latest_actual_month:"2026-01",latest_actual:100,largest_absolute_target_gap_month:"2026-01",largest_absolute_target_gap_signed:10},interpretation:[]}},source_evidence:{metric_name:"Revenue",unit:"USD",actual:{connection_id:"c1",schema:"public",table:"sales",month_column:"month",actual_column:"actual",query_template:"SELECT...",snapshot:"Observed"},target:{filename:"budget.csv",sha256:"a".repeat(64),input_rows:1,month_column:"month",target_column:"target"}}});
+test("complete bound response accepted",()=>assert.equal(isMonthlyReviewResponse(fixture(),expected),true));
+test("malformed or mismatched responses refused before render",()=>{
+ for(const mutate of [r=>delete r.artifact.data.coverage,r=>delete r.artifact.data.summary,r=>delete r.source_evidence.target,r=>r.artifact.data.months[0].actual=Infinity,r=>r.artifact.data.months[0].evidence=null,r=>r.artifact.data.months[0].month="2026-02",r=>r.source_evidence.actual.table="other",r=>r.source_evidence.actual.connection_id="c2",r=>r.source_evidence.actual.schema="private",r=>r.artifact.data.coverage.comparable_months=0,r=>r.artifact.data.summary.latest_actual=101,r=>r.limitations=[null],r=>r.status="insufficient_overlap"]){const f=fixture();mutate(f);assert.equal(isMonthlyReviewResponse(f,expected),false);}
+});

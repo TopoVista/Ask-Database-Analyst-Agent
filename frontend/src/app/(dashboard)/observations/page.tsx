@@ -21,6 +21,8 @@ import {
   type MetricWatchPolicy,
 } from "@/lib/api";
 import { useLayoutEffect, useRef, useState } from "react";
+import {buildWatchActionDraft,type WatchActionDraft} from "@/lib/watchFollowup";
+import WatchFollowupDraft from "./WatchFollowupDraft";
 
 const interval = (seconds: number) =>
   seconds % 86400 === 0
@@ -84,6 +86,7 @@ function OwnerObservations({ownerId, getToken, isOwnerCurrent}: {
   const [maxAgeSeconds, setMaxAgeSeconds] = useState(3600);
   const [destination, setDestination] = useState<MetricWatchPolicy["destination"]>("in_app");
   const [history, setHistory] = useState<{ definitionId: string; scheduleId: string } | null>(null);
+  const [openDraftRevision,setOpenDraftRevision]=useState("");
   const validThreshold = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(threshold.trim()) && Number.isFinite(Number(threshold)) && threshold.length <= 128;
   const workspace = useQuery({
     queryKey: ["metrictrace", "replay-workspace", "observations", ownerId],
@@ -150,6 +153,14 @@ function OwnerObservations({ownerId, getToken, isOwnerCurrent}: {
   });
   const options = workspace.data?.options;
   const historyRows = observations.data?.observations.filter((row) => row.schedule_id === history?.scheduleId) ?? [];
+  const actionDrafts=new Map<string,WatchActionDraft>();
+  const selectedSchedule=schedules.data?.schedules.find(s=>s.id===history?.scheduleId);
+  if(workspaceId&&history&&options&&selectedSchedule&&workspace.isSuccess&&schedules.isSuccess&&observations.isSuccess&&!workspace.isFetching&&!schedules.isFetching&&!observations.isFetching){
+    for(const row of historyRows){const draft=buildWatchActionDraft({actorId:ownerId,workspaceId,...history},selectedSchedule,row,options);if(draft)actionDrafts.set(row.id,draft);}
+  }
+  const currentDrafts=useRef(actionDrafts);currentDrafts.current=actionDrafts;
+  const currentDraft=(id:string,revision:string)=>active()&&currentWorkspace.current===workspaceId&&currentDrafts.current.get(id)?.revision===revision;
+
   const receiptLabels: Record<string, string> = {
     threshold_breached: "Threshold breached",
     within_threshold: "Within threshold",
@@ -351,6 +362,7 @@ function OwnerObservations({ownerId, getToken, isOwnerCurrent}: {
           <CardContent aria-live="polite" className="space-y-3">
             {observations.isLoading ? <p>Loading evidence…</p> : observations.isError ? <p role="alert">Evidence could not be loaded.</p> : historyRows.length === 0 ? <p>No recorded observation in this window. Wait for a ready snapshot and the scheduled worker.</p> : historyRows.map((row) => {
               const receipt = row.warnings.find((warning) => warning.code === "proactive_watch");
+              const action=actionDrafts.get(row.id); const expanded=Boolean(action&&openDraftRevision===action.revision);
               return (
                 <article key={row.id} className="rounded border border-border p-3 text-sm space-y-2">
                   <div className="flex flex-wrap items-center gap-2"><Badge>{receiptLabels[receipt?.status ?? ""] ?? row.status}</Badge><time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString()}</time></div>
@@ -358,6 +370,11 @@ function OwnerObservations({ownerId, getToken, isOwnerCurrent}: {
                   {receipt?.draft && <p>{receipt.draft.body} <strong>No external delivery.</strong></p>}
                   {receipt?.evidence && <details><summary>Exact snapshot evidence</summary><dl className="break-all text-xs text-muted-fg space-y-1"><dt>Snapshot</dt><dd>{receipt.evidence.dataset_version_id}</dd><dt>Snapshot time</dt><dd>{receipt.evidence.snapshot_at}</dd><dt>Content hash</dt><dd>{receipt.evidence.content_hash}</dd><dt>SQL hash</dt><dd>{receipt.evidence.sql_hash}</dd></dl></details>}
                   {!receipt && <p className="text-muted-fg">Standard observation; no watch decision recorded.</p>}
+                  {receipt?.status==="threshold_breached" && (action ? <>
+                    <Button type="button" variant="outline" size="sm" aria-expanded={expanded} onClick={()=>{if(currentDraft(row.id,action.revision))setOpenDraftRevision(expanded?"":action.revision);}}>{expanded?"Close follow-up draft":"Prepare follow-up draft"}</Button>
+                    {expanded&&<WatchFollowupDraft key={action.revision} draft={action} isCurrent={()=>currentDraft(row.id,action.revision)}/>}
+                  </> : <p className="text-xs text-muted-fg">Follow-up draft unavailable until this receipt matches the current workspace source and definition evidence.</p>)}
+
                 </article>
               );
             })}

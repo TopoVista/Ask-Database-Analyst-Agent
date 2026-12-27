@@ -4,7 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Menu, User, X } from "lucide-react";
 import { UserButton } from "@clerk/nextjs";
+import { useQueryClient } from "@tanstack/react-query";
 import { ConnectionSelector } from "./ConnectionSelector";
+import { useOptionalAuth } from "@/hooks/useOptionalAuth";
+import { useChatStore } from "@/stores/chatStore";
+import { useConnectionStore } from "@/stores/connectionStore";
 import { WorkspaceBrand, WorkspaceNavigation } from "./Sidebar";
 
 const hasClerk =
@@ -27,7 +31,7 @@ const PAGE_META: Record<string, { label: string; section: string }> = {
   "/system-health": { label: "System Health", section: "Tools" },
   "/observations": { label: "Observation Schedules", section: "Tools" },
   "/investigations": { label: "Investigations", section: "Investigate" },
-  "/history": { label: "History", section: "Investigate" },
+  "/history": { label: "Projects & history", section: "Investigate" },
   "/connections": { label: "Connections", section: "Data" },
   "/sources": { label: "Data sources", section: "Data" },
   "/schema": { label: "Schema", section: "Data" },
@@ -48,6 +52,24 @@ const PAGE_META: Record<string, { label: string; section: string }> = {
 
 export function Header() {
   const pathname = usePathname();
+  const { isLoaded, userId } = useOptionalAuth();
+  const ownerId = isLoaded ? userId ?? null : null;
+  const queryClient = useQueryClient();
+  const previousOwner = useRef<string | null>(null);
+  useEffect(() => {
+    const old = previousOwner.current;
+    previousOwner.current = ownerId;
+    if (old && old !== ownerId) {
+      for (const prefix of ["chat-projects", "sessions", "session-resume", "connections"]) {
+        queryClient.removeQueries({ queryKey: [prefix, old] });
+      }
+    }
+    if (old !== ownerId || useChatStore.getState().sessionOwnerId !== ownerId) {
+      useConnectionStore.getState().setConnections([]);
+      useConnectionStore.getState().setActiveConnection(null);
+      useChatStore.getState().syncOwner(ownerId);
+    }
+  }, [ownerId, queryClient]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
