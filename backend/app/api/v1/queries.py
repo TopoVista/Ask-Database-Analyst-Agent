@@ -92,22 +92,24 @@ def build_plugin_evidence_prompt(question: str, plugin_contexts: list[dict]) -> 
 # is created after all env-vars / Settings validators have run.
 
 
-async def _answer_drive_chat(intent: str, enabled_plugins: list[str], user_id: UUID, db) -> str:
+async def _answer_drive_chat(intent: str | dict[str, str], enabled_plugins: list[str], user_id: UUID, db) -> str:
     """Fail closed before SQL or unrelated connector access for Drive-only requests."""
     if "gdrive" not in enabled_plugins:
         return "Google Drive is off for this chat. Open Plugins, connect Google Drive if necessary, enable it for chat, and resend your request. No Drive files or SQL were queried."
-    if intent != "list":
-        return "This chat supports a bounded Google Drive file-name listing, not file contents, named-file searches, or mixed-source analysis. Ask 'List my Google Drive files', or attach the exact document for analysis. No Drive files or SQL were queried."
+    term = intent.get("term", "") if isinstance(intent, dict) and intent.get("kind") == "search" else ""
+    if intent != "list" and not term:
+        return "This chat supports bounded Google Drive file-name listing and quoted name search, not file contents or mixed-source analysis. Ask ‘List my Google Drive files’ or ‘Find Google Drive files named \"Q4 budget\"’, or attach the exact document for analysis. No Drive files or SQL were queried."
+
     try:
         service = PluginService(db)
         catalog = await service.list_plugins(user_id)
         drive = next((item for item in catalog if item.id == "gdrive"), None)
         if drive is None or not drive.connected or "search_files" not in drive.capabilities:
             return "Google Drive is not connected or its file-listing capability is unavailable. Open Plugins and check its connection, then retry. No Drive files or SQL were queried."
-        result = await service.execute_action(user_id, "gdrive", "search_files", {"query": "", "max_results": 5})
+        result = await service.execute_action(user_id, "gdrive", "search_files", {"query": term, "max_results": 5})
         if not result.success or result.plugin_id != "gdrive" or result.action != "search_files":
             return "Google Drive did not return a successful file listing. Check the connection and try again. No SQL was queried."
-        return format_drive_listing(result.items)
+        return format_drive_listing(result.items, search_term=term)
     except Exception:
         # Do not expose provider errors or credentials. Do not fall back to SQL.
         return "Google Drive could not return file names. Check its connection and retry. No SQL was queried."

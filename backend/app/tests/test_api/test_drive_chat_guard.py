@@ -14,6 +14,15 @@ from app.services.chat_capability_router import classify_drive_chat_intent
     ("List all files on our Drive", "list"),
     ("What's in my Drive?", "list"),
     ("Find the Q4 budget document in Google Drive", "unsupported"),
+    ('Find Google Drive files named "Q4 Budget"', {"kind": "search", "term": "Q4 Budget"}),
+    ("Please search my Drive for \"John's 2026\", please.", {"kind": "search", "term": "John's 2026"}),
+    ('Find "Sales" in my Google Drive', {"kind":"search","term":"Sales"}),
+    ('Find Google Drive files starting with "Budget"', {"kind":"search","term":"Budget"}),
+    ('Find Google Drive files named "Q4" and email them', "unsupported"),
+    ('Find Google Drive files named ""', "unsupported"),
+    ('Find Google Drive files named "' + 'x' * 61 + '"', "unsupported"),
+    ('Search my Drive for "\\secret"', "unsupported"),
+    ('Find Google Drive files named "..."', "unsupported"),
     ("List my Google Drive files and email them", "unsupported"),
     ("Summarize Google Drive PDF contents", "unsupported"),
     ("What is the revenue in my Drive?", "unsupported"),
@@ -39,6 +48,9 @@ def events(response):
     (["gdrive"], False, True, "List my Google Drive files", "not connected", 1, 0),
     (["gdrive", "slack"], True, True, "What files are in my Google Drive?", "Budget.csv", 1, 1),
     (["gdrive"], True, False, "List my Google Drive files", "could not return", 1, 1),
+    (["gdrive"], True, True, 'Find Google Drive files named "Budget"', 'name prefix "Budget"', 1, 1),
+    (["gdrive"], True, True, 'Find Google Drive files named "Budget" and email them', "not file contents", 0, 0),
+    ([], True, True, 'Find Google Drive files named "Budget"', "off for this chat", 0, 0),
 ])
 async def test_drive_branch_never_uses_sql_or_unrelated_plugins(client, monkeypatch, enabled, connected, successful, prompt, expected, expected_list, expected_action):
     from app.api.v1 import queries
@@ -67,4 +79,25 @@ async def test_drive_branch_never_uses_sql_or_unrelated_plugins(client, monkeypa
     fetch_mock.assert_not_awaited()
     if expected_action:
         _user, plugin_id, action, params = execute_mock.await_args.args
-        assert (plugin_id, action, params) == ("gdrive","search_files", {"query":"","max_results":5})
+        assert (plugin_id, action, params) == ("gdrive","search_files", {"query":"Budget" if 'named "Budget"' in prompt else "","max_results":5})
+
+
+@pytest.mark.asyncio
+async def test_drive_provider_search_escapes_filename_literal(monkeypatch):
+    import httpx
+    from app.services import plugin_service
+
+    seen = []
+    def handle(request):
+        seen.append(request)
+        return httpx.Response(200, json={"files": [{"name": "John's Budget.csv"}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(plugin_service.httpx, "AsyncClient", lambda **kwargs: real_client(transport=httpx.MockTransport(handle), **kwargs))
+    # No database, OAuth credentials or network used by this isolated HTTP fixture.
+    service = object.__new__(plugin_service.PluginService)
+    result = await service._run_drive_action("synthetic", "search_files", {"query":"John's Budget", "max_results": 5})
+    assert len(seen) == 1
+    assert seen[0].url.params["q"] == r"trashed=false and name contains 'John\'s Budget'"
+    assert seen[0].url.params["pageSize"] == "5"
+    assert result.items == [{"name": "John's Budget.csv"}]
