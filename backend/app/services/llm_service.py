@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from typing import Any, Iterable
+from typing import Any
 
 import httpx
 import structlog
@@ -12,6 +12,7 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 from app.config import get_settings
 from app.memory.query_cache import QueryCache
 from app.tools.chart_recommender import recommend_chart
+from app.tools.grounded_sql import evidence_narrative
 
 try:  # pragma: no cover - optional dependency
     from openai import APIError, AsyncOpenAI, RateLimitError
@@ -33,6 +34,7 @@ settings = get_settings()
 # SELECT/WITH), so callers surface a clear failure instead of silently emitting
 # a fake "successful" placeholder query.
 LOCAL_SQL_FIX_UNAVAILABLE = "SQL_FIX_UNAVAILABLE_LOCAL_MODE"
+LOCAL_SQL_GENERATION_UNAVAILABLE = "SQL_GENERATION_UNAVAILABLE_LOCAL_MODE"
 
 
 def _extract_json_text(text: str) -> str:
@@ -51,105 +53,6 @@ def _local_question_text(user_prompt: str) -> str:
     if match:
         return match.group(1).strip()
     return user_prompt[:400]
-
-
-def _parse_schema_tables(schema_context: str) -> list[dict[str, Any]]:
-    tables: list[dict[str, Any]] = []
-    current: dict[str, Any] | None = None
-    for raw_line in schema_context.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("DATABASE SCHEMA"):
-            continue
-        if line.startswith("Columns:"):
-            if current is not None:
-                cols = line[len("Columns:") :].strip()
-                parsed = []
-                for chunk in cols.split(","):
-                    chunk = chunk.strip()
-                    if not chunk:
-                        continue
-                    m = re.match(r"(?P<name>[A-Za-z0-9_]+)\s*\((?P<type>[^)]+)\)", chunk)
-                    if m:
-                        parsed.append({"name": m.group("name"), "type": m.group("type")})
-                current["columns"] = parsed
-            continue
-        if line.startswith("FK:"):
-            continue
-        m = re.match(r"(?P<table>[A-Za-z0-9_]+)\s*\(~?(?P<rows>[0-9?,]+)\s*rows?\)", line)
-        if m:
-            current = {
-                "name": m.group("table"),
-                "row_count_estimate": m.group("rows"),
-                "columns": [],
-            }
-            tables.append(current)
-    return tables
-
-
-def _find_first_matching_column(columns: list[dict[str, Any]], candidates: Iterable[str]) -> str | None:
-    candidate_set = {candidate.lower() for candidate in candidates}
-    for col in columns:
-        name = col["name"].lower()
-        if name in candidate_set:
-            return col["name"]
-    for col in columns:
-        name = col["name"].lower()
-        if any(candidate in name for candidate in candidate_set):
-            return col["name"]
-    return None
-
-
-def _make_select_sql(question: str, schema_context: str, task_description: str | None = None) -> str:
-    tables = _parse_schema_tables(schema_context)
-    if not tables:
-        return "SELECT 1 AS value LIMIT 1"
-    q = f"{question} {task_description or ''}".lower()
-    table = None
-    for candidate in tables:
-        if candidate["name"].lower() in q:
-            table = candidate
-            break
-    if table is None:
-        table = tables[0]
-    cols = table.get("columns", [])
-    time_col = _find_first_matching_column(cols, ["created_at", "created_on", "date", "day", "timestamp", "order_date", "event_date"])
-    metric_col = _find_first_matching_column(cols, ["revenue", "profit", "amount", "sales", "total", "value", "cost", "margin", "quantity"])
-    dimension_col = _find_first_matching_column(cols, ["category", "region", "segment", "status", "type", "country", "product", "customer"])
-
-    if time_col and metric_col and any(word in q for word in ["month", "week", "day", "trend", "over time", "last", "this"]):
-        return (
-            f"SELECT date_trunc('month', t.{time_col}) AS period, "
-            f"SUM(CAST(t.{metric_col} AS numeric)) AS metric_value "
-            f"FROM {table['name']} t "
-            f"GROUP BY 1 "
-            f"ORDER BY 1 DESC "
-            f"LIMIT {settings.max_query_rows}"
-        )
-    if metric_col and dimension_col:
-        return (
-            f"SELECT t.{dimension_col} AS dimension, "
-            f"SUM(CAST(t.{metric_col} AS numeric)) AS metric_value "
-            f"FROM {table['name']} t "
-            f"GROUP BY 1 "
-            f"ORDER BY metric_value DESC "
-            f"LIMIT {settings.max_query_rows}"
-        )
-    if metric_col:
-        return (
-            f"SELECT SUM(CAST(t.{metric_col} AS numeric)) AS metric_value "
-            f"FROM {table['name']} t "
-            f"LIMIT 1"
-        )
-    if dimension_col:
-        return (
-            f"SELECT t.{dimension_col} AS dimension, COUNT(*) AS row_count "
-            f"FROM {table['name']} t "
-            f"GROUP BY 1 "
-            f"ORDER BY row_count DESC "
-            f"LIMIT {settings.max_query_rows}"
-        )
-    selected_cols = ", ".join(f"t.{col['name']}" for col in cols[:5]) if cols else "*"
-    return f"SELECT {selected_cols} FROM {table['name']} t LIMIT {settings.max_query_rows}"
 
 
 def _local_intent(question: str) -> dict[str, Any]:
@@ -207,46 +110,14 @@ def _local_plan(question: str, intent: dict[str, Any], schema_context: str) -> d
 
 
 def _local_analysis(results_summary: list[dict[str, Any]]) -> dict[str, Any]:
-    trends = []
-    anomalies = []
-    findings = []
-    for result in results_summary:
-        rows = result.get("sample", [])
-        if rows:
-            findings.append(f"{result['task']} returned {result['row_count']} rows.")
-            numeric_key = None
-            for row in rows:
-                for key, value in row.items():
-                    if isinstance(value, (int, float)):
-                        numeric_key = key
-                        break
-                if numeric_key:
-                    break
-            if numeric_key and len(rows) > 1:
-                first = rows[0].get(numeric_key)
-                last = rows[-1].get(numeric_key)
-                if isinstance(first, (int, float)) and isinstance(last, (int, float)):
-                    if last > first:
-                        direction = "up"
-                    elif last < first:
-                        direction = "down"
-                    else:
-                        direction = "flat"
-                    trends.append(
-                        {
-                            "metric": numeric_key,
-                            "direction": direction,
-                            "magnitude": f"{abs(last - first):.2f}",
-                            "significance": "medium",
-                        }
-                    )
-    summary = findings[0] if findings else "The query results were sparse, so the analysis is limited."
+    findings = [f"Query returned {result.get('row_count', 0)} rows."
+                for result in results_summary if isinstance(result, dict) and result.get("sample")]
     return {
-        "summary": summary,
-        "trends": trends,
-        "anomalies": anomalies,
+        "summary": findings[0] if findings else "No returned data was available for analysis.",
+        "trends": [],
+        "anomalies": [],
         "key_findings": findings[:3],
-        "needs_deeper_investigation": ["dimension breakdown", "time trend"] if findings else [],
+        "needs_deeper_investigation": [],
     }
 
 
@@ -274,20 +145,7 @@ def _local_hypotheses(question: str, analysis: dict[str, Any]) -> dict[str, Any]
 
 
 def _local_insight(question: str, intent: dict[str, Any], plan: dict[str, Any], query_results: list[dict[str, Any]], analysis: dict[str, Any]) -> str:
-    lines = [f"Question: {question}"]
-    lines.append(f"Intent: {intent.get('intent', 'exploratory')}")
-    if analysis.get("summary"):
-        lines.append(f"Summary: {analysis['summary']}")
-    if analysis.get("trends"):
-        trend_bits = ", ".join(
-            f"{item.get('metric')} {item.get('direction')} ({item.get('magnitude')})"
-            for item in analysis["trends"][:3]
-        )
-        lines.append(f"Trends: {trend_bits}")
-    if query_results:
-        lines.append(f"Executed {len(query_results)} query steps and inspected the main contributors.")
-    lines.append("Recommendation: validate the top driver segments and repeat the query on a smaller slice if the signal is concentrated.")
-    return " ".join(lines)
+    return evidence_narrative(query_results, provider_unavailable=True)
 
 
 class LLMService:
@@ -332,10 +190,10 @@ class LLMService:
             except Exception as exc:
                 logger.error("openai_unknown_error", error=str(exc))
 
-        if result is None:
+        if not result or not result.strip():
             result = await self._ollama_complete(system_prompt, user_prompt, temperature, max_tokens)
 
-        if result is None:
+        if not result or not result.strip():
             result = self._local_complete(system_prompt, user_prompt)
 
         if use_cache and result:
@@ -384,26 +242,15 @@ class LLMService:
         question = _local_question_text(user_prompt)
         if "intent classification expert" in prompt:
             return json.dumps(_local_intent(question))
-        if "decomposing analytical questions" in prompt or "senior business analyst" in prompt:
+        if "decomposing analytical questions" in prompt:
             intent = _local_intent(question)
             schema_match = re.search(r"Schema:\n(.+)", user_prompt, re.DOTALL)
             schema_context = schema_match.group(1) if schema_match else ""
             return json.dumps(_local_plan(question, intent, schema_context))
         if "expert postgresql query writer" in prompt:
-            schema_match = re.search(r"Schema:\n(.+)", user_prompt, re.DOTALL)
-            schema_context = schema_match.group(1) if schema_match else ""
-            task_match = re.search(r"Task:\s*(.+)", user_prompt)
-            task_description = task_match.group(1).strip() if task_match else None
-            return _make_select_sql(question, schema_context, task_description)
+            return LOCAL_SQL_GENERATION_UNAVAILABLE
         if "expert postgresql debugger" in prompt:
-            sql_match = re.search(r"Failing SQL:\n(.*?)\n\nError:", user_prompt, re.DOTALL)
-            sql = sql_match.group(1).strip() if sql_match else ""
-            # Without a real model we cannot repair SQL. Echoing the failing query
-            # back would only retry the same failure; emitting a fake placeholder
-            # would report a misleading "success". Signal the caller explicitly.
-            if not sql:
-                return LOCAL_SQL_FIX_UNAVAILABLE
-            return sql if sql.lower().startswith("select") or sql.lower().startswith("with") else LOCAL_SQL_FIX_UNAVAILABLE
+            return LOCAL_SQL_FIX_UNAVAILABLE
         if "quantitative data analyst" in prompt:
             try:
                 summary_match = re.search(r"Query results to analyze:\n(.*)", user_prompt, re.DOTALL)
@@ -411,15 +258,15 @@ class LLMService:
             except Exception:
                 results = []
             return json.dumps(_local_analysis(results))
-        if "business analyst explaining simulation results" in prompt or "synthesizes all evidence" in prompt:
+        if "business analyst explaining simulation results" in prompt or "synthesiz" in prompt:
+            match = re.search(r"^Query results: (.*)$", user_prompt, re.MULTILINE)
             try:
-                intent = json.loads(re.search(r"Intent:\s*(\{.*\})", user_prompt, re.DOTALL).group(1))
-            except Exception:
-                intent = _local_intent(question)
-            plan = {"tasks": []}
-            query_results = []
-            analysis = {}
-            return _local_insight(question, intent, plan, query_results, analysis)
+                query_results = json.loads(match.group(1)) if match else []
+                if not isinstance(query_results, list):
+                    query_results = []
+            except (ValueError, TypeError):
+                query_results = []
+            return evidence_narrative(query_results, provider_unavailable=True)
         if "hypothesis" in prompt:
             try:
                 analysis_match = re.search(r"Analysis:\s*(\{.*\})", user_prompt, re.DOTALL)

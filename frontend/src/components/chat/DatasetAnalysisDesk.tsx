@@ -37,6 +37,7 @@ export function DatasetAnalysisDesk({
       if (!active()) throw new Error("Account changed.");
       const response = await listDatasets(token);
       if (!active()) throw new Error("Account changed.");
+      if (!Array.isArray(response?.datasets)) throw new Error("The dataset list returned an unexpected format.");
       return response;
     },
     retry: false,
@@ -123,7 +124,7 @@ export function DatasetAnalysisDesk({
               : datasets.isError ? <p role="alert" className="text-danger">Could not load your datasets. <button type="button" onClick={() => datasets.refetch()} className="underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">Retry</button></p>
               : <p role="status" aria-live="polite" className="text-muted-fg">
                 {datasets.isLoading ? "Loading your datasets…"
-                  : datasets.isSuccess && !datasets.data.datasets.length ? "No datasets are registered. Upload one in Datasets first."
+                  : datasets.isSuccess && (datasets.data?.datasets ?? []).length === 0 ? "No datasets are registered. Upload one in Datasets first."
                   : status}
               </p>}
           </div>

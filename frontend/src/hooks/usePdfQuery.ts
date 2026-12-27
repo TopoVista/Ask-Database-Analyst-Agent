@@ -10,7 +10,7 @@
  *   - step/intent/query_result/analysis/specialist_result/insight_token/done/error
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { analyzePdf, type PdfContextEvent, type DocumentParsedEvent, type BusinessContext } from "@/lib/api";
 import { consumeEventStream } from "@/lib/streaming";
@@ -18,7 +18,7 @@ import { useChatStore } from "@/stores/chatStore";
 import type { AgentStep, DashboardResult, QueryResult } from "@/types/agent";
 import type { CapabilityStatus } from "@/components/investigation/CapabilityStatusPanel";
 import type { ArtifactData } from "@/components/investigation/ArtifactViewer";
-import type { InvestigationReportData } from "@/components/investigation/InvestigationReport";
+import { normalizeInvestigationReport, type InvestigationReportData } from "@/lib/investigationReport";
 import type { ParsedAttachment } from "@/components/investigation/DocumentAttachmentsPanel";
 import type { SpecialistCoverage } from "@/components/chat/SpecialistActivityPanel";
 
@@ -37,7 +37,9 @@ export function usePdfQuery() {
   const [investigationReport, setInvestigationReport] = useState<InvestigationReportData | null>(null);
 
   const { addMessage, updateLastMessage, currentSessionId } = useChatStore();
-  const { getToken } = useAuth();
+  const { getToken, isLoaded, userId } = useAuth();
+  const ownerRef = useRef<string | null>(null);
+  ownerRef.current = isLoaded ? userId ?? null : null;
 
   const runPdfQuery = useCallback(
     async (file: File | File[], connectionId?: string | null, question?: string | null, mode: string = "auto") => {
@@ -57,7 +59,7 @@ export function usePdfQuery() {
       setArtifacts([]);
       setInvestigationReport(null);
 
-      const token = await getToken();
+      const activeScope = () => useChatStore.getState().currentSessionId === currentSessionId && useChatStore.getState().sessionOwnerId === (userId ?? null) && ownerRef.current === (userId ?? null);
       let insightBuffer = "";
       const queryResults: QueryResult[] = [];
       let intent: unknown        = null;
@@ -67,17 +69,21 @@ export function usePdfQuery() {
       // Show user submission immediately
       addMessage({
         role: "user",
+        scopeOwnerId: userId ?? undefined,
         content: question?.trim()
           ? `📄 **${files.map((item) => item.name).join(", ")}**\n\n${question.trim()}`
           : `📄 Uploaded: **${files.map((item) => item.name).join(", ")}**`,
       });
       // Placeholder assistant message while streaming
-      addMessage({ role: "assistant", content: "", isStreaming: true });
+      addMessage({ role: "assistant", content: "", isStreaming: true, scopeOwnerId: userId ?? undefined });
 
       try {
+        const token = await getToken();
+        if (!activeScope()) return;
         const response = await analyzePdf(files, connectionId, currentSessionId, token, question, mode);
 
         await consumeEventStream(response, (event) => {
+          if (!activeScope()) return;
           switch (event.type) {
             case "document.parsed": {
               const parsed = event.data as DocumentParsedEvent;
@@ -199,7 +205,7 @@ export function usePdfQuery() {
               break;
             }
             case "report.ready": {
-              const rpt = event.data as InvestigationReportData;
+              const rpt = normalizeInvestigationReport(event.data);
               setInvestigationReport(rpt);
               setCurrentSteps((prev) => [
                 ...prev,
@@ -242,12 +248,12 @@ export function usePdfQuery() {
           error instanceof Error
             ? error.message
             : "Something went wrong analysing the document. Please try again.";
-        updateLastMessage(message, { isStreaming: false, isError: true });
+        if (activeScope()) updateLastMessage(message, { isStreaming: false, isError: true });
       } finally {
         setIsStreaming(false);
       }
     },
-    [addMessage, updateLastMessage, currentSessionId, getToken],
+    [addMessage, updateLastMessage, currentSessionId, getToken, userId],
   );
 
   return {

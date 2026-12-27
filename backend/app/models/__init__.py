@@ -12,7 +12,7 @@ from app.models.investigation import (
 from app.models.query_embedding import QueryEmbedding
 from app.models.query_history import QueryHistory
 from app.models.schema_cache import SchemaCache
-from app.models.session import QuerySession
+from app.models.session import ChatProject, QuerySession
 from app.models.user import User
 from app.models.metrictrace import (
     ContractEvaluation,

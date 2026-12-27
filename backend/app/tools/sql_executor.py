@@ -58,6 +58,10 @@ class SQLExecutor:
             async def _run_query() -> tuple[list[dict[str, Any]], list[str]]:
                 async with engine.connect() as conn:
                     if connection_string.startswith("postgresql"):
+                        # Database-side defense in depth. SQL validation alone
+                        # cannot establish that every provider function is safe.
+                        await conn.execute(text("SET TRANSACTION READ ONLY"))
+                        await conn.execute(text("SET LOCAL search_path TO public"))
                         await conn.execute(
                             text("SELECT set_config('statement_timeout', :timeout_ms, true)"),
                             {"timeout_ms": str(int(timeout * 1000))},

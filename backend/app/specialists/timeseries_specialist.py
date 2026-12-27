@@ -6,6 +6,7 @@ import math
 from typing import Any
 
 from app.core.registry import skill
+from app.specialists.monthly_business_review import monthly_business_review
 
 
 def _mean(values: list[float]) -> float:
@@ -137,6 +138,16 @@ class TimeSeriesSpecialist:
 
     name: str = "timeseries_specialist"
     description: str = "Time-series analysis: trend, seasonality, forecasting, anomaly detection"
+
+    @skill("monthly_business_review")
+    async def monthly_business_review(
+        self, rows: list[dict[str, Any]], targets: list[dict[str, Any]],
+        period_column: str = "month", actual_column: str = "actual", target_column: str = "target",
+        start_month: str = "", end_month: str = "", target_period_column: str = "",
+    ) -> dict[str, Any]:
+        """Review supplied monthly actuals against targets without filling gaps."""
+        return monthly_business_review(rows, targets, period_column, actual_column, target_column,
+                                       start_month, end_month, target_period_column)
 
     @skill("moving_average")
     async def moving_average(self, values: list[float], window: int = 3) -> dict[str, Any]:

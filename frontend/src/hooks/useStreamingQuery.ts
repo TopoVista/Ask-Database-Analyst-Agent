@@ -125,16 +125,18 @@ export function useStreamingQuery() {
         return;
       }
 
-      const token = await getToken();
+      const activeScope = () => useChatStore.getState().currentSessionId === currentSessionId && useChatStore.getState().sessionOwnerId === (userId ?? null) && currentUserRef.current === (userId ?? null);
+      addMessage({ role: "user", content: question, scopeOwnerId: userId ?? undefined });
+      addMessage({ role: "assistant", content: "", isStreaming: true, scopeOwnerId: userId ?? undefined });
       let insightBuffer = "";
       const queryResults: QueryResult[] = [];
       let intent: unknown = null;
       let analysis: unknown = null;
       let specialistResults: unknown[] = [];
 
-      addMessage({ role: "assistant", content: "", isStreaming: true });
-
       try {
+        const token = await getToken();
+        if (!activeScope()) return;
         const response = await fetch(`${API_URL}/api/v1/queries/run`, {
           method: "POST",
           headers: {
@@ -145,7 +147,7 @@ export function useStreamingQuery() {
             question,
             connection_id: connectionId,
             session_id: currentSessionId,
-            enabled_plugins: enabledPlugins.filter((id) => id !== "gdrive" || (currentUserRef.current === userId && isDriveChatEnabled(useChatStore.getState().enabledPlugins, useChatStore.getState().driveChatOwnerId, currentUserRef.current))),
+            enabled_plugins: useChatStore.getState().activeProjectId ? [] : enabledPlugins.filter((id) => id !== "gdrive" || (currentUserRef.current === userId && isDriveChatEnabled(useChatStore.getState().enabledPlugins, useChatStore.getState().driveChatOwnerId, currentUserRef.current))),
           }),
         });
 
@@ -157,6 +159,7 @@ export function useStreamingQuery() {
         }
 
         await consumeEventStream(response, (event) => {
+          if (!activeScope()) return;
           switch (event.type) {
             case "capability.plan": {
               const routes = (event.data?.routes ?? []) as Array<ChatCapabilityRoute & { resolved_inputs?: unknown }>;
@@ -283,7 +286,7 @@ export function useStreamingQuery() {
         });
       } catch (error) {
         const message = error instanceof Error ? error.message : "Something went wrong. Please try again.";
-        updateLastMessage(message, {
+        if (activeScope()) updateLastMessage(message, {
           isStreaming: false,
           isError: true,
         });

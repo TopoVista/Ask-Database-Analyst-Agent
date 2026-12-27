@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 import httpx
+from cryptography.fernet import InvalidToken
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +17,9 @@ from app.core.log_safety import safe_error
 from app.models.plugin import PluginConnection
 from app.schemas.plugins import PluginActionResponse, PluginCatalogRead
 from app.services.encryption_service import EncryptionService
+from app.services.drive_text_source import (
+    granted_scopes, has_drive_content_grant, read_selected_drive_text, validate_selection,
+)
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -61,14 +65,14 @@ PLUGIN_CATALOG: dict[str, dict[str, Any]] = {
     },
     "gdrive": {
         "name": "Google Drive",
-        "description": "Search and pull PDFs, CSVs, and reports from Google Drive.",
+        "description": "List file metadata and read explicitly selected plain-text files or native Google Docs.",
         "category": "Google Workspace",
         "auth_type": "oauth2",
         "scopes": [
             "https://www.googleapis.com/auth/drive.readonly",
             "https://www.googleapis.com/auth/userinfo.email",
         ],
-        "capabilities": ["search_files"],
+        "capabilities": ["search_files", "read_text_file"],
         "setup_hint": "Requires a workspace administrator to enable Google OAuth for this MetricTrace instance.",
     },
     "slack": {
@@ -116,6 +120,17 @@ class PluginService:
         for plugin_id, meta in PLUGIN_CATALOG.items():
             conn = by_id.get(plugin_id)
             oauth_configured = google_ready if meta["auth_type"] == "oauth2" else True
+            capabilities = list(meta["capabilities"])
+            if plugin_id == "gdrive":
+                # Legacy rows recorded requested scopes, not provider grants.
+                # Do not advertise content reading until a proven grant exists.
+                try:
+                    content_granted = bool(conn and conn.status == "connected" and conn.auth_type == "oauth2" and
+                        has_drive_content_grant(json.loads(self.encryption.decrypt(conn.credentials_encrypted))))
+                except (ValueError, TypeError, AttributeError, InvalidToken):
+                    content_granted = False
+                if not content_granted:
+                    capabilities.remove("read_text_file")
             items.append(
                 PluginCatalogRead(
                     id=plugin_id,
@@ -127,7 +142,7 @@ class PluginService:
                     connected=bool(conn and conn.status == "connected"),
                     status=conn.status if conn else "disconnected",
                     account_label=conn.account_label if conn else None,
-                    capabilities=meta["capabilities"],
+                    capabilities=capabilities,
                     setup_hint=meta["setup_hint"],
                     token_label=meta.get("token_label", "API Token"),
                     supports_webhook=bool(meta.get("supports_webhook", False)),
@@ -266,6 +281,7 @@ class PluginService:
                 "access_token": access_token,
                 "refresh_token": refresh_token,
                 "expires_at": int(time.time()) + expires_in - 60,
+                **({"granted_scopes": granted_scopes(token_data.get("scope"))} if plugin_id == "gdrive" else {}),
             }
         )
         meta = PLUGIN_CATALOG[plugin_id]
@@ -290,6 +306,7 @@ class PluginService:
         state_change_authorized: bool = False,
     ) -> PluginActionResponse:
         params = params or {}
+        selection = validate_selection(params) if (plugin_id, action) == ("gdrive", "read_text_file") else None
         if self._action_requires_confirmation(plugin_id, action) and not state_change_authorized:
             raise PermissionError(
                 f"Explicit confirmation is required before '{plugin_id}.{action}' can change external state."
@@ -299,8 +316,13 @@ class PluginService:
             raise ValueError(f"Plugin '{plugin_id}' is not connected.")
 
         creds = json.loads(self.encryption.decrypt(conn.credentials_encrypted))
+        if selection is not None and (conn.auth_type != "oauth2" or not has_drive_content_grant(creds)):
+            raise PermissionError("Drive content-read permission is not verified. Reconnect Google Drive and grant read-only access.")
         if conn.auth_type == "oauth2":
             creds = await self._ensure_fresh_google_token(conn, creds)
+
+        if selection is not None and (not has_drive_content_grant(creds) or int(creds.get("expires_at", 0)) <= int(time.time())):
+            raise PermissionError("Drive content-read permission is unavailable or expired. Reconnect Google Drive.")
 
         conn.last_used_at = datetime.now(timezone.utc)
         await self.db.commit()
@@ -312,6 +334,10 @@ class PluginService:
         if plugin_id == "gsheets":
             return await self._run_sheets_action(creds["access_token"], action, params)
         if plugin_id == "gdrive":
+            if selection is not None:
+                source = await read_selected_drive_text(creds["access_token"], selection)
+                return PluginActionResponse(plugin_id="gdrive", action=action, success=True,
+                    summary="Read one explicitly selected Drive document.", data=source)
             return await self._run_drive_action(creds["access_token"], action, params)
         if plugin_id == "slack":
             return await self._run_slack_action(creds, action, params)
@@ -436,6 +462,11 @@ class PluginService:
             )
             if resp.status_code == 200:
                 data = resp.json()
+                if getattr(conn, "plugin_id", None) == "gdrive":
+                    if not isinstance(data.get("access_token"), str) or not data["access_token"]:
+                        return creds  # No provider-issued replacement; preserve expiry.
+                    if "scope" in data:
+                        creds["granted_scopes"] = granted_scopes(data.get("scope"))
                 creds["access_token"] = data.get("access_token", creds.get("access_token"))
                 creds["expires_at"] = int(time.time()) + int(data.get("expires_in", 3600)) - 60
                 conn.credentials_encrypted = self.encryption.encrypt(json.dumps(creds))
@@ -628,7 +659,7 @@ class PluginService:
                     params={
                         "q": " and ".join(q_parts),
                         "pageSize": max_results,
-                        "fields": "files(id,name,mimeType,modifiedTime,webViewLink)",
+                        "fields": "files(id,name,mimeType,modifiedTime,webViewLink,version,size,capabilities(canDownload))",
                     },
                 )
                 resp.raise_for_status()

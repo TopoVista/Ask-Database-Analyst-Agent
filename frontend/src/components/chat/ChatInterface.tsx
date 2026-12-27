@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ChevronDown, PanelRightClose, PanelRightOpen } from "lucide-react";
@@ -28,6 +28,7 @@ import { SpecialistActivityPanel } from "./SpecialistActivityPanel";
 import { formatDate } from "@/lib/utils";
 import { classifyDriveChatIntent } from "@/lib/driveChat";
 import { DatasetAnalysisDesk } from "./DatasetAnalysisDesk";
+import { MonthlyReviewDesk } from "./MonthlyReviewDesk";
 
 const STARTER_WORKFLOWS = [
   {
@@ -64,31 +65,47 @@ const STARTER_WORKFLOWS = [
 
 export function ChatInterface() {
   const router = useRouter();
-  const { messages: storedMessages, addMessage, activeConnectionId, currentSessionId } = useChatStore();
+  const { messages: storedMessages, addMessage, activeConnectionId, currentSessionId, sessionOwnerId, activeProjectId } = useChatStore();
   const { getToken, isLoaded, userId } = useAuth();
   const ownerId = isLoaded ? userId ?? null : null;
   const ownerRef = useRef<string | null>(null);
   ownerRef.current = ownerId;
   const datasetScopeCurrent = () => ownerId !== null && ownerRef.current === ownerId && useChatStore.getState().currentSessionId === currentSessionId;
   // Owner-scoped result transcripts belong to the account that explicitly requested them.
-  const messages = storedMessages.filter((message) => !message.scopeOwnerId || (isLoaded && message.scopeOwnerId === userId));
+  const sessionScopeReady = Boolean(ownerId && sessionOwnerId === ownerId);
+  const messages = useMemo(() => sessionScopeReady ? storedMessages.filter((message) => !message.scopeOwnerId || message.scopeOwnerId === ownerId) : [], [sessionScopeReady, storedMessages, ownerId]);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const shouldStickRef = useRef(true);
   const [autoScroll, setAutoScroll] = useState(true);
   const [attachModalOpen, setAttachModalOpen] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [promptValue, setPromptValue] = useState("");
   const [attachments, setAttachments] = useState<File[]>([]);
   const [mode, setMode] = useState<InvestigationMode>("auto");
   const [datasetBusy, setDatasetBusy] = useState(false);
+  const [monthlyOpen, setMonthlyOpen] = useState(false);
   useEffect(() => { setDatasetBusy(false); }, [ownerId, currentSessionId]);
-  const [activeRunKind, setActiveRunKind] = useState<"document" | "query" | "drive" | "dataset" | null>(null);
+  const [runKind, setRunKind] = useState<"document" | "query" | "drive" | "dataset" | null>(null);
+  const [runScope, setRunScope] = useState<string | null>(null);
+  const scope = JSON.stringify([ownerId, sessionOwnerId, currentSessionId]);
+  const activeRunKind = sessionScopeReady && runScope === scope ? runKind : null;
+  const setActiveRunKind = (kind: typeof runKind) => {
+    setRunScope(scope);
+    setRunKind(kind);
+  };
+  useEffect(() => {
+    setRunKind(null);
+    setRunScope(null);
+    setInspectorOpen(false);
+    setMonthlyOpen(false);
+    setAttachments([]);
+  }, [ownerId, currentSessionId]);
 
   const recentInvestigations = useQuery({
-    queryKey: ["investigations", "recent"],
+    queryKey: ["investigations", "recent", ownerId],
     queryFn: async () => listInvestigations(await getToken()),
-    enabled: isLoaded && Boolean(userId) && messages.length === 0,
+    enabled: sessionScopeReady && !activeProjectId && messages.length === 0,
     retry: false,
   });
 
@@ -123,10 +140,10 @@ export function ChatInterface() {
   } = usePdfQuery();
 
   const isStreaming = isQueryStreaming || isPdfStreaming;
-  const currentSteps = isPdfStreaming ? pdfSteps : querySteps;
+  const currentSteps = useMemo(() => activeRunKind === "document" ? pdfSteps : activeRunKind === "query" ? querySteps : [], [activeRunKind, pdfSteps, querySteps]);
   const standaloneResult = activeRunKind === "drive" || activeRunKind === "dataset";
-  const currentResults = standaloneResult ? null : isPdfStreaming ? pdfResults : queryResults;
-  const currentDashboard = standaloneResult ? null : isPdfStreaming ? pdfDashboard : queryDashboard;
+  const currentResults = activeRunKind === "document" ? pdfResults : activeRunKind === "query" ? queryResults : null;
+  const currentDashboard = activeRunKind === "document" ? pdfDashboard : activeRunKind === "query" ? queryDashboard : null;
 
   useEffect(() => {
     if (!autoScroll || !shouldStickRef.current) return;
@@ -167,6 +184,12 @@ export function ChatInterface() {
     submittedFiles: File[],
     selectedMode: InvestigationMode,
   ) => {
+    if (!sessionScopeReady || useChatStore.getState().sessionOwnerId !== ownerId) return;
+    if (activeProjectId && (submittedFiles.length || classifyDriveChatIntent(question) || useChatStore.getState().enabledPlugins.length)) {
+      addMessage({ role: "user", content: question, scopeOwnerId: ownerId ?? undefined });
+      addMessage({ role: "assistant", content: "This saved project currently supports its pinned database only. Use a new standalone investigation for files and connectors; project-specific source permissions and document history are not yet available. Nothing was queried.", plainText: true, scopeOwnerId: ownerId ?? undefined });
+      return;
+    }
     if (classifyDriveChatIntent(question)) {
       setActiveRunKind("drive");
       if (submittedFiles.length > 0) {
@@ -200,9 +223,9 @@ export function ChatInterface() {
 
   const isEmpty = messages.length === 0;
   const recentItems = (recentInvestigations.data ?? []).slice(0, 4);
-  const hasInspectorContent = !standaloneResult && Boolean(businessContext || documentParsed);
-  const hasInvestigationArtifacts = !standaloneResult && (capabilities.length > 0 || artifacts.length > 0 || Boolean(investigationReport));
-  const visibleSpecialistCoverage = standaloneResult ? [] : activeRunKind === "document" ? documentSpecialistCoverage : specialistCoverage;
+  const hasInspectorContent = activeRunKind === "document" && Boolean(businessContext || documentParsed);
+  const hasInvestigationArtifacts = activeRunKind === "document" && (capabilities.length > 0 || artifacts.length > 0 || Boolean(investigationReport));
+  const visibleSpecialistCoverage = activeRunKind === "document" ? documentSpecialistCoverage : activeRunKind === "query" ? specialistCoverage : [];
   const handleConfirmReplay = async () => {
     const replay = await confirmReplayCandidate();
     if (replay?.replay_id) {
@@ -210,7 +233,13 @@ export function ChatInterface() {
     }
   };
 
-  const datasetDesk = ownerId && <DatasetAnalysisDesk
+  const monthlyDesk = sessionScopeReady && !activeProjectId && ownerId && (
+    <details open={monthlyOpen} onToggle={event=>setMonthlyOpen(event.currentTarget.open)} className="rounded-[6px] border border-border px-4 py-3 text-sm">
+      <summary className="cursor-pointer font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">Compare monthly actuals and targets</summary>
+      {monthlyOpen && <div className="mt-3"><MonthlyReviewDesk key={scope} ownerId={ownerId} getToken={getToken} isScopeCurrent={datasetScopeCurrent} disabled={isStreaming || datasetBusy} /></div>}
+    </details>
+  );
+  const datasetDesk = sessionScopeReady && !activeProjectId && ownerId && <DatasetAnalysisDesk
                 key={`${ownerId}:${currentSessionId}`}
                 ownerId={ownerId}
                 getToken={getToken}
@@ -249,20 +278,23 @@ export function ChatInterface() {
                 value={promptValue}
                 onChange={setPromptValue}
                 onSubmit={handleSubmit}
-                disabled={isStreaming || datasetBusy}
+                disabled={isStreaming || datasetBusy || !sessionScopeReady}
                 hasConnection={Boolean(activeConnectionId)}
                 attachments={attachments}
-                onAddAttachments={handleAddAttachments}
+                onAddAttachments={activeProjectId ? undefined : handleAddAttachments}
                 onRemoveAttachment={(index) =>
                   setAttachments((prev) => prev.filter((_, i) => i !== index))
                 }
                 mode={mode}
                 onModeChange={setMode}
-                onAttachClick={() => setAttachModalOpen(true)}
+                onAttachClick={activeProjectId ? undefined : () => setAttachModalOpen(true)}
+                databaseOnly={Boolean(activeProjectId)}
                 attachActive={attachModalOpen}
               />
 
-              {datasetDesk}
+              {activeProjectId && <p className="text-sm text-muted-fg">Saved project · Database-only conversation. For files and other sources, start a standalone investigation.</p>}
+              {monthlyDesk}
+              {!activeProjectId && datasetDesk}
 
               {!activeConnectionId && attachments.length === 0 && !classifyDriveChatIntent(promptValue) && (
                 <p className="text-[12.5px] text-muted-fg">
@@ -276,7 +308,7 @@ export function ChatInterface() {
             </section>
 
             {/* Compact starter workflow rows */}
-            <section aria-label="Starter workflows" className="mt-starter">
+            {!activeProjectId && <section aria-label="Starter workflows" className="mt-starter">
               <h2>Start with a question or a workflow</h2>
               <div className="mt-starter-list">
                 {STARTER_WORKFLOWS.map((wf) => {
@@ -317,15 +349,15 @@ export function ChatInterface() {
                   );
                 })}
               </div>
-            </section>
+            </section>}
 
-            <details className="mt-capabilities">
+            {!activeProjectId && <details className="mt-capabilities">
               <summary>Explore all analysis capabilities <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" /></summary>
               <div className="mt-4"><CapabilityExplorer onDraftPrompt={setPromptValue} /></div>
-            </details>
+            </details>}
 
             {/* Real recent investigations (shown only when present) */}
-            {recentItems.length > 0 && (
+            {!activeProjectId && recentItems.length > 0 && (
               <section aria-label="Recent investigations" className="mt-recent space-y-2">
                 <div className="flex items-center justify-between">
                   <h2 className="text-[12px] font-medium text-muted-fg">Recent investigations</h2>
@@ -389,11 +421,10 @@ export function ChatInterface() {
                   ))}
                 </div>
 
-                {isStreaming && <ThinkingSteps steps={currentSteps} />}
+                {isStreaming && activeRunKind && <ThinkingSteps steps={currentSteps} />}
 
-                <SpecialistActivityPanel specialists={visibleSpecialistCoverage} isStreaming={isStreaming} />
 
-                {!standaloneResult && replayCandidate && (
+                {!activeProjectId && activeRunKind === "query" && replayCandidate && (
                   <ReplayConfirmationCard
                     candidate={replayCandidate}
                     isSubmitting={isSubmittingReplay}
@@ -402,9 +433,8 @@ export function ChatInterface() {
                   />
                 )}
 
-                {!standaloneResult && capabilityRoutes.length > 0 && <CapabilityRoutePanel routes={capabilityRoutes} />}
 
-                {activeRunKind === "query" && sourcePlan.length > 0 && (
+                {!activeProjectId && activeRunKind === "query" && sourcePlan.length > 0 && (
                   <details className="rounded-lg border border-border px-4 py-3 text-sm">
                     <summary className="cursor-pointer font-medium">Connected source availability</summary>
                     <p className="my-2 text-muted-foreground">Eligibility is not proof that a source returned evidence. Only the listed read-only operations may be considered.</p>
@@ -415,17 +445,13 @@ export function ChatInterface() {
                 )}
 
                 <PluginRecommendationPanel
-                  recommendations={standaloneResult ? [] : pluginRecommendations}
+                  recommendations={activeRunKind === "query" && !activeProjectId ? pluginRecommendations : []}
                   onOpenPlugins={() => window.dispatchEvent(new Event("metrictrace:open-plugins"))}
                 />
 
                 {/* Investigation workspace: capability plan + artifacts + report */}
                 {hasInvestigationArtifacts && (
                   <div className="space-y-4">
-                    {/* Capability Status Panel */}
-                    {capabilities.length > 0 && (
-                      <CapabilityStatusPanel capabilities={capabilities} />
-                    )}
 
                     {/* Analytical Artifact Viewers */}
                     {artifacts.length > 0 && (
@@ -455,10 +481,20 @@ export function ChatInterface() {
                   </div>
                 )}
 
-                {!standaloneResult && attachmentsParsed.length > 0 && <DocumentAttachmentsPanel attachments={attachmentsParsed} />}
 
                 {currentResults && (
                   <ResultsPanel results={currentResults} dashboard={currentDashboard} />
+                )}
+                {!isStreaming && !standaloneResult && (visibleSpecialistCoverage.length > 0 || (activeRunKind === "query" && capabilityRoutes.length > 0) || (activeRunKind === "document" && (capabilities.length > 0 || attachmentsParsed.length > 0))) && (
+                  <details className="rounded-[6px] border border-border px-4 py-3">
+                    <summary className="cursor-pointer text-sm font-medium text-fg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">Review analysis methods and sources</summary>
+                    <div className="mt-4 space-y-4">
+                      <SpecialistActivityPanel specialists={visibleSpecialistCoverage} isStreaming={false} />
+                      {activeRunKind === "query" && capabilityRoutes.length > 0 && <CapabilityRoutePanel routes={capabilityRoutes} />}
+                      {activeRunKind === "document" && capabilities.length > 0 && <CapabilityStatusPanel capabilities={capabilities} />}
+                      {activeRunKind === "document" && attachmentsParsed.length > 0 && <DocumentAttachmentsPanel attachments={attachmentsParsed} />}
+                    </div>
+                  </details>
                 )}
 
                 {isStreaming && !autoScroll && (
@@ -478,7 +514,8 @@ export function ChatInterface() {
                   </div>
                 )}
 
-                {ownerId && <details className="rounded-[6px] border border-border px-4 py-3 text-sm">
+                {monthlyDesk}
+                {ownerId && !activeProjectId && <details className="rounded-[6px] border border-border px-4 py-3 text-sm">
                   <summary className="cursor-pointer font-medium">Analyze another uploaded dataset</summary>
                   {datasetDesk}
                 </details>}
@@ -507,16 +544,17 @@ export function ChatInterface() {
                 value={promptValue}
                 onChange={setPromptValue}
                 onSubmit={handleSubmit}
-                disabled={isStreaming || datasetBusy}
+                disabled={isStreaming || datasetBusy || !sessionScopeReady}
                 hasConnection={Boolean(activeConnectionId)}
                 attachments={attachments}
-                onAddAttachments={handleAddAttachments}
+                onAddAttachments={activeProjectId ? undefined : handleAddAttachments}
                 onRemoveAttachment={(index) =>
                   setAttachments((prev) => prev.filter((_, i) => i !== index))
                 }
                 mode={mode}
                 onModeChange={setMode}
-                onAttachClick={() => setAttachModalOpen(true)}
+                onAttachClick={activeProjectId ? undefined : () => setAttachModalOpen(true)}
+                databaseOnly={Boolean(activeProjectId)}
                 attachActive={attachModalOpen}
               />
             </div>

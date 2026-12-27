@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.models.database import get_sessionmaker
 from app.models.query_history import QueryHistory
+from app.models.session import QuerySession
 
 
 class SessionMemory:
@@ -25,7 +26,8 @@ class SessionMemory:
         async with sessionmaker() as session:
             result = await session.execute(
                 select(QueryHistory.user_question, QueryHistory.final_insight)
-                .where(QueryHistory.session_id == self.session_id, QueryHistory.error.is_(None))
+                .join(QuerySession, QuerySession.id == QueryHistory.session_id)
+                .where(QueryHistory.session_id == self.session_id, QueryHistory.user_id == QuerySession.user_id, QueryHistory.error.is_(None))
                 .order_by(QueryHistory.created_at.desc())
                 .limit(limit)
             )

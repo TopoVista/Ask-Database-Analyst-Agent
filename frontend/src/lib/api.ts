@@ -1,6 +1,6 @@
 import { API_URL } from "@/lib/constants";
 import { parseApiErrorResponse } from "@/lib/errors";
-import type { ConnectionCreate, ConnectionRead, QueryHistoryRead, SessionRead, SchemaResponse } from "@/types/api";
+import type { ConnectionCreate, ConnectionRead, QueryHistoryRead, SessionRead, SchemaResponse, ChatProjectRead, SessionResumePage } from "@/types/api";
 
 async function readJsonResponse<T>(response: Response): Promise<T> {
   const text = await response.text();
@@ -88,8 +88,27 @@ export async function listConnections(token?: string | null) {
   return apiFetch<ConnectionRead[]>("/api/v1/connections", token);
 }
 
-export async function listSessions(token?: string | null) {
-  return apiFetch<SessionRead[]>("/api/v1/sessions", token);
+export async function listSessions(token?: string | null, projectId?: string | null) {
+  const query = projectId ? "?project_id=" + encodeURIComponent(projectId) : "";
+  return apiFetch<SessionRead[]>("/api/v1/sessions" + query, token);
+}
+
+export function listChatProjects(token?: string | null) {
+  return apiFetch<ChatProjectRead[]>("/api/v1/sessions/projects", token);
+}
+
+export function createChatProject(payload: { id: string; connection_id: string; name: string }, token?: string | null) {
+  return apiFetch<ChatProjectRead>("/api/v1/sessions/projects", token, { method: "POST", body: JSON.stringify(payload) });
+}
+
+export function createProjectSession(projectId: string, payload: { id: string; title: string }, token?: string | null) {
+  return apiFetch<SessionRead>("/api/v1/sessions/projects/" + encodeURIComponent(projectId) + "/sessions", token, { method: "POST", body: JSON.stringify(payload) });
+}
+
+export function resumeQuerySession(sessionId: string, before: string | null, token?: string | null) {
+  const query = new URLSearchParams({ limit: "50" });
+  if (before) query.set("before", before);
+  return apiFetch<SessionResumePage>("/api/v1/sessions/" + encodeURIComponent(sessionId) + "/resume?" + query.toString(), token);
 }
 
 export async function getSession(sessionId: string, token?: string | null) {

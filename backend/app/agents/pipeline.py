@@ -17,6 +17,8 @@ from app.core.artifacts import default_artifact_store
 from app.memory.session_memory import SessionMemory
 from app.memory.vector_memory import VectorMemory
 from app.services.llm_service import LLMService
+from app.services.redaction import mask_pii_in_query_results
+from app.tools.grounded_sql import evidence_narrative
 from app.services.worker_client import (
     SpecialistWorkerClient,
     WorkerUnavailableError,
@@ -252,11 +254,12 @@ class AgentPipeline:
                 "type": "step",
                 "data": {"step": "sql_generation", "message": f"Generating query: {task['description'][:60]}..."},
             }
-            sql_result = await self.sql_gen.run(task, schema_str, query_results)
+            sql_result = await self.sql_gen.run({**task, "question": user_question, "inspected_schema": schema}, schema_str, query_results)
             if not isinstance(sql_result, dict):
                 sql_result = {"sql": None, "task_description": task["description"]}
             sql = sql_result.get("sql")
             result = None
+            execution_attempted = False
             for attempt in range(min(3, settings.agent_max_iterations)):
                 if sql is None:
                     result = {
@@ -266,10 +269,13 @@ class AgentPipeline:
                         "rows": [],
                         "columns": [],
                         "row_count": 0,
-                        "error": "Unable to produce a valid query for this step after repeated attempts. "
-                        "Please rephrase the question or verify the table/column names against the schema.",
+                        "error": sql_result.get("generation_error") or (
+                            "Unable to produce a valid data-backed query for this step. "
+                            "Please clarify the question or verify the table/column names."
+                        ),
                     }
                     break
+                execution_attempted = True
                 exec_result = await self.executor.execute(connection_string, sql)
                 if exec_result["success"]:
                     result = {**sql_result, "sql": sql, "task_id": task["id"], **exec_result}
@@ -280,14 +286,18 @@ class AgentPipeline:
                             task_description=result.get("task_description"),
                         )
                     break
+                if sql_result.get("generation_mode") == "deterministic":
+                    result = {**sql_result, **exec_result, "task_id": task["id"]}
+                    break
                 if attempt < min(3, settings.agent_max_iterations) - 1:
                     yield {
                         "type": "step",
                         "data": {"step": "sql_correction", "message": f"Correcting SQL error (attempt {attempt + 2})..."},
                     }
-                    sql = await self.sql_gen.fix_sql(sql, exec_result["error"], schema_str)
+                    sql = await self.sql_gen.fix_sql(sql, exec_result["error"], schema_str, schema)
                 else:
                     result = {**sql_result, "sql": sql, "task_id": task["id"], "success": False, "rows": [], "columns": [], "row_count": 0, "error": exec_result["error"]}
+            result["execution_attempted"] = execution_attempted
             yield {
                 "type": "query_result",
                 "data": {
@@ -300,12 +310,20 @@ class AgentPipeline:
                     "success": result.get("success"),
                     "row_count": result.get("row_count", 0),
                     "error": result.get("error"),
+                    "generation_mode": result.get("generation_mode"),
+                    "generation_scope": result.get("generation_scope"),
+                    "execution_attempted": result.get("execution_attempted", False),
                 },
             }
             query_results.append(result)
 
         yield {"type": "step", "data": {"step": "result_analysis", "message": "Analyzing patterns and anomalies..."}}
-        analysis = await self.result_analyzer.run(query_results)
+        if any(result.get("success") and result.get("rows") for result in query_results):
+            analysis = await self.result_analyzer.run(query_results)
+        else:
+            analysis = {"summary": "No returned database data was available for analysis.",
+                        "trends": [], "anomalies": [], "key_findings": [],
+                        "needs_deeper_investigation": [], "statistical_anomalies": []}
         yield {"type": "analysis", "data": analysis}
 
         # ── Specialist routing ───────────────────────────────────────────────
@@ -465,23 +483,34 @@ class AgentPipeline:
                     "type": "step",
                     "data": {"step": "hypothesis_validation", "message": f"Validating: {hyp['hypothesis'][:60]}..."},
                 }
-                val_sql_result = await self.sql_gen.run({"id": "VAL", "description": validation_query}, schema_str, query_results)
+                val_sql_result = await self.sql_gen.run({"id": "VAL", "description": validation_query,
+                    "question": validation_query, "inspected_schema": schema, "allow_local_fallback": False}, schema_str, query_results)
+                if val_sql_result.get("sql") is None:
+                    query_results.append({**val_sql_result, "success": False, "rows": [], "columns": [],
+                        "row_count": 0, "error": val_sql_result.get("generation_error"), "is_validation": True,
+                        "execution_attempted": False})
+                    continue
                 val_exec = await self.executor.execute(connection_string, val_sql_result["sql"])
-                query_results.append({**val_sql_result, **val_exec, "is_validation": True})
+                query_results.append({**val_sql_result, **val_exec, "is_validation": True, "execution_attempted": True})
 
         yield {"type": "step", "data": {"step": "insight_generation", "message": "Composing analysis..."}}
         full_insight = ""
-        async for token in self.insight_agent.stream(
-            user_question=user_question,
-            intent=intent,
-            plan=plan,
-            query_results=query_results,
-            analysis=analysis,
-            similar_queries=similar_past,
-            specialist_results=specialist_results,
-        ):
-            full_insight += token
-            yield {"type": "insight_token", "data": {"token": token}}
+        local_evidence = any(r.get("generation_mode") in {"deterministic", "unavailable"} for r in query_results)
+        if local_evidence or not any(r.get("success") and r.get("rows") for r in query_results):
+            full_insight = evidence_narrative(mask_pii_in_query_results(query_results), provider_unavailable=local_evidence)
+            yield {"type": "insight_token", "data": {"token": full_insight}}
+        else:
+            async for token in self.insight_agent.stream(
+                user_question=user_question,
+                intent=intent,
+                plan=plan,
+                query_results=query_results,
+                analysis=analysis,
+                similar_queries=similar_past,
+                specialist_results=specialist_results,
+            ):
+                full_insight += token
+                yield {"type": "insight_token", "data": {"token": token}}
 
         await memory.add_entry(user_question, full_insight)
         await vector_memory.store(user_question, full_insight, connection_id=connection_id)
@@ -527,7 +556,7 @@ class AgentPipeline:
             "type": "done",
             "data": {
                 "execution_time_ms": total_time,
-                "queries_executed": len(query_results),
+                "queries_executed": sum(bool(result.get("execution_attempted")) for result in query_results),
                 "anomalies_found": len(analysis.get("statistical_anomalies", [])),
                 "final_insight": full_insight,
                 "intent": intent,
@@ -542,6 +571,9 @@ class AgentPipeline:
                         "success": result.get("success"),
                         "row_count": result.get("row_count", 0),
                         "error": result.get("error"),
+                        "generation_mode": result.get("generation_mode"),
+                        "generation_scope": result.get("generation_scope"),
+                        "execution_attempted": result.get("execution_attempted", False),
                     }
                     for result in query_results
                 ],

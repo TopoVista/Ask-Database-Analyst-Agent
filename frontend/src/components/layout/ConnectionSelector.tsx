@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { LockKeyhole } from "lucide-react";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { useQuery } from "@tanstack/react-query";
 import { listConnections } from "@/lib/api";
@@ -10,55 +11,65 @@ import { cn } from "@/lib/utils";
 
 export function ConnectionSelector() {
   const { getToken, isLoaded, userId } = useAuth();
-  const { activeConnectionId, setActiveConnection } = useChatStore();
-  const { connections, setConnections, setActiveConnection: setMirrorConnection } = useConnectionStore();
+  const ownerId = isLoaded ? userId ?? null : null;
+  const { activeConnectionId, pinnedConnectionId, sessionOwnerId, setActiveConnection } = useChatStore();
+  const { setConnections, setActiveConnection: setMirrorConnection } = useConnectionStore();
 
   const { data } = useQuery({
-    queryKey: ["connections"],
+    queryKey: ["connections", ownerId],
     queryFn: async () => listConnections(await getToken()),
-    enabled: isLoaded && Boolean(userId),
+    enabled: Boolean(ownerId),
     retry: false,
   });
 
   useEffect(() => {
-    if (data) {
-      setConnections(data);
-      const stillExists = activeConnectionId ? data.some((connection) => connection.id === activeConnectionId) : false;
-      if ((!activeConnectionId || !stillExists) && data[0]) {
-        setActiveConnection(data[0].id);
-        setMirrorConnection(data[0].id);
-      } else if (!data.length) {
-        setActiveConnection(null);
-        setMirrorConnection(null);
-      }
+    if (!ownerId || sessionOwnerId !== ownerId || !data) return;
+    setConnections(data);
+    if (pinnedConnectionId) {
+      if (!data.some((c) => c.id === pinnedConnectionId && c.is_active)) setActiveConnection(null);
+      setMirrorConnection(useChatStore.getState().activeConnectionId);
+      return; // Never auto-select another database for an existing chat.
     }
-  }, [data, activeConnectionId, setActiveConnection, setConnections, setMirrorConnection]);
+    const active = data.filter((c) => c.is_active);
+    const stillExists = activeConnectionId ? active.some((c) => c.id === activeConnectionId) : false;
+    if (!stillExists) {
+      const selected = active[0]?.id ?? null;
+      setActiveConnection(selected);
+      setMirrorConnection(selected);
+    } else setMirrorConnection(activeConnectionId);
+  }, [data, ownerId, sessionOwnerId, activeConnectionId, pinnedConnectionId, setActiveConnection, setConnections, setMirrorConnection]);
 
-  if (!connections.length) {
+  if (!ownerId || sessionOwnerId !== ownerId || !data) return <span className="text-xs text-muted-fg">Loading sources…</span>;
+
+  if (pinnedConnectionId) {
+    const pinned = data.find((c) => c.id === pinnedConnectionId);
+    const available = Boolean(pinned?.is_active && activeConnectionId === pinnedConnectionId);
     return (
-      <div className="min-w-0 truncate text-xs text-muted-fg">
-        <span className="sm:hidden">No DB</span><span className="hidden sm:inline">No connections</span>
+      <div className="flex min-w-0 max-w-[8rem] items-center gap-1 rounded-md border border-border px-2 py-2 text-xs sm:max-w-[15rem]" title="Database is fixed for a resumed chat. Start a new investigation to change it.">
+        <LockKeyhole className="h-3.5 w-3.5 shrink-0 text-muted-fg" aria-hidden="true" />
+        <span className="truncate" aria-label={available ? "Pinned database" : "Pinned database unavailable"}>{available ? pinned?.name : "Source unavailable"}</span>
       </div>
     );
   }
+
+  const connections = data.filter((c) => c.is_active);
+  if (!connections.length) return <span className="text-xs text-muted-fg">No active database</span>;
 
   return (
     <select
       aria-label="Active database connection"
       value={activeConnectionId ?? ""}
       onChange={(event) => {
-        setActiveConnection(event.target.value);
-        setMirrorConnection(event.target.value);
+        const selected = event.target.value;
+        if (!connections.some((c) => c.id === selected)) return;
+        setActiveConnection(selected);
+        setMirrorConnection(useChatStore.getState().activeConnectionId);
       }}
       className={cn(
         "h-9 min-w-0 w-[7rem] sm:w-[13rem] rounded-[6px] border border-border bg-panel px-3 text-sm text-fg outline-none focus:border-accent/60 focus:ring-1 focus:ring-accent/30 transition"
       )}
     >
-      {connections.map((connection) => (
-        <option key={connection.id} value={connection.id}>
-          {connection.name}
-        </option>
-      ))}
+      {connections.map((connection) => <option key={connection.id} value={connection.id}>{connection.name}</option>)}
     </select>
   );
 }

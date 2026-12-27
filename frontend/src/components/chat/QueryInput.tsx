@@ -31,6 +31,7 @@ export function QueryInput({
   onAttachClick,
   attachActive,
   voiceScope,
+  databaseOnly = false,
 }: {
   value?: string;
   onChange?: (val: string) => void;
@@ -46,6 +47,7 @@ export function QueryInput({
   onAttachClick?: () => void;
   attachActive?: boolean;
   voiceScope?: string | null;
+  databaseOnly?: boolean;
 }) {
   const [internalValue, setInternalValue] = useState("");
   const value = controlledValue !== undefined ? controlledValue : internalValue;
@@ -266,8 +268,8 @@ export function QueryInput({
               </button>
             ))}
           </div>
-          <span className="h-3.5 w-px bg-border" aria-hidden="true" />
-          <PluginPicker disabled={disabled} />
+          {!databaseOnly && <><span className="h-3.5 w-px bg-border" aria-hidden="true" /><PluginPicker disabled={disabled} /></>}
+          {databaseOnly && <span className="text-xs text-muted-fg">Project database only</span>}
         </div>
 
         <div className="flex items-center gap-2 text-[12px] text-muted-fg">

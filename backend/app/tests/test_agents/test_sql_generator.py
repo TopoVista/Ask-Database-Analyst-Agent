@@ -30,7 +30,7 @@ async def test_sql_generator_produces_valid_sql(mock_llm):
 
 @pytest.mark.asyncio
 async def test_sql_generator_strips_markdown_backticks(mock_llm):
-    mock_llm.complete = AsyncMock(return_value="```sql\nSELECT 1\n```")
+    mock_llm.complete = AsyncMock(return_value="```sql\nSELECT id FROM test\n```")
     agent = SQLGeneratorAgent(mock_llm)
     result = await agent.run(
         task={"id": "T1", "description": "Test"},
