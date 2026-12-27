@@ -1,17 +1,19 @@
 from app.services.chat_capability_router import (
+    build_bounded_analysis_plan,
+    plan_enabled_plugin_sources,
     plan_chat_capabilities,
     plan_plugin_recommendations,
     resolve_chat_capabilities,
 )
 
 
-def test_routes_join_audit_from_question_with_connection():
+def test_routes_join_audit_to_its_workspace_instead_of_claiming_chat_execution():
     routes = plan_chat_capabilities("Audit this join for fanout and unmatched rows", has_connection=True)
     assert routes == [{
         "capability_id": "join_audit",
         "title": "SQL join audit",
-        "status": "selected",
-        "reason": "Selected from the request wording and authorized connection context.",
+        "status": "workspace_only",
+        "reason": "This capability is not executed by the chat route. Use its dedicated workspace to select evidence and authorize any required action.",
         "requires_confirmation": False,
     }]
 
@@ -159,3 +161,60 @@ def test_plugin_recommendations_recognize_explicit_sources_plural_and_punctuatio
     }
     for question, expected in cases.items():
         assert {x["plugin_id"] for x in plan_plugin_recommendations(question, plugins=[])} == expected
+
+
+def test_source_plan_rejects_a_client_enabled_but_disconnected_connector():
+    sources = plan_enabled_plugin_sources(
+        ["gdrive", "slack", "unknown"],
+        plugins=[
+            {"id": "gdrive", "name": "Google Drive", "connected": False, "oauth_configured": False},
+            {"id": "slack", "name": "Slack", "connected": True, "capabilities": ["list_channels"]},
+        ],
+        max_sources=6,
+    )
+
+    assert sources == [
+        {
+            "plugin_id": "gdrive",
+            "title": "Google Drive",
+            "status": "not_connected",
+            "reason": "OAuth is not configured for this MetricTrace instance. It was not queried.",
+        },
+        {
+            "plugin_id": "slack",
+            "title": "Slack",
+            "status": "eligible_read_only",
+            "operation": "list_channels",
+            "reason": "Chat may use a bounded channel listing; no write action or document content retrieval is authorized.",
+        },
+        {
+            "plugin_id": "unknown",
+            "title": "unknown",
+            "status": "unsupported",
+            "reason": "This source has no supported read-only chat operation and was not queried.",
+        },
+    ]
+
+
+def test_bounded_analysis_plan_makes_unavailable_evidence_visible():
+    plan = build_bounded_analysis_plan(
+        has_connection=True,
+        routes=plan_chat_capabilities("Run a historical replay", has_connection=True),
+        sources=[{"plugin_id": "gdrive", "status": "not_connected", "reason": "The source is not connected for this user. It was not queried."}],
+        max_sources=6,
+        max_items_per_source=3,
+    )
+
+    assert plan["mode"] == "read_only"
+    assert plan["tools"][0]["status"] == "eligible_read_only"
+    assert plan["limits"] == {"max_external_sources": 6, "max_items_per_source": 3}
+    assert plan["missing_evidence"] == [
+        "The source is not connected for this user. It was not queried.",
+        "Chat will use this capability when matching immutable source versions and metric definitions are available; it will not guess them from the live connection.",
+    ]
+
+
+def test_capability_must_be_advertised_by_connected_catalog():
+    source = plan_enabled_plugin_sources(["slack"], plugins=[{"id":"slack","connected":True,"capabilities":["post_message"]}],max_sources=6)[0]
+    assert source["status"] == "unsupported"
+    assert "not queried" in source["reason"]

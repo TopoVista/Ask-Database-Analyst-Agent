@@ -14,8 +14,10 @@ from app.schemas.auth import AuthenticatedUser
 from app.schemas.query import QueryRequest
 from app.services.connection_service import ConnectionService
 from app.services.chat_capability_router import (
+    build_bounded_analysis_plan,
     classify_drive_chat_intent,
     format_drive_listing,
+    plan_enabled_plugin_sources,
     plan_plugin_recommendations,
     resolve_chat_capabilities,
 )
@@ -166,19 +168,31 @@ async def run_query(
         item.model_dump()
         for item in await plugin_service.list_plugins(user.id)
     ]
-    enabled_plugin_ids = set(request.enabled_plugins)
+    source_plan = plan_enabled_plugin_sources(
+        request.enabled_plugins,
+        plugins=plugin_catalog,
+        max_sources=_MAX_PLUGIN_SOURCES,
+    )
+    eligible_plugin_ids = {
+        str(source["plugin_id"])
+        for source in source_plan
+        if source.get("status") == "eligible_read_only"
+    }
     for plugin in plugin_catalog:
-        plugin["enabled"] = str(plugin.get("id")) in enabled_plugin_ids
+        # A browser request is not evidence that a connector is connected or
+        # supports a chat-safe operation. Recommendations must be based on
+        # verified availability, not on a client-provided identifier.
+        plugin["enabled"] = str(plugin.get("id")) in eligible_plugin_ids
     plugin_recommendations = plan_plugin_recommendations(
         request.question,
         plugins=plugin_catalog,
     )
 
     plugin_contexts: list[dict] = []
-    if request.enabled_plugins:
+    if eligible_plugin_ids:
         plugin_contexts = await plugin_service.fetch_chat_context(
             user_id=user.id,
-            plugin_ids=request.enabled_plugins,
+            plugin_ids=sorted(eligible_plugin_ids),
             question=request.question,
         )
 
@@ -199,7 +213,14 @@ async def run_query(
                 resolved_inputs = route.get("resolved_inputs")
                 if isinstance(resolved_inputs, dict):
                     resolved_inputs["workspace_id"] = replay_catalog["workspace_id"]
-            yield f"data: {json.dumps({'type': 'capability.plan', 'data': {'routes': routes}})}\n\n"
+            analysis_plan = build_bounded_analysis_plan(
+                has_connection=True,
+                routes=routes,
+                sources=source_plan,
+                max_sources=_MAX_PLUGIN_SOURCES,
+                max_items_per_source=_MAX_PLUGIN_ITEMS,
+            )
+            yield f"data: {json.dumps({'type': 'capability.plan', 'data': {'routes': routes, 'analysis_plan': analysis_plan}})}\n\n"
             if plugin_recommendations:
                 yield f"data: {json.dumps({'type': 'plugin.recommendations', 'data': {'recommendations': plugin_recommendations}})}\n\n"
             if plugin_contexts:

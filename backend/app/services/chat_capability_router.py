@@ -46,6 +46,15 @@ _PLUGIN_SIGNALS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("notion", "Notion", ("notion", "postmortem", "postmortems", "runbook", "runbooks", "metric definition", "metric definitions", "documentation")),
 )
 
+_READ_ONLY_CHAT_OPERATIONS: dict[str, tuple[str, str]] = {
+    "gmail": ("search_emails", "a bounded email search"),
+    "gcalendar": ("list_events", "a bounded event listing"),
+    "gsheets": ("list_sheets", "a bounded spreadsheet listing"),
+    "gdrive": ("search_files", "a bounded file metadata listing"),
+    "slack": ("list_channels", "a bounded channel listing"),
+    "notion": ("search_pages", "a bounded page search"),
+}
+
 
 
 def classify_drive_chat_intent(question: str) -> str | None:
@@ -126,6 +135,120 @@ def plan_plugin_recommendations(
     return recommendations
 
 
+def plan_enabled_plugin_sources(
+    requested_plugin_ids: list[str],
+    *,
+    plugins: list[dict[str, object]],
+    max_sources: int,
+) -> list[dict[str, object]]:
+    """Resolve browser-requested sources before any connector is called.
+
+    The request only expresses consent to consider a source.  It cannot make a
+    disconnected, unsupported, or write-capable connector eligible.  The
+    returned plan intentionally exposes the one existing read-only operation
+    the chat may use, rather than describing connector capabilities that chat
+    does not invoke.
+    """
+    by_id = {
+        str(plugin.get("id")): plugin
+        for plugin in plugins
+        if isinstance(plugin.get("id"), str)
+    }
+    sources: list[dict[str, object]] = []
+    seen: set[str] = set()
+
+    for plugin_id in requested_plugin_ids:
+        if not isinstance(plugin_id, str) or plugin_id in seen:
+            continue
+        seen.add(plugin_id)
+        plugin = by_id.get(plugin_id)
+        title = str(plugin.get("name", plugin_id)) if plugin else plugin_id
+        if len(sources) >= max_sources:
+            sources.append({
+                "plugin_id": plugin_id,
+                "title": title,
+                "status": "excluded_by_limit",
+                "reason": f"Chat considers at most {max_sources} external sources per investigation; this source was not queried.",
+            })
+        elif plugin is None or plugin_id not in _READ_ONLY_CHAT_OPERATIONS:
+            sources.append({
+                "plugin_id": plugin_id,
+                "title": title,
+                "status": "unsupported",
+                "reason": "This source has no supported read-only chat operation and was not queried.",
+            })
+        elif not bool(plugin.get("connected")):
+            setup_reason = "OAuth is not configured for this MetricTrace instance." if plugin.get("oauth_configured") is False else "The source is not connected for this user."
+            sources.append({
+                "plugin_id": plugin_id,
+                "title": title,
+                "status": "not_connected",
+                "reason": f"{setup_reason} It was not queried.",
+            })
+        elif (
+            not isinstance(plugin.get("capabilities"), list)
+            or _READ_ONLY_CHAT_OPERATIONS[plugin_id][0] not in plugin["capabilities"]
+        ):
+            sources.append({
+                "plugin_id": plugin_id,
+                "title": title,
+                "status": "unsupported",
+                "reason": "The connected source does not advertise the required read-only operation and was not queried.",
+            })
+        else:
+            operation, description = _READ_ONLY_CHAT_OPERATIONS[plugin_id]
+            sources.append({
+                "plugin_id": plugin_id,
+                "title": title,
+                "status": "eligible_read_only",
+                "operation": operation,
+                "reason": f"Chat may use {description}; no write action or document content retrieval is authorized.",
+            })
+
+    return sources
+
+
+def build_bounded_analysis_plan(
+    *,
+    has_connection: bool,
+    routes: list[dict[str, object]],
+    sources: list[dict[str, object]],
+    max_sources: int,
+    max_items_per_source: int,
+) -> dict[str, object]:
+    """Describe exactly what this chat request can inspect before execution."""
+    tools = [
+        {
+            "tool_id": "schema_inspection",
+            "status": "eligible_read_only" if has_connection else "unavailable",
+            "reason": "The selected database schema can be inspected without modifying it." if has_connection else "No authorized database connection is available.",
+        },
+        {
+            "tool_id": "bounded_sql_investigation",
+            "status": "eligible_read_only" if has_connection else "unavailable",
+            "reason": "Validated SELECT-only queries are bounded by the server limits." if has_connection else "No authorized database connection is available.",
+        },
+        {
+            "tool_id": "specialist_analysis",
+            "status": "conditional" if has_connection else "unavailable",
+            "reason": "A specialist runs only after a successful bounded query returns the required result shape." if has_connection else "A readable query result is required before specialists can be considered.",
+        },
+    ]
+    missing_evidence = [source["reason"] for source in sources if source.get("status") != "eligible_read_only"]
+    missing_evidence.extend(
+        route["reason"]
+        for route in routes
+        if route.get("status") in {"needs_connection", "needs_historical_evidence", "needs_evidence_selection", "needs_confirmation", "workspace_only"}
+    )
+    return {
+        "mode": "read_only",
+        "tools": tools,
+        "sources": sources,
+        "limits": {"max_external_sources": max_sources, "max_items_per_source": max_items_per_source},
+        "missing_evidence": list(dict.fromkeys(missing_evidence)),
+    }
+
+
 def plan_chat_capabilities(
     question: str,
     *,
@@ -168,10 +291,8 @@ def plan_chat_capabilities(
             )
         elif capability_id == "historical_replay" and immutable_version_count >= 2 and metric_definition_count >= 1:
             routes.append(ChatCapabilityRoute(capability_id, title, "ready_for_selection", "Authorized immutable versions and metric definitions are available. Select the exact evidence in Replay Lab before execution."))
-        elif capability_id == "dataset_diff" and immutable_version_count >= 2:
-            routes.append(ChatCapabilityRoute(capability_id, title, "ready_for_selection", "At least two authorized immutable dataset versions are available. Select the exact pair before execution."))
-        elif capability_id in {"metric_contracts", "lineage", "incidents"} and immutable_version_count >= 1:
-            routes.append(ChatCapabilityRoute(capability_id, title, "ready_for_selection", "Authorized immutable evidence is available. Chat will not guess the exact version or definition."))
+        elif capability_id in {"dataset_diff", "metric_contracts", "lineage", "incidents"} and immutable_version_count >= 1:
+            routes.append(ChatCapabilityRoute(capability_id, title, "workspace_only", "Authorized immutable evidence is available, but this chat route does not execute the capability. Select the exact evidence in its dedicated workspace."))
         elif capability_id in {"historical_replay", "dataset_diff", "metric_contracts", "lineage", "incidents"}:
             routes.append(
                 ChatCapabilityRoute(
@@ -181,13 +302,23 @@ def plan_chat_capabilities(
                     "Chat will use this capability when matching immutable source versions and metric definitions are available; it will not guess them from the live connection.",
                 )
             )
+        elif capability_id == "specialists":
+            routes.append(
+                ChatCapabilityRoute(
+                    capability_id,
+                    title,
+                    "conditional_on_query_results",
+                    "Chat can consider a specialist only after a bounded read-only query returns the required result shape.",
+                )
+            )
         else:
             routes.append(
                 ChatCapabilityRoute(
                     capability_id,
                     title,
-                    "selected",
-                    "Selected from the request wording and authorized connection context.",
+                    "workspace_only",
+                    "This capability is not executed by the chat route. Use its dedicated workspace to select evidence and authorize any required action.",
+                    requires_confirmation,
                 )
             )
 

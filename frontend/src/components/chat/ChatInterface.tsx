@@ -92,6 +92,7 @@ export function ChatInterface() {
     currentResults: queryResults,
     currentDashboard: queryDashboard,
     capabilityRoutes,
+    sourcePlan,
     pluginRecommendations,
     specialistCoverage,
     replayCandidate,
@@ -377,6 +378,16 @@ export function ChatInterface() {
                 )}
 
                 {activeRunKind !== "drive" && capabilityRoutes.length > 0 && <CapabilityRoutePanel routes={capabilityRoutes} />}
+
+                {activeRunKind === "query" && sourcePlan.length > 0 && (
+                  <details className="rounded-lg border border-border px-4 py-3 text-sm">
+                    <summary className="cursor-pointer font-medium">Connected source availability</summary>
+                    <p className="my-2 text-muted-foreground">Eligibility is not proof that a source returned evidence. Only the listed read-only operations may be considered.</p>
+                    <ul className="space-y-2">{sourcePlan.map(source => (
+                      <li key={source.plugin_id}><strong>{source.title}</strong> · {source.status === "eligible_read_only" ? "Eligible, not verified" : "Not queried"}<p className="text-muted-foreground">{source.reason}</p></li>
+                    ))}</ul>
+                  </details>
+                )}
 
                 <PluginRecommendationPanel
                   recommendations={activeRunKind === "drive" ? [] : pluginRecommendations}
