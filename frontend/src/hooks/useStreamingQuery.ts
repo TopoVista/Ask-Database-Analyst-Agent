@@ -21,6 +21,12 @@ export interface ChatReplayCandidate {
   new_definition_id: string;
 }
 
+export interface ChatSourcePlan {
+  plugin_id: string;
+  title: string;
+  status: string;
+  reason: string;
+}
 export interface ChatCapabilityRoute {
   capability_id: string;
   title: string;
@@ -55,6 +61,7 @@ export function useStreamingQuery() {
   const [currentSteps, setCurrentSteps] = useState<AgentStep[]>([]);
   const [currentResults, setCurrentResults] = useState<QueryResult[] | null>(null);
   const [currentDashboard, setCurrentDashboard] = useState<DashboardResult | null>(null);
+  const [sourcePlan, setSourcePlan] = useState<ChatSourcePlan[]>([]);
   const [capabilityRoutes, setCapabilityRoutes] = useState<ChatCapabilityRoute[]>([]);
   const [pluginRecommendations, setPluginRecommendations] = useState<PluginRecommendation[]>([]);
   const [specialistCoverage, setSpecialistCoverage] = useState<SpecialistCoverage[]>([]);
@@ -84,6 +91,7 @@ export function useStreamingQuery() {
       setCurrentResults(null);
       setCurrentDashboard(null);
       setCapabilityRoutes([]);
+      setSourcePlan([]);
       setPluginRecommendations([]);
       setSpecialistCoverage([]);
       setReplayCandidate(null);
@@ -153,6 +161,10 @@ export function useStreamingQuery() {
             case "capability.plan": {
               const routes = (event.data?.routes ?? []) as Array<ChatCapabilityRoute & { resolved_inputs?: unknown }>;
               setCapabilityRoutes(routes);
+              const sourceData = event.data?.analysis_plan as { sources?: unknown } | undefined;
+              const planned = Array.isArray(sourceData?.sources) ? sourceData.sources : [];
+              setSourcePlan(planned.filter((s): s is ChatSourcePlan => Boolean(s && typeof s === "object" &&
+                ["plugin_id","title","status","reason"].every(k => typeof (s as Record<string,unknown>)[k] === "string"))));
               for (const route of routes) {
                 if (route.status === "ready_for_confirmation" && isReplayCandidate(route.resolved_inputs)) {
                   setReplayCandidate(route.resolved_inputs);
@@ -306,6 +318,7 @@ export function useStreamingQuery() {
     currentResults,
     currentDashboard,
     capabilityRoutes,
+    sourcePlan,
     pluginRecommendations,
     specialistCoverage,
     replayCandidate,
