@@ -18,6 +18,7 @@ from app.middleware.request_logger import RequestLoggerMiddleware
 from app.middleware.request_size import RequestSizeLimitMiddleware
 from app.services.document_intelligence import DocumentValidationError, analyze_document_content
 from app.workers.common import require_worker_token
+from app.workers.contract import WORKER_CONTRACT_VERSION
 
 app = FastAPI(title="MetricTrace Document Evidence Worker", version="2.0.0", docs_url=None)
 # Base64 expands the original bounded document payload by roughly one third;
@@ -41,7 +42,8 @@ class AnalyzeRequest(BaseModel):
 
 @app.get("/health")
 async def health() -> dict[str, str]:
-    return {"status": "ok", "capability": "document_evidence"}
+    return {"status": "ok", "capability": "document_evidence", "worker_contract": WORKER_CONTRACT_VERSION,
+            "worker_kind": "document_evidence"}
 
 
 @app.post("/v1/documents/analyze", dependencies=[Depends(require_worker_token)])
@@ -64,4 +66,4 @@ async def analyze(body: AnalyzeRequest) -> dict:
         )
     except DocumentValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return result.model_dump(mode="json")
+    return {**result.model_dump(mode="json"), "worker_contract": WORKER_CONTRACT_VERSION}
