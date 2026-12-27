@@ -57,14 +57,15 @@ _READ_ONLY_CHAT_OPERATIONS: dict[str, tuple[str, str]] = {
 
 
 
-def classify_drive_chat_intent(question: str) -> str | None:
+def classify_drive_chat_intent(question: str) -> str | dict[str, str] | None:
     """Recognize explicit Drive-source requests; never infer permission from wording.
 
-    Only bounded general file listing is supported by the existing connector.
-    Named-file searches, contents, cross-source and other operations abstain.
+    Bounded listing and explicitly quoted file-name searches are supported.
+    Contents, cross-source and other operations abstain.
     A bare reference to the Google Drive product is not itself a file request.
     """
-    q = " ".join(question.casefold().split()).strip("?.!")
+    original = " ".join(question.split()).strip("?.!")
+    q = original.casefold()
     source = r"(?:(?:my|our|your|the) )?(?:google )?drive"
     explicit = re.search(r"\b(?:my|our|your) (?:google )?drive\b|\b(?:in|on|from) " + source + r"\b|\b(?:google )?drive files?\b", q)
     named = re.search(r"\bgoogle drive\b", q) and re.search(r"\b(?:files?|folders?|documents?|pdfs?|spreadsheets?|reports?|list|search|read|find|show|browse|open|summari[sz]e|upload|download|delete|move)\b", q)
@@ -78,12 +79,33 @@ def classify_drive_chat_intent(question: str) -> str | None:
         r"(?:what|which) files? (?:do i have|are there) (?:in|on) " + source,
         r"(?:what is|what's) (?:in|on) " + source,
     )
-    return "list" if any(re.fullmatch(pattern, q) for pattern in listing) else "unsupported"
+    if any(re.fullmatch(pattern, q) for pattern in listing):
+        return "list"
+    # The complete request must select only names; trailing directives are not
+    # supported. Preserve the user's term casing for the provider.
+    original = re.sub(r"^please ", "", original, flags=re.I)
+    original = re.sub(r"(?:,)? please$", "", original, flags=re.I).strip()
+    search = (
+        r'(?:search|find|list|show(?: me)?) ' + source + r' files? (?:named|matching|starting with) "([^"]+)"',
+        r'(?:search|look) (?:in )?' + source + r' for "([^"]+)"',
+        r'(?:find|show(?: me)?) "([^"]+)" in ' + source,
+    )
+    for pattern in search:
+        match = re.fullmatch(pattern, original, flags=re.I)
+        if match:
+            term = match.group(1).strip()
+            if 1 <= len(term) <= 60 and re.fullmatch(r"[\w .,'()\-]+", term) and any(c.isalnum() for c in term):
+                return {"kind": "search", "term": term}
+    return "unsupported"
 
 
-def format_drive_listing(items: list[dict[str, object]]) -> str:
+def format_drive_listing(items: list[dict[str, object]], *, search_term: str = "") -> str:
     """Display only bounded provider-returned names, never implied document contents."""
     names = [" ".join(str(item.get("name", "")).split())[:160] for item in items[:5] if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip()]
+    if search_term:
+        if not names:
+            return f'Google Drive returned no displayable names with name prefix "{search_term}" in this bounded search. Other matching names may exist. No file contents or SQL were queried.'
+        return f'Google Drive returned these file names with name prefix "{search_term}" (up to five, not a complete inventory):\n' + "\n".join(f"{i}. {name}" for i, name in enumerate(names, 1)) + "\nOnly bounded file metadata was retrieved; no file contents or SQL were queried."
     if not names:
         return "Google Drive returned no displayable file names in this bounded listing. This does not prove your whole Drive is empty. No file contents or SQL were queried."
     return "Google Drive returned these file names (up to five, not a complete inventory):\n" + "\n".join(f"{i}. {name}" for i, name in enumerate(names, 1)) + "\nOnly bounded file metadata was retrieved; no file contents or SQL were queried."

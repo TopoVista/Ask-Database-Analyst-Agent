@@ -617,9 +617,11 @@ class PluginService:
             if action == "search_files":
                 max_results = min(int(params.get("max_results", 6)), 15)
                 q_parts = ["trashed=false"]
-                term = str(params.get("query", "")).strip().replace("'", "")
+                term = str(params.get("query", "")).strip()[:60]
                 if term:
-                    q_parts.append(f"name contains '{term[:60]}'")
+                    # Drive query literals require backslash and apostrophe escaping.
+                    literal = term.replace("\\", "\\\\").replace("'", "\\'")
+                    q_parts.append(f"name contains '{literal}'")
                 resp = await client.get(
                     "https://www.googleapis.com/drive/v3/files",
                     headers=headers,
