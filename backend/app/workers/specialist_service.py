@@ -13,6 +13,7 @@ from app.config import get_settings
 from app.middleware.request_logger import RequestLoggerMiddleware
 from app.middleware.request_size import RequestSizeLimitMiddleware
 from app.workers.common import enforce_specialist_limits, require_worker_token
+from app.workers.contract import WORKER_CONTRACT_VERSION
 
 app = FastAPI(title="MetricTrace Specialist Worker", version="2.0.0", docs_url=None)
 app.add_middleware(
@@ -41,7 +42,8 @@ def _skills(instance: Any) -> dict[str, Any]:
 
 @app.get("/health")
 async def health() -> dict[str, Any]:
-    return {"status": "ok", "specialists": sorted(_allowed_specialists())}
+    return {"status": "ok", "worker_contract": WORKER_CONTRACT_VERSION, "worker_kind": "specialist",
+            "specialists": sorted(_allowed_specialists())}
 
 
 @app.post("/v1/specialists/{specialist_id}/invoke", dependencies=[Depends(require_worker_token)])
@@ -65,4 +67,4 @@ async def invoke(specialist_id: str, body: Invocation) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=f"Invalid skill parameters: {exc}") from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail="Specialist execution failed.") from exc
-    return {"specialist_id": specialist_id, "skill": body.skill, "result": result}
+    return {"worker_contract": WORKER_CONTRACT_VERSION, "specialist_id": specialist_id, "skill": body.skill, "result": result}
