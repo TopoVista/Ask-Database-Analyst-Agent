@@ -23,6 +23,8 @@ jobs:
         run: |
           cd frontend
           npm run test:planner-and-voice
+      - name: Verify deterministic cohort result validation
+        run: cd frontend && node --test tests/cohort-retention.test.mjs
       - name: Build
         run: |
           cd frontend
