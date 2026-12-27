@@ -1,6 +1,7 @@
 "use client";
 import { useEffect,useRef,useState } from "react";
 import Link from "next/link";
+import Schedule from "./Schedule";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { HEAD,SAMPLE,dateText,type Input,type Plan } from "@/lib/planner/engine";
 type Csv={start:string;orders:string;stock:string;lanes:string};
@@ -75,6 +76,7 @@ function ResultView({result,synthetic,exceptions,setExceptions,headingRef}:{resu
    <div className="border-y border-[#b8bcb1] py-5"><p className="text-sm text-[#52665e]">TOTAL ALLOCATION</p><p className="mt-1 font-mono text-4xl font-semibold tabular-nums" data-testid="allocated-summary">{p.fill} / {p.total}</p><div role="img" aria-label={p.fill+" of "+p.total+" units allocated"} className="mt-4 h-4 w-full bg-[#d5d8ce]"><div className="h-4 bg-[#234d43]" style={{width:(p.total?p.fill/p.total*100:0)+"%"}}/></div><p className="mt-2 text-sm text-[#52665e]">{p.total-p.fill} unfilled units • {p.onTime} allocated on time</p><p className="mt-4 text-xs leading-5 text-[#52665e]">Not an inventory promise. The solver is exact for this bounded split-allowed model; all metrics describe provided inputs, not real savings.</p></div>
    <div className="overflow-hidden border border-[#b8bcb1] bg-[#fbfaf4]"><table className="w-full table-fixed text-left text-sm"><thead className="border-b border-[#b8bcb1] text-xs text-[#52665e]"><tr><th className="w-1/2 p-3">Measure</th><th className="p-3 text-right">FIFO</th><th className="p-3 text-right">Plan</th></tr></thead><tbody>{metrics.map(([label,x,y])=><tr key={label} className="border-b border-[#d2d5ca] last:border-0"><th scope="row" className="p-3 text-xs font-medium">{label}</th><td className="break-all p-3 text-right font-mono">{x}</td><td className="break-all p-3 text-right font-semibold tabular-nums">{y}</td></tr>)}</tbody></table></div>
   </div>
+  <Schedule input={input} plan={p} synthetic={synthetic}/>
   <div className="mt-7 flex flex-wrap items-center justify-between gap-3 border-y border-[#b8bcb1] py-3"><h3 className="font-semibold">Order disposition</h3><label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={exceptions} onChange={e=>setExceptions(e.target.checked)} />Exceptions only</label></div>
   <div className="divide-y divide-[#c6c9bd]">
    {p.unfilled.map(r=><div key={r.order+"-short"} className="grid gap-2 border-l-4 border-[#af6430] bg-[#f4e6d3] px-3 py-4 text-sm sm:grid-cols-3"><span className="font-semibold">{r.order} · {orders.get(r.order)!.sku}</span><span>{r.qty} unfilled</span><span className="text-[#715036]">No allocated eligible supply at selected priority/cost.</span></div>)}

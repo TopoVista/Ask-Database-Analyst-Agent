@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test:planner-and-voice": "node --test tests/order-planner.test.mjs tests/planner-schedule.test.mjs tests/local-dictation.test.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^5.3.5",

@@ -221,6 +221,7 @@ export function ChatInterface() {
 
             <section aria-label="Investigation composer" className="mt-compose-zone">
               <QueryInput
+                voiceScope={isLoaded && userId ? JSON.stringify([userId,activeConnectionId,mode,messages.length,...attachments.map(f=>[f.name,f.size,f.lastModified])]) : null}
                 value={promptValue}
                 onChange={setPromptValue}
                 onSubmit={handleSubmit}
@@ -462,6 +463,7 @@ export function ChatInterface() {
           <div className="no-print shrink-0 border-t border-border bg-bg px-4 py-3 md:px-6 lg:px-8">
             <div className="mx-auto max-w-3xl">
               <QueryInput
+                voiceScope={isLoaded && userId ? JSON.stringify([userId,activeConnectionId,mode,messages.length,...attachments.map(f=>[f.name,f.size,f.lastModified])]) : null}
                 value={promptValue}
                 onChange={setPromptValue}
                 onSubmit={handleSubmit}
