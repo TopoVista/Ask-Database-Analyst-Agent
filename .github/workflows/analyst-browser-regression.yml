@@ -25,6 +25,7 @@ jobs:
       - name: Exercise report, source isolation and project resume
         env:
           NEXT_PUBLIC_LOCAL_DEMO: "true"
+          NEXT_PUBLIC_LOCAL_DEMO_AUTH_FIXTURE: "true"
           BACKEND_API_URL: "http://127.0.0.1:8011"
           PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3018"
         run: |
