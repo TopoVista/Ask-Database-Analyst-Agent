@@ -1,0 +1,43 @@
+import {test,expect} from "@playwright/test";
+import fs from "node:fs/promises";
+test.use({browserName:"chromium",launchOptions:process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN,args:["--no-sandbox"]}:{}});
+for (const width of [320,390,1440]) {
+ test("draft followups and manual ICS export at "+width,async({page},info)=>{
+  await page.setViewportSize({width,height:1000});
+  let calls=0; await page.route("**/api/**",r=>{calls++;return r.abort()});
+  const errors:string[]=[];page.on("pageerror",e=>errors.push(e.message));
+  await page.goto("/planner");
+  await page.getByRole("button",{name:"Load synthetic example"}).click();
+  await page.getByRole("button",{name:"Build fulfillment plan"}).click();
+  await expect(page.getByTestId("allocated-summary")).toHaveText("122 / 123");
+  await expect(page.getByRole("button",{name:"Generate draft reminders"})).toBeDisabled();
+  await page.getByLabel("Exception review date").fill("2026-12-28");
+  await page.getByRole("button",{name:"Generate draft reminders"}).click();
+  await expect(page.getByRole("heading",{name:"Fulfillment follow-ups"})).toBeVisible();
+  await expect(page.getByText(/6 total draft reminders/)).toBeVisible();
+  await page.getByRole("button",{name:"All reminders",exact:true}).click();
+  await expect(page.getByText("Review fulfillment exception · SO-105")).toBeVisible();
+  await page.getByLabel("Reminder date for SO-105 (exception)").fill("2027-01-04");
+  await expect(page.getByRole("heading",{name:"January 2027"})).toBeVisible();
+  await expect(page.getByText(/Suggested reminder: 2026-12-28/)).toBeVisible();
+  await page.getByRole("button",{name:/2027-01-04: 1 reminders/}).click();
+  await expect(page.getByText("Review fulfillment exception · SO-105")).toBeVisible();
+  await expect(page.getByText(/1 shown/)).toBeVisible();
+  await page.getByRole("heading",{name:"January 2027"}).evaluate(el=>el.scrollIntoView({block:"start"}));
+  await page.screenshot({path:info.outputPath("calendar.png")});
+  const downloadPromise=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Export reminders (.ics)"}).click();
+  const download=await downloadPromise;
+  expect(download.suggestedFilename()).toBe("draft-fulfillment-followups.ics");
+  const text=await fs.readFile(await download.path(),"utf8");
+  expect(text).toContain("DTSTART;VALUE=DATE:20270104");expect(text).toContain("SYNTHETIC:");
+  expect(await page.locator("main").evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  await page.getByLabel("Exception review date").fill("2027-01-02");
+  await expect(page.getByRole("button",{name:"Export reminders (.ics)"})).toHaveCount(0);
+  await page.getByRole("button",{name:"Generate draft reminders"}).click();
+  await expect(page.getByText("Review fulfillment exception · SO-105")).toBeVisible();
+  await page.getByRole("button",{name:"Clear inputs"}).click();
+  await expect(page.getByRole("heading",{name:"Fulfillment follow-ups"})).toHaveCount(0);
+  expect(calls).toBe(0);expect(errors).toEqual([]);
+ });
+}
