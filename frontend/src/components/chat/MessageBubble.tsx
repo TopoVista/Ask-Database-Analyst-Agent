@@ -3,6 +3,7 @@
 import type { Message } from "@/stores/chatStore";
 import { cn } from "@/lib/utils";
 import { RichTextMessage } from "./RichTextMessage";
+import { DatasetAnalysisEvidence } from "./DatasetAnalysisDesk";
 import { Activity, User } from "lucide-react";
 
 export function MessageBubble({ message }: { message: Message }) {
@@ -58,6 +59,7 @@ export function MessageBubble({ message }: { message: Message }) {
         ) : (
           <RichTextMessage text={message.content || (message.isStreaming ? "…" : "")} />
         )}
+        {!isUser && message.datasetAnalysis && <DatasetAnalysisEvidence result={message.datasetAnalysis} />}
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { InsightMetadata } from "@/types/agent";
+import type { DatasetAnalysisResponse } from "@/lib/api";
 
 export interface Message {
   id: string;
@@ -9,6 +10,7 @@ export interface Message {
   isError?: boolean;
   plainText?: boolean;
   scopeOwnerId?: string;
+  datasetAnalysis?: DatasetAnalysisResponse;
   metadata?: InsightMetadata;
   createdAt: string;
 }

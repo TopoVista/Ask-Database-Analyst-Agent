@@ -56,11 +56,19 @@ class IncidentNotificationTargetCreateRequest(BaseModel):
     channel: str | None = Field(default=None, min_length=1, max_length=255)
 
 
+class MetricWatchPolicyRequest(BaseModel):
+    operator: str = Field(pattern="^(above|below)$")
+    threshold: str = Field(min_length=1, max_length=128)
+    max_age_seconds: int = Field(ge=300, le=2_592_000)
+    destination: str = Field(default="in_app", pattern="^(in_app|self_email_draft|self_calendar_draft)$")
+
+
 class MetricObservationScheduleCreateRequest(BaseModel):
     workspace_id: str
     definition_id: str
     source_id: str
     interval_seconds: int = Field(ge=300, le=2_592_000)
+    alert_policy: MetricWatchPolicyRequest | None = None
 
 
 class InvestigationPlanRequest(BaseModel):

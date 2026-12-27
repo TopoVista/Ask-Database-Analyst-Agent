@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+from functools import partial
+
+import anyio
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 
@@ -12,13 +15,16 @@ from app.dependencies import get_current_user, get_db
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.dataset import (
     DatasetListResponse,
+    DatasetAnalysisRequest,
+    DatasetAnalysisResponse,
     DatasetRead,
     TablePreviewResponse,
 )
-from app.services.dataset_service import DatasetService
+from app.services.dataset_service import DatasetAnalysisInput, DatasetService
 from app.services.user_service import ensure_user
 
 router = APIRouter(prefix="/datasets", tags=["datasets"])
+_ANALYSIS_LIMITER = anyio.CapacityLimiter(2)
 
 
 async def _read_upload_with_limit(file: UploadFile, max_bytes: int) -> bytes:
@@ -137,6 +143,30 @@ async def preview_dataset(
         return service.preview_table(dataset, limit=limit)
     except IngestionError as exc:
         raise HTTPException(status_code=status.HTTP_410_GONE, detail=str(exc)) from exc
+
+
+@router.post("/{dataset_id}/analysis", response_model=DatasetAnalysisResponse)
+async def analyze_dataset(
+    dataset_id: str,
+    request: DatasetAnalysisRequest,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Run a bounded, deterministic analysis on an explicitly registered dataset."""
+    user = await ensure_user(db, current_user)
+    service = DatasetService(db)
+    dataset = await service.get_dataset(dataset_id, str(user.id))
+    if not dataset:
+        # Do not reveal the existence of another user's dataset.
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    try:
+        return await anyio.to_thread.run_sync(
+            partial(service.analyze_table, DatasetAnalysisInput.from_dataset(dataset),
+                    operation=request.operation, group_by=request.group_by, measure=request.measure),
+            limiter=_ANALYSIS_LIMITER,
+        )
+    except IngestionError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
 @router.delete("/{dataset_id}", status_code=status.HTTP_204_NO_CONTENT)

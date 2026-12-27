@@ -218,6 +218,7 @@ async def create_metric_observation_schedule(
             UUID(request.definition_id),
             UUID(request.source_id),
             request.interval_seconds,
+            request.alert_policy.model_dump() if request.alert_policy else None,
         )
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
