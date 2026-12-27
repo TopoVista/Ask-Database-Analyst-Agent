@@ -116,6 +116,7 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
     google_redirect_uri: str = "http://localhost:3000/api/v1/plugins/oauth/google/callback"
+    google_calendar_mcp_enabled: bool = False
     frontend_url: str = "http://localhost:3000"
 
     @model_validator(mode="after")
