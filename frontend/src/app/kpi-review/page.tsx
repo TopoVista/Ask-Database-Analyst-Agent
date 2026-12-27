@@ -1,0 +1,127 @@
+"use client";
+import {useRef,useState} from "react";
+import Link from "next/link";
+import {Activity,ArrowDownToLine,ArrowRight,CheckCircle2,ChevronLeft,ChevronRight,FileUp,ShieldCheck} from "lucide-react";
+import {compareKpi,DEFINITIONS,EXAMPLE,formatINR,HEADER,MAX_BYTES,type ReviewInput,type ReviewResult,type DefinitionKey,type InputOrigin,type CellKey,type EffectKey} from "../../../public/sample/kpi-review.mjs";
+
+const control="min-h-10 w-full rounded-sm border border-[#b5bcb2] bg-[#fbfaf6] px-3 py-2 text-sm text-[#20322b] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#234d43] [color-scheme:light]";
+const button="inline-flex min-h-10 items-center justify-center gap-2 rounded-sm border border-[#adb8ad] bg-[#fbfaf6] px-3 py-2 text-sm font-medium hover:bg-[#e6ebe2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#234d43] disabled:opacity-45";
+const primary="inline-flex min-h-11 items-center justify-center gap-2 rounded-sm bg-[#234d43] px-4 py-3 text-sm font-semibold text-white hover:bg-[#183a32] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#234d43] disabled:opacity-45";
+const empty:ReviewInput={reportDate:"",oldDate:"",newDate:"",oldCsv:"",newCsv:"",oldDefinition:"all_paid",newDefinition:"exclude_marketplace"};
+const cellLabels:Record<CellKey,string>={A:"Original data / original rule",B:"Original data / new rule",C:"Corrected data / original rule",D:"Corrected data / new rule"};
+const effectLabels:Record<EffectKey,string>={data_effect:"Data effect",definition_effect:"Definition effect",interaction_effect:"Interaction",total_change:"Total measured change",data_contribution:"Data allocation",definition_contribution:"Definition allocation"};
+const originLabel:Record<InputOrigin,string>={synthetic:"Synthetic example",edited_example:"Edited example / unverified",user_supplied:"User-supplied / unverified"};
+function Amount({value,strong=false}:{value:string;strong?:boolean}){return <span className={"break-all font-mono tabular-nums "+(strong?"text-base font-semibold min-[480px]:text-lg":"font-medium")}>{formatINR(value)}</span>}
+function downloadJson(data:ReviewResult){
+ const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+"\n"],{type:"application/json;charset=utf-8"}));
+ const anchor=document.createElement("a");anchor.href=url;anchor.download="metrictrace-kpi-review.json";anchor.click();
+ window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+export default function KPIReviewPage(){
+ const [input,setInput]=useState<ReviewInput>({...EXAMPLE}),[origin,setOrigin]=useState<InputOrigin>("synthetic"),[result,setResult]=useState<ReviewResult|null>(null),[error,setError]=useState(""),[running,setRunning]=useState(false),[reading,setReading]=useState(false);
+ const generation=useRef(0), resultHeading=useRef<HTMLHeadingElement>(null);
+ function invalidate(){generation.current++;setResult(null);setError("");setRunning(false);setReading(false)}
+ function edit<K extends keyof ReviewInput>(key:K,value:ReviewInput[K]){invalidate();setInput(old=>({...old,[key]:value}));setOrigin(old=>old==="synthetic"?"edited_example":old)}
+ function reset(sample:boolean){invalidate();setInput(sample?{...EXAMPLE}:{...empty});setOrigin(sample?"synthetic":"user_supplied")}
+ async function loadCsv(key:"oldCsv"|"newCsv",file?:File){
+  if(!file)return;
+  invalidate();const id=generation.current;setInput(old=>({...old,[key]:""}));setOrigin(old=>old==="synthetic"?"edited_example":old);
+  if(file.size>MAX_BYTES){setError("CSV exceeds 256 KiB. Choose a smaller file.");return}
+  setReading(true);
+  try{const text=await file.text();if(id===generation.current){setInput(old=>({...old,[key]:text}));setReading(false)}}catch{if(id===generation.current){setReading(false);setError("Could not read that CSV.")}}
+ }
+ async function compare(){
+  invalidate();const id=generation.current;setRunning(true);
+  try {
+   const computed=await compareKpi({...input},origin);
+   if(id!==generation.current)return;
+   setResult(computed);setRunning(false);window.setTimeout(()=>resultHeading.current?.focus(),0);
+  }catch(e){if(id===generation.current){setRunning(false);setError(e instanceof Error?e.message:"Unable to compare. No receipt generated.")}}
+ }
+ const busy=running||reading;
+ return <div className="min-h-screen bg-[#f3f2eb] text-[#22332d]">
+ <header className="border-b border-[#33453a] bg-[#1e2923] text-[#f3f2eb]"><nav aria-label="Public navigation" className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
+  <Link href="/" className="inline-flex items-center gap-2 font-semibold"><Activity size={21} aria-hidden="true" className="text-[#c5d4af]"/>MetricTrace</Link>
+  <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium sm:text-sm"><Link className="min-h-8 py-1 hover:underline" href="/planner">Order planner</Link><Link className="min-h-8 py-1 hover:underline" href="/replay">Private replay</Link><Link className="inline-flex min-h-8 items-center gap-1.5 rounded-sm bg-[#e5eadb] px-3 py-1.5 font-semibold text-[#20322b] hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#c5d4af]" href="/dashboard">Conversational analyst <ArrowRight size={15} aria-hidden="true"/></Link><Link className="min-h-8 py-1 hover:underline" href="/sign-in">Sign in</Link></div>
+ </nav></header>
+ <main className="mx-auto max-w-[1320px] px-4 py-6 sm:px-8 sm:py-9">
+ <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#b8bcb1] pb-5">
+  <div><h1 className="text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">Revenue changed. What changed with it?</h1><p className="mt-2 max-w-3xl text-sm leading-6 text-[#435a50]">Before publishing a revised KPI, separate a changed dataset from a changed business rule. Recompute both rules on both snapshots and inspect the exact differences by segment.</p></div>
+  <span className="inline-flex items-center gap-2 border border-[#abb8a8] px-3 py-2 text-xs font-semibold"><ShieldCheck size={16} aria-hidden="true"/>Local review · no data upload</span>
+ </div>
+ <p className="mt-3 text-xs leading-5 text-[#52665e]">Need a broader investigation? <Link href="/dashboard" className="font-semibold underline">Open the conversational analyst</Link> to select an authorized database, attach documents, or explicitly enable a supported plugin. This review does not query any of those sources automatically.</p>
+ <section aria-labelledby="inputs-heading" className="mt-5">
+  <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 id="inputs-heading" className="text-xl font-semibold">Review inputs</h2><p className="mt-1 text-xs text-[#52665e]">Same reporting day, two captured versions, two explicit paid-revenue rules.</p></div><div className="flex flex-wrap gap-2"><span className="self-center rounded-sm border border-[#b6bdb1] px-2 py-1 text-xs font-medium">{originLabel[origin]}</span><button className={button} onClick={()=>reset(true)}>Load example</button><button className={button} onClick={()=>reset(false)}>Clear inputs</button></div></div>
+  <div className="mt-4 grid gap-3 border-y border-[#b8bcb1] py-3 sm:grid-cols-[minmax(0,220px)_1fr] sm:items-end">
+   <label className="grid gap-1 text-xs font-semibold">Report day (same for both)<input type="date" className={control} value={input.reportDate} onChange={e=>edit("reportDate",e.target.value)}/></label>
+   <p className="max-w-3xl text-xs leading-5 text-[#52665e]">INR amounts, exact paise. The dates you enter describe the same completed reporting day; this local calculator does not verify whether your files actually represent it.</p>
+  </div>
+  <div className="mt-3 grid min-w-0 gap-3 md:grid-cols-2">
+   {(["old","new"] as const).map((version)=>{const title=version==="old"?"Original":"Corrected",dateKey=version==="old"?"oldDate":"newDate",defKey=version==="old"?"oldDefinition":"newDefinition",csvKey=version==="old"?"oldCsv":"newCsv";return <article key={version} className="min-w-0 border border-[#b8bcb1] bg-[#fbfaf6] p-4">
+    <h3 className="border-b border-[#d2d5ca] pb-3 font-semibold">{title} snapshot and definition</h3>
+    <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+     <label className="grid gap-1 text-xs font-semibold">{title} capture date<input type="date" value={input[dateKey]} className={control} onChange={e=>edit(dateKey,e.target.value)}/></label>
+     <label className="grid gap-1 text-xs font-semibold">{title} revenue definition<select value={input[defKey]} className={control} onChange={e=>edit(defKey,e.target.value as DefinitionKey)}>{Object.entries(DEFINITIONS).map(([key,d])=><option key={key} value={key}>{d.label}</option>)}</select></label>
+    </div>
+    <p className="mt-2 break-words font-mono text-[11px] text-[#52665e]">{DEFINITIONS[input[defKey]].rule}</p>
+    <label className="mt-3 block text-xs font-semibold">{title} CSV<textarea aria-label={title+" CSV"} value={input[csvKey]} onChange={e=>edit(csvKey,e.target.value)} spellCheck={false} rows={6} placeholder={HEADER} className={control+" mt-1 resize-y font-mono text-xs font-normal leading-5"}/></label>
+    <label className={button+" mt-2 cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-[#234d43]"}><FileUp size={16} aria-hidden="true"/><input type="file" accept=".csv,text/csv" aria-label={"Upload "+title.toLowerCase()+" CSV"} className="sr-only" onChange={e=>{void loadCsv(csvKey,e.target.files?.[0]);e.target.value=""}}/>Upload CSV</label>
+   </article>})}
+  </div>
+  <details className="mt-3 border-b border-[#b8bcb1] pb-3 text-sm"><summary className="cursor-pointer font-medium focus-visible:outline-[#234d43]">CSV format and supported scope</summary><p className="mt-2 break-all font-mono text-xs">{HEADER}</p><p className="mt-2 max-w-4xl text-xs leading-5 text-[#52665e]">Up to 1,000 unique records per snapshot, 256 KiB per file, and 100 segments across versions. Blank segment is explicitly grouped as missing. Channels: direct, marketplace, partner. Status: paid, pending, refunded, cancelled. Amounts: nonnegative INR, at most two decimal places. Single-line quoted CSV fields are accepted. No arbitrary SQL, refunds as negative entries, taxes, currency conversions, or distinct-count metrics.</p></details>
+  <div className="mt-4 flex flex-wrap items-center gap-3"><button className={primary} disabled={busy||!input.reportDate||!input.oldDate||!input.newDate||!input.oldCsv.trim()||!input.newCsv.trim()} onClick={()=>{void compare()}}>{running?"Recomputing…":"Compare four versions"}<ArrowRight aria-hidden="true" size={17}/></button><p role="status" className="text-sm text-[#52665e]">{reading?"Reading CSV locally…":running?"Calculating exact values and hashes locally.":result?"All four cells and segment totals reconcile.":"No review receipt yet."}</p></div>
+  {error&&<p role="alert" className="mt-3 border border-[#ab654d] bg-[#f4e4db] p-3 text-sm text-[#713825]">{error}</p>}
+ </section>
+ {result&&<Result result={result} heading={resultHeading}/>}
+ <footer className="mt-8 flex flex-wrap justify-between gap-2 border-t border-[#b8bcb1] py-4 text-xs text-[#52665e]"><span>No model calls, database connection or automatic publishing. Use authorized files only; a manual export contains the supplied records.</span><Link href="/legacy" className="underline">Original fixed replay example</Link></footer>
+ </main></div>
+}
+function Result({result:r,heading}:{result:ReviewResult;heading:React.RefObject<HTMLHeadingElement>}) {
+ const [selected,setSelected]=useState<CellKey>("A"),[page,setPage]=useState(0);
+ const rows=r.cells[selected].rows, pageSize=25, count=Math.ceil(rows.length/pageSize);
+ function choose(key:CellKey){setSelected(key);setPage(0)}
+ return <section aria-labelledby="result-heading" className="mt-8 border-t-2 border-[#234d43] pt-5">
+ <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-medium text-[#52665e]">{originLabel[r.input_origin]} · report day {r.report_date}</p><h2 id="result-heading" ref={heading} tabIndex={-1} className="mt-1 text-2xl font-semibold">Change review</h2><p className="mt-1 text-sm text-[#52665e]">Before and after values computed from the supplied snapshots and rules.</p></div><button className={button} onClick={()=>downloadJson(r)}><ArrowDownToLine size={17} aria-hidden="true"/>Export review receipt</button></div>
+ <div className="mt-5 grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+  <section className="min-w-0 border border-[#b8bcb1] bg-[#fbfaf6] p-4">
+   <h3 className="font-semibold">Four controlled calculations</h3><p className="mt-1 text-xs text-[#52665e]">Choose any cell to inspect the included and excluded records.</p>
+   <div className="mt-4 grid min-w-0 grid-cols-1 gap-2 min-[370px]:grid-cols-2">
+    {(["A","B","C","D"] as CellKey[]).map(key=><button key={key} aria-pressed={selected===key} onClick={()=>choose(key)} className={"min-h-[105px] min-w-0 rounded-sm border px-3 py-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#234d43] "+(selected===key?"border-[#234d43] bg-[#dce8dd]":"border-[#c4cbc0] hover:bg-[#e9ede4]")}>
+     <span className="block text-xs font-semibold">Cell {key} · {key==="A"||key==="D"?"Version result":"Counterfactual"}</span><span className="mt-1 block text-[11px] leading-4 text-[#52665e]">{cellLabels[key]}</span><span className="mt-2 block"><Amount value={r.cells[key].total_paise} strong/></span>
+    </button>)}
+   </div>
+   <p className="mt-3 text-xs leading-5 text-[#52665e]">A uses original data and original rule; B and C isolate one change at a time; D uses corrected data and the new rule.</p>
+  </section>
+  <section className="min-w-0 border border-[#b8bcb1] bg-[#fbfaf6] p-4">
+   <h3 className="font-semibold">Measured change · D − A</h3><p className="mt-2 text-3xl font-semibold tracking-tight"><span className="break-all font-mono">{formatINR(r.attribution.total_change)}</span></p>
+   <dl className="mt-3 divide-y divide-[#d2d5ca]">{(["data_effect","definition_effect","interaction_effect"] as EffectKey[]).map(key=><div className="flex items-start justify-between gap-3 py-2 text-sm" key={key}><dt className="text-[#435a50]">{effectLabels[key]}</dt><dd className="text-right"><Amount value={r.attribution[key]}/></dd></div>)}</dl>
+   <div className="mt-3 border-t border-[#b8bcb1] pt-3"><h4 className="text-xs font-semibold">Symmetric allocation · interaction shared equally</h4><dl className="mt-2 grid gap-2 sm:grid-cols-2">{(["data_contribution","definition_contribution"] as EffectKey[]).map(key=><div key={key}><dt className="text-xs text-[#52665e]">{effectLabels[key]}</dt><dd className="mt-1"><Amount value={r.attribution[key]}/></dd></div>)}</dl></div>
+   <p className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-[#234d43]"><CheckCircle2 aria-hidden="true" size={16}/>Reconciles exactly (no rounding)</p>
+   <p className="mt-2 text-xs leading-5 text-[#52665e]">Arithmetic allocation, not proof of business causality. A half-paise allocation is displayed with three decimal places.</p>
+  </section>
+ </div>
+
+ <section className="mt-5 border border-[#b8bcb1] bg-[#fbfaf6] p-4" aria-labelledby="analysis-plan-heading">
+  <h3 id="analysis-plan-heading" className="font-semibold">Suggested analyst review plan</h3>
+  <p className="mt-1 text-xs text-[#52665e]">Draft actions triggered by exact replay differences, not generated claims or a publish decision.</p>
+  <ol className="mt-3 grid gap-3 text-sm text-[#435a50]">
+   {r.attribution.data_effect!=="0"&&<li><button className="font-semibold underline focus-visible:outline-[#234d43]" onClick={()=>choose("C")}>Inspect Cell C</button> and compare with A: reconcile changed records against authorized source versions before accepting the corrected data.</li>}
+   {r.attribution.definition_effect!=="0"&&<li><button className="font-semibold underline focus-visible:outline-[#234d43]" onClick={()=>choose("B")}>Inspect Cell B</button> and compare with A: ask the KPI owner to approve the proposed channel scope before reporting the new definition.</li>}
+   {r.attribution.interaction_effect!=="0"&&<li>Review the interaction: the measured definition difference changes between snapshots. Explain the symmetric allocation separately from operational causes.</li>}
+   {r.segments.some(s=>s.segment===null)&&<li>Check missing-segment records before assigning any segment-level responsibility.</li>}
+   {r.attribution.total_change==="0"&&<li>The total is unchanged. Inspect offsetting effects before concluding that nothing changed.</li>}
+   <li><Link className="font-semibold underline" href="/dashboard">Open the conversational analyst</Link> to ask follow-up questions using authorized connected or attached evidence, or <Link className="font-semibold underline" href="/replay">open private replay</Link> for registered versions. Nothing is transferred automatically.</li>
+  </ol>
+ </section>
+ <section className="mt-5 border border-[#b8bcb1] bg-[#fbfaf6]">
+  <div className="border-b border-[#b8bcb1] p-4"><h3 className="font-semibold">Segment impact</h3><p className="mt-1 text-xs text-[#52665e]">Union of segments in both snapshots, including missing segment. Contributions sum to the overall effects.</p></div>
+  <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Segment contribution table, scroll horizontally if needed"><table className="w-full min-w-[710px] text-left text-xs"><thead className="border-b border-[#b8bcb1] text-[#435a50]"><tr><th className="p-3">Segment</th><th className="p-3 text-right">A before</th><th className="p-3 text-right">D after</th><th className="p-3 text-right">Change</th><th className="p-3 text-right">Data allocation</th><th className="p-3 text-right">Rule allocation</th></tr></thead><tbody className="divide-y divide-[#d2d5ca]">{r.segments.map(s=><tr key={s.segment??"__missing"}><th scope="row" className="p-3 font-medium">{s.label}</th>{[s.cells_paise.A,s.cells_paise.D,s.attribution.total_change,s.attribution.data_contribution,s.attribution.definition_contribution].map((v,i)=><td className="p-3 text-right" key={i}><Amount value={v}/></td>)}</tr>)}</tbody><tfoot className="border-t border-[#b8bcb1] bg-[#e9ede4]"><tr><th className="p-3 font-semibold">Reconciled total</th>{[r.cells.A.total_paise,r.cells.D.total_paise,r.attribution.total_change,r.attribution.data_contribution,r.attribution.definition_contribution].map((v,i)=><td className="p-3 text-right" key={i}><Amount value={v}/></td>)}</tr></tfoot></table></div>
+  <p className="border-t border-[#b8bcb1] p-3 text-xs font-medium text-[#234d43]">All segment cell remainders and effect residuals are exactly zero. Full A/B/C/D values and residual checks are in the receipt.</p>
+ </section>
+ <section className="mt-5 border border-[#b8bcb1] bg-[#fbfaf6]" aria-labelledby="cell-evidence-heading">
+  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#b8bcb1] p-4"><div><h3 id="cell-evidence-heading" className="font-semibold">Cell {selected} evidence · {cellLabels[selected]}</h3><p aria-live="polite" className="mt-1 text-xs text-[#52665e]">{rows.filter(row=>row.included).length} of {rows.length} rows included · {r.definitions[r.cells[selected].definition].rule}</p></div><div className="flex items-center gap-2"><button aria-label="Previous evidence page" className={button} disabled={page===0} onClick={()=>setPage(v=>v-1)}><ChevronLeft size={16} aria-hidden="true"/></button><span className="text-xs">Page {page+1} / {count}</span><button aria-label="Next evidence page" className={button} disabled={page+1>=count} onClick={()=>setPage(v=>v+1)}><ChevronRight size={16} aria-hidden="true"/></button></div></div>
+  <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Selected cell record table, scroll horizontally if needed"><table className="w-full min-w-[620px] text-left text-xs"><thead className="border-b border-[#b8bcb1] text-[#435a50]"><tr><th className="p-3">Record</th><th className="p-3">Segment</th><th className="p-3">Channel</th><th className="p-3 text-right">Amount</th><th className="p-3">Rule outcome</th></tr></thead><tbody className="divide-y divide-[#d2d5ca]">{rows.slice(page*pageSize,(page+1)*pageSize).map(row=><tr key={row.record_id}><th scope="row" className="p-3 font-mono font-medium">{row.record_id}</th><td className="p-3">{row.segment??"(Missing segment)"}</td><td className="p-3">{row.channel} · {row.status}</td><td className="p-3 text-right"><Amount value={row.amount_paise}/></td><td className={"p-3 "+(row.included?"text-[#234d43]":"text-[#715036]")}>{row.reason}</td></tr>)}</tbody></table></div>
+ </section>
+ <details className="mt-5 border border-[#b8bcb1] bg-[#fbfaf6] p-4"><summary className="cursor-pointer font-semibold focus-visible:outline-[#234d43]">Version identities and scope</summary><div className="mt-4 grid gap-3 md:grid-cols-2">{(["old","new"] as const).map(key=><div key={key} className="min-w-0 border border-[#d2d5ca] p-3 text-xs"><h4 className="mb-2 font-semibold">{key==="old"?"Original":"Corrected"}</h4><p>Capture date {r.snapshots[key].captured_date} · {r.snapshots[key].row_count} records</p><p className="mt-2 text-[#52665e]">Submitted UTF-8 CSV SHA-256</p><code className="block break-all">{r.snapshots[key].hash_sha256}</code><p className="mt-2">{r.definitions[key].label}</p><p className="text-[#52665e]">Definition SHA-256</p><code className="block break-all">{r.definitions[key].hash_sha256}</code></div>)}</div><p className="mt-3 text-xs leading-5 text-[#52665e]">The receipt includes exact submitted CSV text so hashes can be independently checked. A hash identifies content; it does not verify the source or authorize publishing. Export is a local file and can include sensitive records.</p></details>
+ </section>
+}
