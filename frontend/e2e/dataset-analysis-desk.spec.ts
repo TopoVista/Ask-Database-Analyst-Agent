@@ -24,7 +24,7 @@ for (const width of [390,1440]) {
     await desk.getByLabel("Dataset").selectOption(dataset.id);
     await desk.getByLabel("Analysis").selectOption("group_sum");
     await desk.getByLabel("Group by").selectOption("region");
-    await desk.getByLabel("Measure").selectOption("amount");
+    await desk.getByLabel(/^Measure/).selectOption("amount");
     await desk.getByRole("button",{name:"Run analysis"}).click();
     await expect(page.getByText("Analyze Local sales fixture: sum of amount by region.")).toBeVisible();
     const transcript = page.getByLabel("Investigation conversation");
