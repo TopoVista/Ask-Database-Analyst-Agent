@@ -203,3 +203,20 @@ async def test_analysis_refuses_stale_registered_row_count(client):
     response = await client.post(f"/api/v1/datasets/{created['id']}/analysis", json={"operation":"group_count","group_by":"region"})
     assert response.status_code == 400
     assert "registered metadata" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_profile_coverage_keeps_original_registered_rows(client):
+    content = b"amount,region\n10,west\n20,east\nNaN,west\n,west\nunknown,east\n"
+    created = await client.post("/api/v1/datasets", files={"file": ("quality.csv", io.BytesIO(content), "text/csv")})
+    assert created.status_code == 201, created.text
+    dataset = created.json()
+    original = await client.get(f"/api/v1/datasets/{dataset['id']}/preview")
+    assert original.status_code == 200
+    assert dataset["descriptor"]["quality_report"]["column_coverage"][0]["finite_numeric_rows"] == 2
+    profiled = await client.post(f"/api/v1/datasets/{dataset['id']}/profile")
+    assert profiled.status_code == 200, profiled.text
+    amount = profiled.json()["descriptor"]["statistics"]["numeric_summary"]["amount"]
+    assert amount["numeric_rows"] == 2 and amount["rows_excluded"] == 3
+    after = await client.get(f"/api/v1/datasets/{dataset['id']}/preview")
+    assert after.status_code == 200 and after.json() == original.json()
