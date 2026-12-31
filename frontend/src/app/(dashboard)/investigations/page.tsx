@@ -19,7 +19,7 @@ function StatusBadge({ status }: { status: InvestigationSummary["status"] }) {
     running: "border-blue-500/30 bg-blue-500/10 text-blue-300",
     partial: "border-amber-500/30 bg-amber-500/10 text-amber-300",
     failed: "border-red-500/30 bg-red-500/10 text-red-300",
-    planned: "border-white/15 bg-white/5 text-fg-secondary",
+    planned: "border-border bg-panel-secondary text-fg-secondary",
   };
   return (
     <Badge className={styles[status] ?? styles.planned}>
@@ -123,7 +123,7 @@ export default function InvestigationsPage() {
               value={operatingMode}
               onChange={(e) => setOperatingMode(e.target.value as "document_only" | "connected_database")}
               aria-label="Operating mode"
-              className="h-10 rounded-[6px] border border-white/15 bg-slate-950/70 px-3 text-sm text-fg"
+              className="h-10 rounded-[6px] border border-border bg-slate-950/70 px-3 text-sm text-fg"
             >
               <option value="document_only">Document-only</option>
               <option value="connected_database">Connected database</option>
@@ -161,7 +161,7 @@ export default function InvestigationsPage() {
             </div>
           )}
           {!investigations.isLoading && !investigations.error && items.length === 0 && (
-            <div className="rounded-[6px] border border-dashed border-white/15 bg-white/[0.02] p-8 text-center">
+            <div className="rounded-[6px] border border-dashed border-border bg-white/[0.02] p-8 text-center">
               <FileSearch className="mx-auto h-8 w-8 text-muted-fg" />
               <p className="mt-3 text-sm font-medium text-fg">No investigations yet</p>
               <p className="mt-1 text-xs text-muted-fg">
@@ -177,12 +177,12 @@ export default function InvestigationsPage() {
             <Link
               key={inv.id}
               href={`/investigations/${inv.id}`}
-              className="flex flex-col gap-3 rounded-[6px] border border-border bg-white/[0.02] p-4 transition hover:border-white/20 hover:bg-panel-secondary sm:flex-row sm:items-center sm:justify-between"
+              className="flex flex-col gap-3 rounded-[6px] border border-border bg-white/[0.02] p-4 transition hover:border-border hover:bg-panel-secondary sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="space-y-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge status={inv.status} />
-                  <span className="rounded bg-white/5 px-2 py-0.5 text-[11px] text-fg-secondary">
+                  <span className="rounded bg-panel-secondary px-2 py-0.5 text-[11px] text-fg-secondary">
                     {inv.operating_mode}
                   </span>
                   <span className="text-xs text-muted-fg">

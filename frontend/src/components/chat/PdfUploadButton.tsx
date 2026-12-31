@@ -130,7 +130,7 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
         onClick={onClose}
       />
 
-      <div className="relative z-10 flex max-h-[85dvh] w-full max-w-xl flex-col overflow-hidden rounded-[6px] border border-white/12 bg-[rgba(10,14,26,0.98)] ">
+      <div className="relative z-10 flex max-h-[85dvh] w-full max-w-xl flex-col overflow-hidden rounded-[6px] border border-border bg-panel-secondary ">
         {/* Header */}
         <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-4">
           <div className="flex items-center gap-2.5">
@@ -150,7 +150,7 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
             type="button"
             onClick={onClose}
             aria-label="Close attachment dialog"
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-white/5 text-muted-fg transition hover:border-white/18 hover:text-fg"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-panel-secondary text-muted-fg transition hover:border-border hover:text-fg"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -177,7 +177,7 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
               "flex cursor-pointer flex-col items-center justify-center gap-2.5 rounded-[6px] border-2 border-dashed p-6 text-center transition-all outline-none focus-visible:ring-2 focus-visible:ring-accent",
               dragging
                 ? "border-accent/60 bg-accent/8"
-                : "border-white/14 bg-white/[0.02] hover:border-white/24 hover:bg-panel-secondary",
+                : "border-border bg-white/[0.02] hover:border-border hover:bg-panel-secondary",
             )}
           >
             <input
@@ -194,7 +194,7 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
 
             <div className={cn(
               "flex h-11 w-11 items-center justify-center rounded-[6px] border transition",
-              dragging ? "border-accent/40 bg-accent/15" : "border-white/12 bg-white/5",
+              dragging ? "border-accent/40 bg-accent/15" : "border-border bg-panel-secondary",
             )}>
               <Upload className={cn("h-5 w-5", dragging ? "text-accent" : "text-muted-fg")} />
             </div>
@@ -239,7 +239,7 @@ export function PdfUploadButton({ onAttach, existingFiles = [], isStreaming, onC
                       type="button"
                       onClick={() => setStaged((prev) => prev.filter((_, i) => i !== idx))}
                       aria-label={`Remove ${file.name}`}
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-border bg-white/5 text-muted-fg hover:text-fg"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-border bg-panel-secondary text-muted-fg hover:text-fg"
                     >
                       <X className="h-3 w-3" />
                     </button>

@@ -27,6 +27,7 @@ import {buildWatchActionDraft,type WatchActionDraft} from "@/lib/watchFollowup";
 import WatchFollowupDraft from "./WatchFollowupDraft";
 import DailyMetricInbox from "./DailyMetricInbox";
 import Link from "next/link";
+import { LedgerAccess } from "@/components/layout/LedgerAccess";
 
 const interval = (seconds: number) =>
   seconds % 86400 === 0
@@ -42,12 +43,7 @@ export default function ObservationsPage() {
   currentOwner.current = ownerId;
   // Key the private subtree by authenticated actor: switching or signing out
   // unmounts all form inputs and selected evidence, not just the queries.
-  if (!ownerId) {
-    return <Card><CardHeader>
-      <CardTitle className="text-xl">Observation Schedules</CardTitle>
-      <CardDescription>{isLoaded ? "Sign in to review your private schedules and evidence." : "Checking your session…"}</CardDescription>
-    </CardHeader></Card>;
-  }
+  if (!ownerId) return <LedgerAccess title="Daily metric workspace" description="Start from the numbers your team relies on. Save recurring checks and open recorded evidence when a metric crosses its rule." loading={!isLoaded} kind="observations"/>;
   return <OwnerObservations
     key={ownerId}
     ownerId={ownerId}
@@ -201,30 +197,11 @@ function OwnerObservations({ownerId, getToken, isOwnerCurrent}: {
     </CardHeader></Card></section>;
   }
   return (
-    <section className="mx-auto max-w-7xl space-y-6 px-4 py-6 md:px-6 lg:px-8">
-      <Card>
-        <CardHeader className="flex-row items-start justify-between gap-4">
-          <div>
-            <Badge className="w-fit border-accent/20 bg-accent/10 text-accent">
-              Saved daily metric checks
-            </Badge>
-            <CardTitle className="mt-3 text-3xl">
-              Daily metric workspace
-            </CardTitle>
-            <CardDescription>
-              Start from the numbers your team relies on. Save recurring checks, review exceptions against frozen evidence, compare definitions, and prepare an internal handoff. Nothing is published or sent automatically.
-            </CardDescription>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => { void workspace.refetch(); void schedules.refetch(); void dailyInbox.refetch(); }}
-          >
-            <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-            Refresh
-          </Button>
-        </CardHeader>
-      </Card>
+    <section className="ledger-page space-y-7">
+      <div className="ledger-masthead">
+        <div><p className="ledger-kicker">01 / Metric assurance</p><h1 className="ledger-title">Daily metric workspace</h1><p className="ledger-subtitle">Review saved checks and exact recorded evidence. Resolve exceptions before numbers leave the workspace.</p></div>
+        <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>{void workspace.refetch();void schedules.refetch();void dailyInbox.refetch();}}><RefreshCw className="h-4 w-4"/>Refresh workspace</Button><button type="button" className="ledger-primary" onClick={()=>{const target=document.getElementById("configure-check");if(target instanceof HTMLDetailsElement){target.open=true;target.scrollIntoView({block:"start"});target.querySelector("summary")?.focus()}}}>Configure check</button></div>
+      </div>
       <DailyMetricInbox
         data={workspace.isSuccess&&!dailyInbox.isError&&!dailyInbox.isFetching?dailyInbox.data:undefined}
         loading={workspace.isLoading||dailyInbox.isLoading||dailyInbox.isFetching}
@@ -234,14 +211,13 @@ function OwnerObservations({ownerId, getToken, isOwnerCurrent}: {
         onRefresh={()=>{void workspace.refetch();if(workspaceId){void dailyInbox.refetch();void schedules.refetch();}}}
         onReview={reviewEvidence}
       />
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-border py-3 text-sm">
-        <span className="text-xs font-semibold text-muted-fg">WORKFLOW</span>
-        <Link href="/sources" className="text-accent underline underline-offset-4">Capture source</Link>
-        <Link href="/contracts" className="text-accent underline underline-offset-4">Data contracts</Link>
-        <Link href="/replay" className="text-accent underline underline-offset-4">Compare reported numbers</Link>
-        <Link href="/decision-receipts" className="text-accent underline underline-offset-4">Verified receipts</Link>
-      </div>
-      <details className="group">
+      <nav aria-label="Related metric assurance workflow" className="ledger-workflow">
+        <Link href="/sources"><span>01 / CAPTURE</span>Data sources</Link>
+        <Link href="/contracts"><span>02 / VALIDATE</span>Data contracts</Link>
+        <Link href="/replay"><span>03 / COMPARE</span>Compare reported numbers</Link>
+        <Link href="/decision-receipts"><span>04 / DOCUMENT</span>Verified receipts</Link>
+      </nav>
+      <details id="configure-check" className="group">
         <summary className="cursor-pointer rounded-[4px] border border-border bg-panel p-4 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">02 / Configure a saved metric check</summary>
       <Card className="mt-2">
         <CardHeader>

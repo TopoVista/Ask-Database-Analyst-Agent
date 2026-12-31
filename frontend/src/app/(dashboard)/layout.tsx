@@ -29,7 +29,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   }
 
   return (
-    <div className="flex h-dvh min-h-0 overflow-hidden bg-bg text-fg print:h-auto print:overflow-visible print:bg-white print:text-slate-900">
+    <div className="mt-ledger-shell flex h-dvh min-h-0 overflow-hidden bg-bg text-fg print:h-auto print:overflow-visible print:bg-white print:text-slate-900">
       <Sidebar />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <Header />

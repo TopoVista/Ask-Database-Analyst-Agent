@@ -5,6 +5,7 @@ import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import ReportConflictPanel from "./ReportConflictPanel";
+import { LedgerAccess } from "@/components/layout/LedgerAccess";
 import { replayIdentityComplete } from "@/lib/reportConflict";
 import { AlertCircle, CheckCircle2, CircleDashed, Database, Loader2, RefreshCw, Square } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -42,7 +43,7 @@ function ReplayPageContent() {
   const ownerId=isLoaded?userId??null:null;
   const currentOwner=useRef<string|null>(null);
   currentOwner.current=ownerId;
-  if(!ownerId)return <div className="p-6 text-sm text-muted-fg">{isLoaded?"Sign in to review private replay evidence.":"Checking your session…"}</div>;
+  if(!ownerId)return <LedgerAccess title="Replay Lab" description="Compare two frozen data versions and two metric definitions to separate arithmetic effects from a disputed reported value." loading={!isLoaded} kind="replay"/>;
   return <OwnerReplay key={ownerId} ownerId={ownerId} getToken={getToken} isCurrent={()=>currentOwner.current===ownerId}/>;
 }
 
@@ -128,34 +129,13 @@ function OwnerReplay({ownerId,getToken,isCurrent}:{ownerId:string;getToken:()=>P
     </div>;
   }
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 md:px-6 lg:px-8">
-      <section className="grid gap-6 xl:grid-cols-[1.35fr_0.65fr]">
-        <Card>
-          <CardHeader className="border-b border-border pb-4">
-            <Badge variant="accent">Deterministic replay</Badge>
-            <CardTitle className="mt-3 text-[24px]">Why did a historical metric move?</CardTitle>
-            <CardDescription className="mt-1.5 max-w-2xl">
-              Execute every combination of two immutable dataset versions and two metric definitions. Replay state remains on the server so this URL can be reopened safely.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-3 pt-4 sm:grid-cols-3">
-            <ReplayMetric label="Workspace" value="Authorized" />
-            <ReplayMetric label="Execution" value={replay?.status ?? "Not started"} />
-            <ReplayMetric label="Evidence cells" value={replay ? `${replay.cells.filter((cell) => cell.status === "completed").length}/4 complete` : "4 required"} />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="border-b border-border pb-3">
-            <CardTitle>Replay guarantees</CardTitle>
-            <CardDescription>Computed deterministically from frozen inputs.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 pt-4 text-[13px] text-fg-secondary">
-            <Guarantee text="Only workspace-authorized, immutable versions can be selected." />
-            <Guarantee text="A failed or cancelled cell is never represented as zero." />
-            <Guarantee text="Attribution appears only after all four cells succeed." />
-          </CardContent>
-        </Card>
-      </section>
+    <div className="ledger-page space-y-7">
+      <div className="ledger-masthead"><div><p className="ledger-kicker">03 / Metric assurance</p><h1 className="ledger-title">Replay Lab</h1><p className="ledger-subtitle">Two data versions, two definitions. Compare four frozen calculations and verify the exact evidence before you interpret the movement.</p></div><span className="ledger-index"><CheckCircle2 size={15} aria-hidden="true"/>Workspace authorized</span></div>
+      <div className="flex flex-wrap items-center gap-4 border-b border-border pb-3 text-xs text-muted-fg">
+        <span>Execution: <strong className="text-fg">{replay?.status??"Not started"}</strong></span>
+        <span>Evidence: <strong className="text-fg">{replay?replay.cells.filter(cell=>cell.status==="completed").length+"/4 complete":"4 required"}</strong></span>
+        <span>Failed cells are never zero.</span><span>Attribution requires all four successful cells.</span>
+      </div>
       {replayQuery.error && replayId && <InlineError text="Replay status could not be loaded. Evidence is unavailable; no completion or stored-state assumption is made." action={<Button variant="outline" size="sm" onClick={() => replayQuery.refetch()}><RefreshCw className="h-3.5 w-3.5" />Retry status</Button>} />}
       {replayId && replayQuery.isLoading && <ReplayLoadingState />}
       {replay && <><p className="text-xs text-muted-fg">Last successfully checked {replayQuery.dataUpdatedAt?new Date(replayQuery.dataUpdatedAt).toLocaleTimeString():"unavailable"}{replayQuery.isFetching?" · refreshing":""}</p><ReplayResult replay={replay} cancelling={cancelMutation.isPending} cancelError={cancelMutation.error instanceof Error ? cancelMutation.error.message : null} onCancel={() => cancelMutation.mutate()} onNewReplay={() => router.replace("/replay")} />{replay.status==="completed"&&!replayQuery.isFetching&&<ReportConflictPanel key={replay.replay_id} replay={replay}/>}</>}
@@ -173,7 +153,7 @@ function ReplayInputPanel(props: { options: ReplayOptions | undefined; isLoading
   const versions = props.options.dataset_versions.filter((version) => version.source_id === props.sourceId);
   const metrics = uniqueBy(props.options.metric_definitions, (definition) => definition.metric_id);
   const definitions = props.options.metric_definitions.filter((definition) => definition.metric_id === props.metricId);
-  return <Card><CardHeader className="border-b border-border"><Badge className="w-fit border-border bg-white/6 text-fg-secondary">Replay inputs</Badge><CardTitle className="mt-4">Select exact historical evidence</CardTitle><CardDescription className="mt-2">Versions must originate from the same data source; definitions must belong to the same metric.</CardDescription></CardHeader><CardContent className="space-y-6 pt-6"><div className="grid gap-5 lg:grid-cols-2"><InputSelect id="replay-source" label="Data source" value={props.sourceId} onChange={props.onSourceChange} placeholder="Select an authorized source">{sources.map((source) => <option key={source.source_id} value={source.source_id}>{source.source_name}</option>)}</InputSelect><InputSelect id="replay-metric" label="Metric" value={props.metricId} onChange={props.onMetricChange} placeholder="Select a metric">{metrics.map((metric) => <option key={metric.metric_id} value={metric.metric_id}>{metric.metric_name}</option>)}</InputSelect><InputSelect id="replay-old-version" label="Original dataset version" value={props.oldVersionId} onChange={props.onOldVersionChange} placeholder="Select an older version" disabled={!props.sourceId}>{versions.map((version) => <option key={version.id} value={version.id}>{formatVersion(version.captured_at, version.content_hash)}</option>)}</InputSelect><InputSelect id="replay-new-version" label="Corrected dataset version" value={props.newVersionId} onChange={props.onNewVersionChange} placeholder="Select a newer version" disabled={!props.sourceId}>{versions.map((version) => <option key={version.id} value={version.id}>{formatVersion(version.captured_at, version.content_hash)}</option>)}</InputSelect><InputSelect id="replay-old-definition" label="Original metric definition" value={props.oldDefinitionId} onChange={props.onOldDefinitionChange} placeholder="Select a definition" disabled={!props.metricId}>{definitions.map((definition) => <option key={definition.id} value={definition.id}>Version {definition.version} · {definition.sql_hash.slice(0, 12)}</option>)}</InputSelect><InputSelect id="replay-new-definition" label="Proposed metric definition" value={props.newDefinitionId} onChange={props.onNewDefinitionChange} placeholder="Select a definition" disabled={!props.metricId}>{definitions.map((definition) => <option key={definition.id} value={definition.id}>Version {definition.version} · {definition.sql_hash.slice(0, 12)}</option>)}</InputSelect></div>{props.compatibilityError && <InlineError text={props.compatibilityError} />}{props.formError && <InlineError text={props.formError} />}<div className="flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between"><p className="max-w-xl text-xs leading-5 text-muted-fg">Submitting records the identifiers above as the authoritative inputs. The result is shareable through its replay URL.</p><Button onClick={props.onSubmit} disabled={!props.canSubmit} aria-busy={props.pending}>{props.pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CircleDashed className="h-4 w-4" />}{props.pending ? "Queuing replay" : "Run four-way replay"}</Button></div></CardContent></Card>;
+  return <Card><CardHeader className="border-b border-border"><Badge className="w-fit border-border bg-panel-secondary text-fg-secondary">Replay inputs</Badge><CardTitle className="mt-4">Select exact historical evidence</CardTitle><CardDescription className="mt-2">Versions must originate from the same data source; definitions must belong to the same metric.</CardDescription></CardHeader><CardContent className="space-y-6 pt-6"><div className="grid gap-5 lg:grid-cols-2"><InputSelect id="replay-source" label="Data source" value={props.sourceId} onChange={props.onSourceChange} placeholder="Select an authorized source">{sources.map((source) => <option key={source.source_id} value={source.source_id}>{source.source_name}</option>)}</InputSelect><InputSelect id="replay-metric" label="Metric" value={props.metricId} onChange={props.onMetricChange} placeholder="Select a metric">{metrics.map((metric) => <option key={metric.metric_id} value={metric.metric_id}>{metric.metric_name}</option>)}</InputSelect><InputSelect id="replay-old-version" label="Original dataset version" value={props.oldVersionId} onChange={props.onOldVersionChange} placeholder="Select an older version" disabled={!props.sourceId}>{versions.map((version) => <option key={version.id} value={version.id}>{formatVersion(version.captured_at, version.content_hash)}</option>)}</InputSelect><InputSelect id="replay-new-version" label="Corrected dataset version" value={props.newVersionId} onChange={props.onNewVersionChange} placeholder="Select a newer version" disabled={!props.sourceId}>{versions.map((version) => <option key={version.id} value={version.id}>{formatVersion(version.captured_at, version.content_hash)}</option>)}</InputSelect><InputSelect id="replay-old-definition" label="Original metric definition" value={props.oldDefinitionId} onChange={props.onOldDefinitionChange} placeholder="Select a definition" disabled={!props.metricId}>{definitions.map((definition) => <option key={definition.id} value={definition.id}>Version {definition.version} · {definition.sql_hash.slice(0, 12)}</option>)}</InputSelect><InputSelect id="replay-new-definition" label="Proposed metric definition" value={props.newDefinitionId} onChange={props.onNewDefinitionChange} placeholder="Select a definition" disabled={!props.metricId}>{definitions.map((definition) => <option key={definition.id} value={definition.id}>Version {definition.version} · {definition.sql_hash.slice(0, 12)}</option>)}</InputSelect></div>{props.compatibilityError && <InlineError text={props.compatibilityError} />}{props.formError && <InlineError text={props.formError} />}<div className="flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between"><p className="max-w-xl text-xs leading-5 text-muted-fg">Submitting records the identifiers above as the authoritative inputs. The result is shareable through its replay URL.</p><Button onClick={props.onSubmit} disabled={!props.canSubmit} aria-busy={props.pending}>{props.pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CircleDashed className="h-4 w-4" />}{props.pending ? "Queuing replay" : "Run four-way replay"}</Button></div></CardContent></Card>;
 }
 
 function ReplayResult({ replay, cancelling, cancelError, onCancel, onNewReplay }: { replay: ReplayStatus; cancelling: boolean; cancelError: string | null; onCancel: () => void; onNewReplay: () => void }) {
@@ -197,7 +177,7 @@ function ReplayResult({ replay, cancelling, cancelError, onCancel, onNewReplay }
     {cancelError&&<InlineError text={cancelError}/>}
     {isTerminal(replay.status)&&!attributionReady&&<InlineError text="A complete comparable evidence set is unavailable; attribution is withheld."/>}
     <section className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,.8fr)]">
-      <section className="min-w-0 border border-border bg-panel" aria-labelledby="matrix-heading">
+      <section className="ledger-replay-matrix min-w-0" aria-labelledby="matrix-heading">
         <header className="border-b border-border p-4"><p className="text-[10px] font-semibold tracking-[.12em] text-muted-fg">FROZEN EVIDENCE</p><h2 id="matrix-heading" className="mt-1 text-lg font-semibold">Four controlled comparisons</h2><p className="mt-1 text-xs text-muted-fg">Change the data down the rows and the definition across columns.</p></header>
         <div className="min-w-0 overflow-x-auto" role="region" aria-label="Replay comparison matrix" tabIndex={0}>
           <table className="w-full table-fixed text-left text-sm">
@@ -212,7 +192,7 @@ function ReplayResult({ replay, cancelling, cancelError, onCancel, onNewReplay }
         </div>
         <details className="p-4 text-xs text-muted-fg"><summary className="cursor-pointer font-semibold text-fg-secondary">Exact version, definition and hash identities</summary>{replay.cells.map(cell=><dl className="mt-3 space-y-1 break-all border-t border-border pt-2" key={cell.id}><dt className="font-semibold">{cellLabels[cell.label]??cell.label}</dt><dd>Dataset {cell.dataset_version_id??"Unknown"} · hash {cell.content_hash??"Unknown"}</dd><dd>Definition {cell.definition_id??"Unknown"} · SQL hash {cell.sql_hash??"Unknown"}</dd></dl>)}</details>
       </section>
-      <section className="min-w-0 border border-border bg-panel" aria-labelledby="allocation-heading">
+      <section className="ledger-attribution min-w-0" aria-labelledby="allocation-heading">
         <header className="border-b border-border p-4"><p className="text-[10px] font-semibold tracking-[.12em] text-muted-fg">MEASURED MOVEMENT</p><h2 id="allocation-heading" className="mt-1 text-lg font-semibold">Change attribution</h2><p className="mt-1 text-xs text-muted-fg">Arithmetic decomposition, not proof of a real-world cause.</p></header>
         <div className="p-4">{attributionReady?<div className="space-y-3">
           <Attribution unit={unit} label="Total change" value={replay.attribution?.total_change} strong/>
@@ -244,10 +224,10 @@ function replayCompatibilityError(options: ReplayOptions | undefined, sourceId: 
 
 function uniqueBy<T>(items: T[], key: (item: T) => string) { return Array.from(new Map(items.map((item) => [key(item), item])).values()); }
 function formatVersion(capturedAt: string, contentHash: string) { return `${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(capturedAt))} · ${contentHash.slice(0, 12)}`; }
-function InputSelect({ id, label, value, onChange, placeholder, disabled, children }: { id: string; label: string; value: string; onChange: (value: string) => void; placeholder: string; disabled?: boolean; children: React.ReactNode }) { return <label className="space-y-1.5" htmlFor={id}><span className="text-[12px] font-medium text-fg-secondary">{label}</span><select id={id} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} className="h-9 w-full rounded-[6px] border border-border bg-[#141618] px-3 text-[13.5px] text-fg outline-none transition-colors focus:border-accent disabled:cursor-not-allowed disabled:opacity-50"><option value="">{placeholder}</option>{children}</select></label>; }
+function InputSelect({ id, label, value, onChange, placeholder, disabled, children }: { id: string; label: string; value: string; onChange: (value: string) => void; placeholder: string; disabled?: boolean; children: React.ReactNode }) { return <label className="space-y-1.5" htmlFor={id}><span className="text-[12px] font-medium text-fg-secondary">{label}</span><select id={id} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} className="h-9 w-full rounded-[6px] border border-border bg-panel-secondary px-3 text-[13.5px] text-fg outline-none transition-colors focus:border-accent disabled:cursor-not-allowed disabled:opacity-50"><option value="">{placeholder}</option>{children}</select></label>; }
 function StatusBadge({ status }: { status: string }) { const completed = status === "completed"; const failed = status === "failed" || status === "cancelled" || status === "missing"; return <Badge variant={completed ? "green" : failed ? "danger" : "accent"}>{status}</Badge>; }
 function ReplayMetric({ label, value }: { label: string; value: string }) { return <div className="rounded-[4px] border border-border bg-panel-secondary px-3.5 py-2.5"><p className="text-[11px] font-medium text-muted-fg">{label}</p><p className="mt-1 truncate font-mono text-[13px] font-medium text-fg">{value}</p></div>; }
 function Guarantee({ text }: { text: string }) { return <div className="flex gap-2.5"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" /><span>{text}</span></div>; }
 function InlineError({ text, action }: { text: string; action?: React.ReactNode }) { return <div role="alert" className="flex flex-col gap-3 rounded-[6px] border border-danger/45 bg-danger/10 px-4 py-3 text-[13px] text-fg sm:flex-row sm:items-center sm:justify-between"><div className="flex items-start gap-2.5"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" /><span>{text}</span></div>{action}</div>; }
 function ReplayLoadingState() { return <Card aria-busy="true"><CardContent className="flex min-h-36 items-center justify-center gap-3 text-[13px] text-muted-fg"><Loader2 className="h-4 w-4 animate-spin text-accent" />Loading authoritative replay state…</CardContent></Card>; }
-function Attribution({ label, value, unit, strong = false }: { label: string; value?: string; unit?:string|null; strong?: boolean }) { return <div className="flex items-center justify-between gap-4 rounded-[4px] border border-border bg-panel-secondary px-3.5 py-2.5"><span className={strong ? "text-[13px] font-semibold text-fg" : "text-[13px] text-fg-secondary"}>{label}</span><span className={strong ? "font-mono text-[13.5px] font-semibold tabular-num text-accent" : "font-mono text-[13px] tabular-num text-fg"}>{formatAmount(value,unit)}</span></div>; }
+function Attribution({ label, value, unit, strong = false }: { label: string; value?: string; unit?:string|null; strong?: boolean }) { return <div className="ledger-attribution-row flex items-center justify-between gap-4 px-1 py-2.5"><span className={strong ? "text-[13px] font-semibold text-fg" : "text-[13px] text-fg-secondary"}>{label}</span><span className={strong ? "font-mono text-[13.5px] font-semibold tabular-num text-accent" : "font-mono text-[13px] tabular-num text-fg"}>{formatAmount(value,unit)}</span></div>; }

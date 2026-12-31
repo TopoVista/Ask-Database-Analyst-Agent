@@ -113,7 +113,7 @@ export default function InvestigationDetailPage() {
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge className="border-accent/20 bg-accent/10 text-accent">{inv.status}</Badge>
-                    <Badge className="border-white/15 bg-white/5 text-fg-secondary">{inv.operating_mode}</Badge>
+                    <Badge className="border-border bg-panel-secondary text-fg-secondary">{inv.operating_mode}</Badge>
                     <span className="text-xs text-muted-fg">Created {formatDate(inv.created_at)}</span>
                   </div>
                   <CardTitle className="text-2xl">{inv.title}</CardTitle>
@@ -155,7 +155,7 @@ export default function InvestigationDetailPage() {
                         <div className="flex items-center gap-2.5">
                           <TaskStatusIcon status={task.status} />
                           <span className="text-sm font-medium text-fg">{task.title}</span>
-                          <span className="rounded bg-white/5 px-2 py-0.5 font-mono text-[11px] text-fg/70">
+                          <span className="rounded bg-panel-secondary px-2 py-0.5 font-mono text-[11px] text-fg/70">
                             {task.capability_id}
                           </span>
                         </div>
@@ -181,7 +181,7 @@ export default function InvestigationDetailPage() {
                       <div className="flex items-center gap-2.5">
                         <Clock className="h-4 w-4 text-muted-fg" />
                         <span className="text-sm font-medium text-fg">{pt.title}</span>
-                        <span className="rounded bg-white/5 px-2 py-0.5 font-mono text-[11px] text-fg/70">
+                        <span className="rounded bg-panel-secondary px-2 py-0.5 font-mono text-[11px] text-fg/70">
                           {pt.capability_id}
                         </span>
                       </div>

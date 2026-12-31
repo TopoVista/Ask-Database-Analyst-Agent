@@ -158,7 +158,7 @@ export default function ConnectionsPage() {
               />
             </div>
 
-            <div className="rounded-[24px] border border-border bg-[rgba(10,16,27,0.9)] p-4">
+            <div className="rounded-[24px] border border-border bg-panel-secondary p-4">
               <GridInput
                 label="SSL mode"
                 value={form.ssl_mode}
@@ -192,7 +192,7 @@ export default function ConnectionsPage() {
               tokenQuery.data.map((connection) => (
                 <div
                   key={connection.id}
-                  className="rounded-[24px] border border-border bg-[rgba(10,16,27,0.9)] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
+                  className="rounded-[24px] border border-border bg-panel-secondary p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
                 >
                   <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
                     <div className="space-y-3">
@@ -250,7 +250,7 @@ export default function ConnectionsPage() {
                 </div>
               ))
             ) : (
-              <div className="rounded-[24px] border border-dashed border-white/12 bg-[rgba(10,16,27,0.7)] px-4 py-10 text-center text-sm text-muted-fg">
+              <div className="rounded-[24px] border border-dashed border-border bg-panel-secondary px-4 py-10 text-center text-sm text-muted-fg">
                 No connections yet. Add one to unlock schema inspection and query analysis.
               </div>
             )}
@@ -311,7 +311,7 @@ function MetricPill({
   icon: React.ComponentType<{ className?: string }>;
 }) {
   return (
-    <div className="rounded-[22px] border border-border bg-[rgba(10,16,27,0.9)] px-4 py-4">
+    <div className="rounded-[22px] border border-border bg-panel-secondary px-4 py-4">
       <div className="flex items-center gap-2">
         <Icon className="h-4 w-4 text-accent" />
         <p className="text-[10px] uppercase tracking-[0.22em] text-muted-fg">{label}</p>

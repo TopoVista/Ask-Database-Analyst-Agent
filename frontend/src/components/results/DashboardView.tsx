@@ -82,7 +82,7 @@ export function DashboardView({ dashboard }: { dashboard: DashboardResult }) {
           return (
             <div
               key={panel.id}
-              className="relative min-w-0 overflow-hidden rounded-[6px] border border-border bg-[rgba(10,14,26,0.9)]"
+              className="relative min-w-0 overflow-hidden rounded-[6px] border border-border bg-panel-secondary"
             >
               {/* Top gradient bar */}
               <div className={cn("h-0.5 bg-gradient-to-r", accent.bar)} />

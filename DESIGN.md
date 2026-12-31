@@ -1,73 +1,43 @@
 ---
-version: alpha
+version: ledger
 colors:
-  background: "#181916"
-  foreground: "#f4f1e8"
-  panel: "#22241f"
-  accent: "#d3b784"
-  success: "#78A98B"
-  danger: "#D47A73"
+  background: "#f4f6f5"
+  foreground: "#182f31"
+  panel: "#ffffff"
+  navigation: "#e5eeeb"
+  accent: "#126458"
+  success: "#14694d"
+  danger: "#a43f35"
 typography:
   interface:
-    fontFamily: "var(--font-sans), sans-serif"
+    fontFamily: "IBM Plex Sans, system-ui, sans-serif"
+  display:
+    fontFamily: "Georgia, Times New Roman, serif"
   evidence:
-    fontFamily: "var(--font-mono), monospace"
+    fontFamily: "IBM Plex Mono, ui-monospace, monospace"
 rounded:
-  card: "6px"
-  control: "6px"
+  card: "2px"
+  control: "2px"
 spacing:
-  page: "1.5rem"
-  section: "1.5rem"
+  page: "clamp(16px, 4vw, 48px)"
+  section: "1.75rem"
 components:
-  evidence-card:
+  evidence-register:
     backgroundColor: "panel"
   replay-result:
     fontFamily: "evidence"
 ---
 
-## Overview
+## Visual world: the audited ledger
+MetricTrace's native object is a financial/data reconciliation worksheet. The product is not a decorative analytics dashboard. The visual system is cool paper, ink and deep teal rules, with a compact archival navigation rail, restrained semantic color, broad whitespace at narrative edges and dense tabular evidence. The public local calculator uses an editorial masthead and a dark evidence figure; the private shell uses the same metric assurance identity with light operational surfaces. No generic gradients, metric filler, or decorative status chips.
 
-MetricTrace is a dark, evidence-led operational product for engineers and data
-teams reconstructing a reported number. Its signature is the replay grid: a
-compact forensic instrument rather than a generic analytics dashboard. Runtime
-CSS variables in `frontend/src/app/globals.css` are the canonical source;
-this file mirrors their accepted semantic roles.
+## Type
+IBM Plex Sans is the interface voice and IBM Plex Mono the exact values, identifiers and hashes. Georgia is an intentional, widely available editorial contrast for the report title only; not a decorative body or third-party font request. Numeric amounts use tabular figures. Large headings explain the specific business decision, not a category slogan.
 
-## Colors
+## Color and states
+Ink and teal provide the main action hierarchy. Red means recorded breach/error/negative warning; green means validated result; amber means unavailable or uncertain. Color is always paired with text. A missing value is never displayed as zero or green. Use the CSS tokens in ledger.css; avoid old dark literal surface colors in private UI. Keep storage limits and local vs private evidence explicit.
 
-Warm graphite surfaces keep attention on evidence. Amber is reserved for
-primary action and historical focus; green and red communicate completed and
-failed execution states, never decoration.
-
-## Typography
-
-IBM Plex Sans is the interface voice. IBM Plex Mono is reserved for IDs,
-metric results and execution evidence so values read as inspectable artifacts.
-
-## Layout
-
-Prioritize the conversational analysis desk and its composer; six workspace/data links are visible by default, with the tool directory disclosed on demand. All existing specialist routes remain accessible. Use flat rows rather than repeated grids and keep evidence readable. Tables preserve their
-tabular form with horizontal overflow on narrow screens; never hide replay
-inputs that change the result.
-
-## Elevation & Depth
-
-Panels use a faint border and restrained global shadow. Avoid extra floating
-elements: provenance should feel stable, not decorative.
-
-## Shapes
-
-Cards and controls use the shared rounded family. Badges remain compact and
-semantic.
-
-## Components
-
-Use existing shared Card, Button and Badge primitives. A replay result always
-shows a cell status; a failed cell displays its error instead of a replacement
-number.
-
-## Do's and Don'ts
-
-Do make exact inputs and states visible. Do preserve keyboard-focus styling.
-Do not invent progress percentages for a synchronous replay. Do not style an
-unverified or missing value as a successful metric.
+## Hierarchy and interaction
+Daily metric workspace, replay, contracts and receipts are primary navigation; existing operations/data and expert tools remain reachable. The daily inbox is a four-column register, not repeated generic cards; mobile shows labeled records. Replay is a 2×2 worksheet with independently inspectable identity, exact allocation and report comparability. Public hero computes the bundled local synthetic fixture via existing engine, then lets users select A/B/C/D with real included rows, rule and exact amount; the visual allocation bridge is just the ratio of actual synthetic contributions and exact labels, not a data-dependent claim about a user's workspace. Editable review below remains independent and no receipt is generated until the explicit compare action. Accessible focus and reduced-motion preserved. Private signed-out pages explain the workflow and access state without fabricated private values.
+## Verification
+This is a presentation-only redesign from merged main; no backend, permission, storage, or API changes. Preserve the existing report-comparison and tenant/actor scope logic, all existing controls and local review behavior. Preview desktop/mobile and keyboard interaction, signed-out private gate, account-specific evidence in approved fixtures and production build before release. Do not merge based on a static screenshot or a generic design score.

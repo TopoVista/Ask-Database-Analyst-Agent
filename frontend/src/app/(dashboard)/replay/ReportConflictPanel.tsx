@@ -12,7 +12,7 @@ export default function ReportConflictPanel({replay}:{replay:ReplayStatus}){
  const result=compareReportConflict(a,b,replay);
  const old=replay.cells.find(c=>c.label==="old_data_old_definition"), next=replay.cells.find(c=>c.label==="new_data_new_definition");
  function field(side:"a"|"b",key:keyof ReportContext,value:string){setChecked(false);(side==="a"?setA:setB)(current=>({...current,[key]:value}));}
- return <section className="min-w-0 border border-border bg-panel" aria-labelledby="conflict-title">
+ return <section className="ledger-report min-w-0" aria-labelledby="conflict-title">
  <div className="border-b border-border p-4"><p className="text-[10px] font-semibold tracking-[.12em] text-muted-fg">REPORT RECONCILIATION</p><h2 id="conflict-title" className="mt-1 text-xl font-semibold">Two reports, one metric?</h2><p className="mt-1 text-sm text-muted-fg">Compare two declared report contexts with this completed replay. Different periods, populations or units can legitimately disagree. The recorded replay verifies exact cells, not the reports’ external context.</p></div>
  <div className="grid gap-4 p-4 md:grid-cols-2">
  {(["a","b"] as const).map(side=>{const value=side==="a"?a:b,cell=side==="a"?old:next;return <fieldset className="min-w-0 space-y-2" key={side}><legend className="mb-2 font-semibold">{side==="a"?"Original report":"Corrected report"}</legend>

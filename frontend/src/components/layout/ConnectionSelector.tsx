@@ -39,6 +39,7 @@ export function ConnectionSelector() {
     } else setMirrorConnection(activeConnectionId);
   }, [data, ownerId, sessionOwnerId, activeConnectionId, pinnedConnectionId, setActiveConnection, setConnections, setMirrorConnection]);
 
+  if (isLoaded && !ownerId) return <span className="text-xs text-muted-fg">Private workspace</span>;
   if (!ownerId || sessionOwnerId !== ownerId || !data) return <span className="text-xs text-muted-fg">Loading sources…</span>;
 
   if (pinnedConnectionId) {
