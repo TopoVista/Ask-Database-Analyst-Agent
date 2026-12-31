@@ -1,4 +1,5 @@
 import {test,expect} from "@playwright/test";
+import {readFile} from "node:fs/promises";
 test.use({browserName:"chromium",launchOptions:process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN,args:["--no-sandbox"]}:{}});
 test.skip(process.env.METRICTRACE_REAL_LOCAL_INTEGRATION!=="1","Requires disposable development-only backend and local demo auth; API CI runs separately.");
 for(const width of [390,1440])test("real retained evidence investigation at "+width,async({page,request},info)=>{
@@ -24,4 +25,32 @@ for(const width of [390,1440])test("real retained evidence investigation at "+wi
  await expect(page.getByRole("heading",{name:"Evidence-Cited Report"})).toBeVisible();
  await expect(page.getByRole("link",{name:"Open exact replay"})).toBeVisible();
  await expect(page.getByText("Inspect retained evidence and exact findings")).toBeVisible();
+ const memo=page.getByRole("region",{name:"Portable review memo"});
+ await expect(memo).toContainText("Partial investigation");
+ const download=page.waitForEvent("download",{timeout:15000});
+ await memo.getByRole("button",{name:"Download JSON memo"}).click();
+ const file=await download;
+ const json=JSON.parse(await readFile((await file.path())!,"utf8"));
+ expect(json.replay_id).toBe(seed.replay_id);
+ expect(json.cell_count).toBe(4);
+ expect(json.attribution.total_change).toBe("-600000");
+ expect(json.review_status).toBe("UNREVIEWED");
+ expect(json.evidence_coverage).toBe("PARTIAL");
+ expect(json.missing_execution_fingerprints.length).toBe(4);
+ expect(json.investigation_status).toBe("partial");
+ expect(json.missing_or_skipped_stages).toContain("contract_evidence");
+ expect(json.cells.every((c:any)=>c.cell_id&&c.dataset_hash&&c.definition_hash)).toBe(true);
+ expect(json.raw_rows).toBeUndefined();
+ await expect(memo).toContainText("Review memo downloaded");
+ const markdownDownload=page.waitForEvent("download",{timeout:15000});
+ await memo.getByRole("button",{name:"Download Markdown memo"}).click();
+ const markdown=await readFile((await (await markdownDownload).path())!,"utf8");
+ expect(markdown).toContain(json.receipt_integrity_sha256);
+ expect(markdown).toContain("UNREVIEWED");
+ expect(markdown).toContain("not causal proof");
+ await page.route("**/api/v1/metrictrace/decision-receipts/*",route=>route.fulfill({status:403,json:{detail:"Access revoked"}}));
+ await memo.getByRole("button",{name:"Download JSON memo"}).click();
+ await expect(memo).toContainText("No memo downloaded");
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await memo.screenshot({path:info.outputPath("review-memo.png")});
 });
