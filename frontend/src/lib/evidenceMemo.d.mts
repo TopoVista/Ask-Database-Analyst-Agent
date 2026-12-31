@@ -1,0 +1,1 @@
+export function buildEvidenceMemo(inv: unknown, receipt: unknown, replay: unknown): {memo: Record<string, unknown>; markdown: string};

@@ -21,6 +21,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/utils";
+import { ReviewMemo } from "@/components/investigations/ReviewMemo";
 
 function TaskStatusIcon({ status }: { status: TaskRead["status"] }) {
   switch (status) {
@@ -136,6 +137,8 @@ export default function InvestigationDetailPage() {
               )}
             </CardHeader>
           </Card>
+
+          {inv.report?.kind === "metric_replay_investigation" && userId && ["completed","partial"].includes(inv.status) && <ReviewMemo key={userId+":"+inv.id} investigation={inv} ownerId={userId} getToken={getToken}/>}
 
           {/* Task DAG */}
           <Card>
