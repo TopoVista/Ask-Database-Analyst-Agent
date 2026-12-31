@@ -305,3 +305,39 @@ def test_comparison_checks_all_pairs(fixture, scenario, code):
         e1 = replace(e1, observed_manifest_hash="a" * 64)
     with pytest.raises(BindingError, match=code):
         validate_comparison(old, new, source, reference, later, e0, e1)
+
+
+@pytest.mark.parametrize(
+    "scenario,code",
+    [
+        ("same_definition", "COMPARISON_DEFINITION_ORDER_INVALID"),
+        ("equal_version", "COMPARISON_DEFINITION_ORDER_INVALID"),
+        ("reverse_version", "COMPARISON_DEFINITION_ORDER_INVALID"),
+        ("boolean_version", "COMPARISON_DEFINITION_ORDER_INVALID"),
+        ("same_capture", "COMPARISON_CAPTURE_IDS_IDENTICAL"),
+    ],
+)
+def test_rejects_noop_identity_or_revision_corruption(fixture, scenario, code):
+    old, new, source, reference, later, e0, e1 = fixture
+    if scenario == "same_definition":
+        new = old
+    elif scenario == "equal_version":
+        new = replace(new, definition=replace(new.definition, version=old.definition.version))
+    elif scenario == "reverse_version":
+        old, new = new, old
+    elif scenario == "boolean_version":
+        old = replace(old, definition=replace(old.definition, version=True))
+    elif scenario == "same_capture":
+        later, e1 = reference, e0
+    with pytest.raises(BindingError, match=code):
+        validate_comparison(old, new, source, reference, later, e0, e1)
+
+
+def test_distinct_capture_same_content_is_not_false_identity_rejection(fixture):
+    old, new, source, reference, later, e0, e1 = fixture
+    later = replace(later, content_hash=reference.content_hash)
+    e1 = replace(e1, observed_manifest_hash=e0.observed_manifest_hash)
+    result = validate_comparison(old, new, source, reference, later, e0, e1)
+    assert result.status == "BOUND_ATTESTED_ONLY"
+    assert result.cells[0].dataset_digest != result.cells[2].dataset_digest
+    assert result.scope_verification == "ATTESTED_ONLY_NOT_MEASURED"

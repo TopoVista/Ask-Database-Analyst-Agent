@@ -2,9 +2,12 @@
 
 No authorization, database, storage reads, SQL execution or provider calls.
 The consumer must load authorized rows and derive capture evidence independently
-from verified manifest/object bytes and inspected physical schemas. Never create
-evidence from a client assertion or just the expected metadata. A successful
-binding is structural, not permission to execute and not measured grain/period.
+from verified manifest/object bytes and inspected physical schemas. A trusted
+adapter must compute observed hashes from actual bytes, obtain expected object
+hash from the verified selected manifest entry, and normalize inspected physical
+types only if unambiguous. Never copy expected hashes into observed fields or
+create evidence from a client assertion. A successful binding is structural,
+not permission to execute and not measured grain/period.
 """
 
 from __future__ import annotations
@@ -340,10 +343,25 @@ def validate_comparison(
     old_evidence: CaptureEvidence | None,
     new_evidence: CaptureEvidence | None,
 ) -> Comparison:
+    """Validate distinct ordered definition revisions and distinct captures.
+
+    Capture metadata in this pure helper does not supply capture chronology.
+    A trusted adapter must establish that order from persisted capture times
+    or version relationships; distinct IDs alone are not evidence of chronology.
+    Equal content hashes across distinct captures may represent unchanged data.
+    """
     if old.origin is None and new.origin is None:
         return Comparison("LEGACY_UNCHANGED")
     _require(old.origin is not None and new.origin is not None, "MIXED_LEGACY_AUTHORED")
     assert old.origin is not None and new.origin is not None
+    _require(
+        old.definition.id != new.definition.id
+        and type(old.definition.version) is int
+        and type(new.definition.version) is int
+        and 0 < old.definition.version < new.definition.version,
+        "COMPARISON_DEFINITION_ORDER_INVALID",
+    )
+    _require(old_capture.id != new_capture.id, "COMPARISON_CAPTURE_IDS_IDENTICAL")
     _require(
         old.definition.metric_id == new.definition.metric_id
         and old.definition.workspace_id == new.definition.workspace_id
