@@ -1,0 +1,28 @@
+import {test,expect} from "@playwright/test";
+test.use({browserName:"chromium",launchOptions:process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN,args:["--no-sandbox"]}: {}});
+test.skip(process.env.METRICTRACE_PUBLIC_ENTRY_TEST!=="1","Explicit signed-out local browser check; never uses live data.");
+for(const width of [390,1440])test("public question copy and computed example "+width,async({page,context},info)=>{
+ await page.setViewportSize({width,height:790});
+ await context.grantPermissions(["clipboard-read","clipboard-write"]);
+ await page.goto("/");
+ const example=page.getByRole("region",{name:"Why did reported revenue fall?"});
+ await expect(example).toContainText("−₹6,00,000.00");
+ for(const value of ["₹24,00,000.00","₹21,00,000.00","₹22,20,000.00","₹18,00,000.00"])await expect(example.getByRole("cell",{name:value,exact:true})).toBeVisible();
+ await expect(example).toContainText("Not proof of business causality");
+ await page.getByLabel("Your business question").fill("Why did fictional revenue drop by 123?");
+ await page.getByRole("button",{name:"Match question to task"}).click();
+ const forward=page.getByRole("link",{name:"Continue in workspace"});
+ await expect(forward).toHaveAttribute("href","/ask?intent=replay");
+ await page.getByRole("button",{name:"Copy question"}).click();
+ await expect(page.getByRole("status")).toContainText("Copied. Paste into Ask");
+ expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe("Why did fictional revenue drop by 123?");
+ expect(await page.evaluate(()=>JSON.stringify({local:Object.entries(localStorage),session:Object.entries(sessionStorage)}))).not.toContain("fictional revenue");
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath("public-entry.png"),fullPage:true});
+ await forward.click();
+ await expect(page).toHaveURL(/\/ask\?intent=replay$/);
+ await expect(page.getByRole("heading",{name:"Sign in to your workspace"})).toBeVisible();
+ await expect(page.getByLabel("Your business question")).toHaveCount(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath("signed-out.png"),fullPage:true});
+});

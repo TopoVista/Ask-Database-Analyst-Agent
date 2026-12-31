@@ -3,9 +3,9 @@ name: Frontend CI
 on:
   push:
     branches: [main]
-    paths: ["frontend/**"]
+    paths: ["frontend/**", ".github/workflows/frontend-ci.yml"]
   pull_request:
-    paths: ["frontend/**"]
+    paths: ["frontend/**", ".github/workflows/frontend-ci.yml"]
 
 jobs:
   build:
@@ -32,4 +32,36 @@ jobs:
         env:
           BACKEND_API_URL: http://127.0.0.1:8011
           # No dummy Clerk key: CI builds the documented local no-auth mode.
-
+          NEXT_PUBLIC_LOCAL_DEMO: "false"
+          NEXT_PUBLIC_LOCAL_DEMO_AUTH_FIXTURE: "false"
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ""
+          CLERK_PUBLISHABLE_KEY: ""
+      - name: Install browser for signed-out public entry
+        run: cd frontend && npx --no-install playwright install --with-deps chromium
+      - name: Verify public question handoff and synthetic evidence
+        env:
+          METRICTRACE_PUBLIC_ENTRY_TEST: "1"
+          NEXT_PUBLIC_LOCAL_DEMO: "false"
+          NEXT_PUBLIC_LOCAL_DEMO_AUTH_FIXTURE: "false"
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ""
+          CLERK_PUBLISHABLE_KEY: ""
+          BACKEND_API_URL: "http://127.0.0.1:8011"
+          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3194"
+        run: |
+          cd frontend
+          # Isolated signed-out production build. No backend, auth fixture or provider.
+          npm run start -- --hostname 127.0.0.1 --port 3194 > /tmp/metrictrace-public-entry.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do
+            if curl --silent --fail --max-time 5 "$PLAYWRIGHT_BASE_URL/" >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --silent --fail --max-time 5 "$PLAYWRIGHT_BASE_URL/" >/dev/null || { cat /tmp/metrictrace-public-entry.log; exit 1; }
+          npx --no-install playwright test e2e/public-entry.spec.ts --workers=1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signed-out-public-entry-browser-proof
+          path: frontend/test-results/
+          retention-days: 3
