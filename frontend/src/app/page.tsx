@@ -1,7 +1,8 @@
 "use client";
 import {useEffect,useState} from "react";
 import Link from "next/link";
-import {Activity,ArrowRight,Copy} from "lucide-react";
+import {ArrowRight,Copy} from "lucide-react";
+import {PublicHeader} from "@/components/layout/PublicHeader";
 import {AskComposer} from "@/components/chat/AskComposer";
 import type {TaskId} from "@/lib/askIntent.mjs";
 import {compareKpi,EXAMPLE,formatINR,type ReviewResult} from "../../public/sample/kpi-review.mjs";
@@ -16,10 +17,7 @@ export default function PublicHome(){
   catch{setCopyStatus("Copy unavailable. Select your question above and copy it manually.")}
  }
  return <div className="ask-public editorial-entry">
-  <header className="ask-public-header"><div className="entry-header-inner">
-   <Link className="ask-brand" href="/"><Activity size={24} aria-hidden="true"/>MetricTrace</Link>
-   <nav aria-label="Public navigation"><Link href="/kpi-review">Local demo</Link><Link href="/ask" className="entry-workspace-link">Open workspace <ArrowRight size={15} aria-hidden="true"/></Link></nav>
-  </div></header>
+  <PublicHeader current="home"/>
   <main className="ask-page ask-public-main">
    <div className="entry-hero">
     <AskComposer showSubmitLabel onChoose={choose} action={task&&<div className="ask-inline-action">
