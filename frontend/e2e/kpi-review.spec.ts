@@ -9,6 +9,11 @@ for(const width of [320,390,1440])test("editable KPI review and evidence receipt
  await page.goto("/");
  await expect(page.getByRole("heading",{name:"Revenue changed. What changed with it?"})).toBeVisible();
  await expect(page.getByRole("link",{name:"Daily metric workspace",exact:true})).toHaveAttribute("href","/observations");
+ const scope=page.locator(".console-scope");
+ await expect(scope).toContainText("2026-12-21");
+ await expect(scope).toContainText("Local synthetic · INR");
+ expect(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue("--bg").trim())).toBe("#181916");
+ expect(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue("--accent").trim())).toBe("#d3b784");
  const graphic=page.locator(".public-evidence-graphic");
  await expect(graphic.getByText("−₹6,00,000.00",{exact:true})).toBeVisible();
  await expect(graphic.getByText("₹24,00,000.00",{exact:true})).toBeVisible();

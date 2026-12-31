@@ -11,30 +11,30 @@ import { cn } from "@/lib/utils";
 
 /* ─── Design tokens ─────────────────────────────────────────────── */
 
-const AXIS_TICK  = { fill: "#486663", fontSize: 11 };
+const AXIS_TICK  = { fill: "#8b9bb8", fontSize: 11 };
 const AXIS_NUMBERS = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 const formatAxisNumber = (value: number) => AXIS_NUMBERS.format(value);
 const formatCategory = (value: unknown) => {
   const label = String(value ?? "");
   return label.length > 18 ? label.slice(0, 17) + "…" : label;
 };
-const GRID_LINE  = "#d0ddd7";
+const GRID_LINE  = "rgba(255,255,255,0.055)";
 const TOOLTIP_STYLE = {
-  background: "#ffffff",
-  border: "1px solid #b8cbc4",
-  borderRadius: 3,
-  boxShadow: "0 6px 20px rgba(23,62,55,0.14)",
+  background: "rgba(10,14,28,0.97)",
+  border: "1px solid rgba(255,255,255,0.1)",
+  borderRadius: 14,
+  boxShadow: "0 8px 32px rgba(0,0,0,0.4)",
   padding: "10px 14px",
   fontSize: 12,
-  color: "#183e36",
+  color: "#e8edf4",
 };
-const CURSOR_STYLE = { fill: "rgba(18,100,88,0.06)" };
+const CURSOR_STYLE = { fill: "rgba(255,255,255,0.03)" };
 
-const PALETTE   = ["#126458", "#b8762a", "#316c8c", "#8d5c83", "#a43f35", "#5c806b"];
-const LINE_COLOR  = "#b8762a";   // amber
-const BAR_COLOR   = "#126458";   // blue
-const AREA_FILL   = "rgba(18,100,88,0.12)";
-const AREA_STROKE = "#126458";
+const PALETTE   = ["#60a5fa", "#fcba49", "#4ade80", "#a78bfa", "#f87171", "#34d399"];
+const LINE_COLOR  = "#fcba49";   // amber
+const BAR_COLOR   = "#60a5fa";   // blue
+const AREA_FILL   = "rgba(96,165,250,0.12)";
+const AREA_STROKE = "#60a5fa";
 
 /* ─── Helpers ───────────────────────────────────────────────────── */
 
@@ -95,7 +95,7 @@ function ChartCaption({ spec, showTitle }: { spec: ChartSpec; showTitle: boolean
 function EmptyChart({ message }: { message: string }) {
   return (
     <div className="flex h-[200px] flex-col items-center justify-center gap-3 px-6">
-      <div className="flex h-10 w-10 items-center justify-center rounded-[6px] border border-border bg-panel-secondary">
+      <div className="flex h-10 w-10 items-center justify-center rounded-[6px] border border-border bg-white/5">
         <BarChart3 className="h-4 w-4 text-muted-fg" />
       </div>
       <p className="text-center text-sm text-muted-fg">{message}</p>

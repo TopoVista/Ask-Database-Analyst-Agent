@@ -27,7 +27,7 @@ async function MaybeClerkProvider({ children }: { children: React.ReactNode }) {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <MaybeClerkProvider>
-      <html lang="en">
+      <html lang="en" className="dark">
         <body className="min-h-screen bg-bg font-sans text-fg antialiased">
           <AppQueryProvider>
             {children}

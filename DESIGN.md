@@ -1,43 +1,30 @@
 ---
-version: ledger
+version: graphite-cloud-console
 colors:
-  background: "#f4f6f5"
-  foreground: "#182f31"
-  panel: "#ffffff"
-  navigation: "#e5eeeb"
-  accent: "#126458"
-  success: "#14694d"
-  danger: "#a43f35"
+  background: "#181916"
+  foreground: "#f4f1e8"
+  panel: "#22241f"
+  navigation: "#20211f"
+  accent: "#d3b784"
+  success: "#78A98B"
+  danger: "#D47A73"
 typography:
   interface:
     fontFamily: "IBM Plex Sans, system-ui, sans-serif"
-  display:
-    fontFamily: "Georgia, Times New Roman, serif"
   evidence:
     fontFamily: "IBM Plex Mono, ui-monospace, monospace"
 rounded:
-  card: "2px"
-  control: "2px"
-spacing:
-  page: "clamp(16px, 4vw, 48px)"
-  section: "1.75rem"
-components:
-  evidence-register:
-    backgroundColor: "panel"
-  replay-result:
-    fontFamily: "evidence"
+  card: "6px"
+  control: "4px"
 ---
+## Visual world: the MetricTrace cloud console
+Preserve the original graphite/olive, ivory and muted gold palette in globals.css. The cloud console uses a compact tool header, scoped context strip, precise four-way evidence and adjacent selection detail. No giant promotional headline, fake live status or fabricated chart. Existing daily check, replay, contracts and receipt workflows remain primary; retain operations, sources and expert tools. Use actual version/period/rule context, meaningful state filters, compact resource register with mobile labeled records, signed-out gate that does not invent data. IBM Plex Sans/Mono, tabular amounts, visible keyboard focus, semantic state labels and reduced-motion. Real selection is signaled by pressed state and gold border, not color alone.
 
-## Visual world: the audited ledger
-MetricTrace's native object is a financial/data reconciliation worksheet. The product is not a decorative analytics dashboard. The visual system is cool paper, ink and deep teal rules, with a compact archival navigation rail, restrained semantic color, broad whitespace at narrative edges and dense tabular evidence. The public local calculator uses an editorial masthead and a dark evidence figure; the private shell uses the same metric assurance identity with light operational surfaces. No generic gradients, metric filler, or decorative status chips.
+## Source-backed layout decisions
+- Grafana [dashboard controls](https://grafana.com/docs/grafana/latest/visualizations/dashboards/use-dashboards/), [data links](https://grafana.com/docs/grafana/latest/visualizations/panels-visualizations/configure-data-links/): preserve current scope when drilling into evidence.
+- AWS [CloudWatch Metrics Explorer](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Metrics-Explorer.html) and [Cloudscape split view](https://cloudscape.design/patterns/resource-management/view/split-view/): exact source and dimensions with selected details adjacent, not multiple disconnected charts.
+- Datadog [monitor status](https://docs.datadoghq.com/monitors/status/status_page/) and [relevant changes](https://docs.datadoghq.com/change_tracking/investigate/): state, source query, context and change evidence, distinguish missing facts. No imported brand/assets.
+- Google Cloud [Metrics Explorer](https://docs.cloud.google.com/monitoring/charts/metrics-explorer): explicit resource/metric/filter controls; use a chart only for supported actual measurements.
 
-## Type
-IBM Plex Sans is the interface voice and IBM Plex Mono the exact values, identifiers and hashes. Georgia is an intentional, widely available editorial contrast for the report title only; not a decorative body or third-party font request. Numeric amounts use tabular figures. Large headings explain the specific business decision, not a category slogan.
-
-## Color and states
-Ink and teal provide the main action hierarchy. Red means recorded breach/error/negative warning; green means validated result; amber means unavailable or uncertain. Color is always paired with text. A missing value is never displayed as zero or green. Use the CSS tokens in ledger.css; avoid old dark literal surface colors in private UI. Keep storage limits and local vs private evidence explicit.
-
-## Hierarchy and interaction
-Daily metric workspace, replay, contracts and receipts are primary navigation; existing operations/data and expert tools remain reachable. The daily inbox is a four-column register, not repeated generic cards; mobile shows labeled records. Replay is a 2×2 worksheet with independently inspectable identity, exact allocation and report comparability. Public hero computes the bundled local synthetic fixture via existing engine, then lets users select A/B/C/D with real included rows, rule and exact amount; the visual allocation bridge is just the ratio of actual synthetic contributions and exact labels, not a data-dependent claim about a user's workspace. Editable review below remains independent and no receipt is generated until the explicit compare action. Accessible focus and reduced-motion preserved. Private signed-out pages explain the workflow and access state without fabricated private values.
 ## Verification
-This is a presentation-only redesign from merged main; no backend, permission, storage, or API changes. Preserve the existing report-comparison and tenant/actor scope logic, all existing controls and local review behavior. Preview desktop/mobile and keyboard interaction, signed-out private gate, account-specific evidence in approved fixtures and production build before release. Do not merge based on a static screenshot or a generic design score.
+The public synthetic example is independently computed from the local fixture and never generates a user receipt. No API, identity, backend, data model or storage changes. Validate desktop/mobile, exact A/B/C/D values and keyboard interaction, original editable comparison and private signed-out gate; run TypeScript, focused unit tests and build. Don't claim real customer usage or private authenticated data verified from public screenshots.
