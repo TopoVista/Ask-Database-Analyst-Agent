@@ -60,11 +60,24 @@ for(const size of [{width:320,height:640},{width:390,height:844},{width:1440,hei
  await page.getByLabel("Your business question").focus();
  expect(await page.locator(".ask-composer").evaluate(el=>getComputedStyle(el).outlineStyle)).not.toBe("none");
  await expect(page.getByRole("button",{name:"Match question to task"})).toBeDisabled();
+ await expect(page.getByRole("button",{name:"Match question to task"})).toHaveText("Match question");
 
  await page.getByLabel("Your business question").fill("Why did fictional revenue drop by 123?");
  await page.getByRole("button",{name:"Match question to task"}).focus();
  await page.getByRole("button",{name:"Match question to task"}).press("Enter");
+ await expect(page.locator(".ask-response")).toBeFocused();
+ await expect(page.getByRole("button",{name:"Match question to task"})).toHaveClass(/entry-match-complete/);
+ const copy=page.getByRole("button",{name:"Copy question"});
+ await expect(copy).toHaveClass(/ask-primary/);
  const forward=page.getByRole("link",{name:"Continue in workspace"});
+ await expect(forward).toHaveClass(/ask-secondary/);
+ expect(await copy.evaluate(el=>Boolean(el.nextElementSibling?.textContent?.includes("Continue in workspace")))).toBe(true);
+ const actions=await page.locator(".entry-handoff-actions").evaluate(el=>Array.from(el.children).map(child=>{const r=child.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,height:r.height}}));
+ expect(actions).toHaveLength(2);
+ for(const action of actions){expect(action.height).toBeGreaterThanOrEqual(44);expect(action.right).toBeLessThanOrEqual(width);}
+ if(actions[1].x>=actions[0].right)expect(Math.abs(actions[1].y-actions[0].y)).toBeLessThanOrEqual(1);
+ else expect(actions[1].y).toBeGreaterThanOrEqual(actions[0].bottom);
+
  await expect(forward).toHaveAttribute("href","/ask?intent=replay");
  await page.getByRole("button",{name:"Copy question"}).click();
  await expect(page.getByRole("status")).toContainText("Copied. Paste into Ask");
