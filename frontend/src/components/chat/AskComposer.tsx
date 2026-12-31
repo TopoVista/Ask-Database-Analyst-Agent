@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import {ArrowUp, ArrowRight} from "lucide-react";
 import {TASKS,matchTask,type TaskId} from "@/lib/askIntent.mjs";
 
-export function AskComposer({initialTask,onChoose,disabled=false}:{initialTask?:TaskId;onChoose:(task:TaskId|null,question?:string)=>void;disabled?:boolean}){
+export function AskComposer({initialTask,onChoose,disabled=false,action}:{initialTask?:TaskId;onChoose:(task:TaskId|null,question?:string)=>void;disabled?:boolean;action?:React.ReactNode}){
  const [question,setQuestion]=useState("");
  const [matches,setMatches]=useState<TaskId[]>(initialTask?[initialTask]:[]);
  const [selected,setSelected]=useState<TaskId|null>(initialTask??null);
@@ -23,7 +23,7 @@ export function AskComposer({initialTask,onChoose,disabled=false}:{initialTask?:
    </form>
    {!submitted?<div className="ask-suggestions"><p>Or start with a task</p>{TASKS.slice(0,3).map(task=><button type="button" disabled={disabled} key={task.id} onClick={()=>{setQuestion(task.prompt);setMatches([task.id]);choose(task.id,task.prompt)}}><span>{task.label}</span><ArrowRight size={15} aria-hidden="true"/></button>)}</div>:
    <div className="ask-response" aria-live="polite" ref={outcomeRef} tabIndex={-1}>
-    {selected?<><p className="ask-response-label">Matched task, not an analysis result</p><h2>{TASKS.find(t=>t.id===selected)?.label}</h2><p>{TASKS.find(t=>t.id===selected)?.description}</p></>:<><p className="ask-response-label">One clarification</p><h2>{matches.length>1?"Which kind of evidence do you mean?":"Which supported task is closest to your question?"}</h2><p>No metric, data, time window or result has been inferred.</p></>}
+    {selected?<><p className="ask-response-label">Matched task, not an analysis result</p><h2>{TASKS.find(t=>t.id===selected)?.label}</h2><p>{TASKS.find(t=>t.id===selected)?.description}</p>{action}</>:<><p className="ask-response-label">One clarification</p><h2>{matches.length>1?"Which kind of evidence do you mean?":"Which supported task is closest to your question?"}</h2><p>No metric, data, time window or result has been inferred.</p></>}
     <details open={!selected||undefined}><summary>{selected?"Change task":"Choose a task"}</summary><div className="ask-task-list">{TASKS.filter(t=>!matches.length||matches.includes(t.id)||Boolean(selected)).map(task=><button type="button" disabled={disabled} key={task.id} aria-pressed={selected===task.id} onClick={()=>choose(task.id)}>{task.label}<ArrowRight size={14}/></button>)}{!selected&&matches.length>1&&<button type="button" onClick={()=>setMatches([])}>Show other tasks</button>}</div></details>
    </div>}
  </section>

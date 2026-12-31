@@ -286,3 +286,7 @@
 .ask-gate p{font-size:14px;line-height:1.6;color:var(--fg-secondary);margin-top:6px}
 .ask-response:focus{outline:none}
 @media(max-height:730px) and (min-width:700px){.ask-page{padding-top:26px}.ask-intro h1{font-size:clamp(32px,4vw,44px)}.ask-wordmark{margin-bottom:10px}.ask-composer{margin-top:18px;padding:11px}.ask-composer textarea{min-height:65px}.ask-response,.ask-next{margin-top:16px;padding-top:12px}.ask-foot{margin-top:24px}}
+.ask-inline-action{margin-top:5px}
+.ask-inline-action p{font-size:12px;color:var(--fg-muted)}
+@media(min-width:900px){.ask-intro h1{max-width:none}}
+@media(max-height:730px) and (min-width:900px){.ask-public-header{padding-top:13px;padding-bottom:13px}.ask-composer textarea{min-height:50px;height:58px;resize:vertical}.ask-intro h1{margin-bottom:10px}.ask-inline-action .ask-primary,.ask-inline-action .ask-secondary{margin-top:7px}}
