@@ -1,0 +1,569 @@
+{
+  "purpose": "Synthetic public source-reviewed collaborator bank; not production evidence or executable scripts. Expected strict metadata oracle, not all currently supported by public preview.",
+  "source_commit": "f46748fc30cfc1dc7da920f786f45223a6db3c8b",
+  "notation": {
+    "matrix_order": {
+      "A": "old data × old definition",
+      "B": "old data × new definition",
+      "C": "new data × old definition",
+      "D": "new data × new definition"
+    },
+    "units": "All accepted values are integer paise (INR × 100), not rupees; attribution contributions may be half-paise. Decimal strings are compared numerically without rounding; exact matrix order A,B,C,D.",
+    "formulas": {
+      "data_effect": "C-A",
+      "definition_effect": "B-A",
+      "interaction_effect": "D-C-B+A",
+      "total_change": "D-A",
+      "data_contribution": "(C-A+D-B)/2 = data_effect + interaction_effect/2",
+      "definition_contribution": "(B-A+D-C)/2 = definition_effect + interaction_effect/2",
+      "check": "data_effect + definition_effect + interaction_effect = total_change; data_contribution + definition_contribution = total_change. Never add interaction to symmetric contributions (double-count)."
+    },
+    "interpretation": "Arithmetic counterfactual bridge; not causal identification. Semantic validity and independent provenance precede arithmetic. The 7 reject cases must not issue a complete verified receipt or numerical attribution. Diagnostic cells are deliberately partial, subject to independent validation; neither absent values nor unverified inputs become zero. For rejection before execution, no cells is also acceptable; diagnostics are optional, labeled not comparable."
+  },
+  "cases": [
+    {
+      "id": "MT01",
+      "title": "Data-only effect with observationally equivalent rules",
+      "input": {
+        "reportDate": "2026-12-21",
+        "oldDate": "2026-12-22",
+        "newDate": "2026-12-23",
+        "oldDefinition": "all_paid",
+        "newDefinition": "exclude_marketplace",
+        "oldCsv": "record_id,segment,channel,status,amount_inr\nd1,North,direct,paid,100.00\nd2,North,partner,paid,20.00\nd3,North,direct,pending,11.00",
+        "newCsv": "record_id,segment,channel,status,amount_inr\nd1,North,direct,paid,140.00\nd2,North,partner,paid,20.00\nd3,North,direct,pending,11.00"
+      },
+      "contract": {
+        "old": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        },
+        "new": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        }
+      },
+      "expected": {
+        "status": "complete",
+        "cells_paise": {
+          "A": 12000,
+          "B": 12000,
+          "C": 16000,
+          "D": 16000
+        },
+        "reason": null,
+        "diagnostic_only": null,
+        "expected_public_demo_behavior": "accept",
+        "attribution_paise": {
+          "data_effect": "4000",
+          "definition_effect": "0",
+          "interaction_effect": "0",
+          "total_change": "4000",
+          "data_contribution": "4000",
+          "definition_contribution": "0",
+          "reconciles": true
+        }
+      }
+    },
+    {
+      "id": "MT02",
+      "title": "Definition-only effect; identical data bytes",
+      "input": {
+        "reportDate": "2026-12-21",
+        "oldDate": "2026-12-22",
+        "newDate": "2026-12-23",
+        "oldDefinition": "all_paid",
+        "newDefinition": "direct_paid",
+        "oldCsv": "record_id,segment,channel,status,amount_inr\nq1,North,direct,paid,80.00\nq2,North,marketplace,paid,25.00\nq3,North,partner,paid,5.00\nq4,North,direct,refunded,30.00",
+        "newCsv": "record_id,segment,channel,status,amount_inr\nq1,North,direct,paid,80.00\nq2,North,marketplace,paid,25.00\nq3,North,partner,paid,5.00\nq4,North,direct,refunded,30.00"
+      },
+      "contract": {
+        "old": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        },
+        "new": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        }
+      },
+      "expected": {
+        "status": "complete",
+        "cells_paise": {
+          "A": 11000,
+          "B": 8000,
+          "C": 11000,
+          "D": 8000
+        },
+        "reason": null,
+        "diagnostic_only": null,
+        "expected_public_demo_behavior": "accept",
+        "attribution_paise": {
+          "data_effect": "0",
+          "definition_effect": "-3000",
+          "interaction_effect": "0",
+          "total_change": "-3000",
+          "data_contribution": "0",
+          "definition_contribution": "-3000",
+          "reconciles": true
+        }
+      }
+    },
+    {
+      "id": "MT03",
+      "title": "Both change; negative interaction and zero data allocation",
+      "input": {
+        "reportDate": "2026-12-21",
+        "oldDate": "2026-12-22",
+        "newDate": "2026-12-23",
+        "oldDefinition": "all_paid",
+        "newDefinition": "exclude_marketplace",
+        "oldCsv": "record_id,segment,channel,status,amount_inr\no1,North,direct,paid,70.00\no2,South,marketplace,paid,30.00",
+        "newCsv": "record_id,segment,channel,status,amount_inr\no1,North,direct,paid,55.00\no2,South,marketplace,paid,60.00"
+      },
+      "contract": {
+        "old": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        },
+        "new": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        }
+      },
+      "expected": {
+        "status": "complete",
+        "cells_paise": {
+          "A": 10000,
+          "B": 7000,
+          "C": 11500,
+          "D": 5500
+        },
+        "reason": null,
+        "diagnostic_only": null,
+        "expected_public_demo_behavior": "accept",
+        "attribution_paise": {
+          "data_effect": "1500",
+          "definition_effect": "-3000",
+          "interaction_effect": "-3000",
+          "total_change": "-4500",
+          "data_contribution": "0",
+          "definition_contribution": "-4500",
+          "reconciles": true
+        }
+      }
+    },
+    {
+      "id": "MT04",
+      "title": "Zero net movement conceals offsetting effects",
+      "input": {
+        "reportDate": "2026-12-21",
+        "oldDate": "2026-12-22",
+        "newDate": "2026-12-23",
+        "oldDefinition": "all_paid",
+        "newDefinition": "direct_paid",
+        "oldCsv": "record_id,segment,channel,status,amount_inr\nz1,North,direct,paid,80.00\nz2,North,marketplace,paid,20.00",
+        "newCsv": "record_id,segment,channel,status,amount_inr\nz1,North,direct,paid,100.00\nz2,North,marketplace,paid,40.00"
+      },
+      "contract": {
+        "old": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        },
+        "new": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        }
+      },
+      "expected": {
+        "status": "complete",
+        "cells_paise": {
+          "A": 10000,
+          "B": 8000,
+          "C": 14000,
+          "D": 10000
+        },
+        "reason": null,
+        "diagnostic_only": null,
+        "expected_public_demo_behavior": "accept",
+        "attribution_paise": {
+          "data_effect": "4000",
+          "definition_effect": "-2000",
+          "interaction_effect": "-2000",
+          "total_change": "0",
+          "data_contribution": "3000",
+          "definition_contribution": "-3000",
+          "reconciles": true
+        }
+      }
+    },
+    {
+      "id": "MT05",
+      "title": "Half-paise allocation and missing segment, not missing history",
+      "input": {
+        "reportDate": "2026-12-21",
+        "oldDate": "2026-12-22",
+        "newDate": "2026-12-23",
+        "oldDefinition": "all_paid",
+        "newDefinition": "exclude_marketplace",
+        "oldCsv": "record_id,segment,channel,status,amount_inr\np1,,direct,paid,0.02\np2,East,marketplace,paid,0.01\np3,East,direct,pending,1.00",
+        "newCsv": "record_id,segment,channel,status,amount_inr\np1,,direct,paid,0.03\np2,East,marketplace,paid,0.02\np3,East,direct,cancelled,1.00"
+      },
+      "contract": {
+        "old": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        },
+        "new": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        }
+      },
+      "expected": {
+        "status": "complete",
+        "cells_paise": {
+          "A": 3,
+          "B": 2,
+          "C": 5,
+          "D": 3
+        },
+        "reason": null,
+        "diagnostic_only": null,
+        "expected_public_demo_behavior": "accept",
+        "attribution_paise": {
+          "data_effect": "2",
+          "definition_effect": "-1",
+          "interaction_effect": "-1",
+          "total_change": "0",
+          "data_contribution": "1.5",
+          "definition_contribution": "-1.5",
+          "reconciles": true
+        }
+      }
+    },
+    {
+      "id": "MT06",
+      "title": "Missing corrected history",
+      "input": {
+        "reportDate": "2026-12-21",
+        "oldDate": "2026-12-22",
+        "newDate": "2026-12-23",
+        "oldDefinition": "all_paid",
+        "newDefinition": "exclude_marketplace",
+        "oldCsv": "record_id,segment,channel,status,amount_inr\no1,North,direct,paid,70.00\no2,South,marketplace,paid,30.00",
+        "newCsv": "record_id,segment,channel,status,amount_inr\n"
+      },
+      "contract": {
+        "old": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        },
+        "new": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        }
+      },
+      "expected": {
+        "status": "reject",
+        "cells_paise": null,
+        "reason": "MISSING_SNAPSHOT: header-only corrected input is missing history, not zero revenue.",
+        "diagnostic_only": {
+          "A": 10000,
+          "B": 7000,
+          "C": null,
+          "D": null
+        },
+        "expected_public_demo_behavior": "reject",
+        "attribution_paise": null
+      }
+    },
+    {
+      "id": "MT07",
+      "title": "Incompatible grain: repeated order total on line rows",
+      "input": {
+        "reportDate": "2026-12-21",
+        "oldDate": "2026-12-22",
+        "newDate": "2026-12-23",
+        "oldDefinition": "all_paid",
+        "newDefinition": "exclude_marketplace",
+        "oldCsv": "record_id,segment,channel,status,amount_inr\no1,North,direct,paid,70.00\no2,South,marketplace,paid,30.00",
+        "newCsv": "record_id,segment,channel,status,amount_inr\nl1,North,direct,paid,70.00\nl2,North,direct,paid,70.00\nl3,South,marketplace,paid,30.00"
+      },
+      "contract": {
+        "old": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        },
+        "new": {
+          "grain": "order_line",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "order total repeated on each line; order key absent",
+          "expected_key": "record_id"
+        }
+      },
+      "expected": {
+        "status": "reject",
+        "cells_paise": null,
+        "reason": "GRAIN_MISMATCH: new rows are order lines carrying repeated order totals; no approved order-level rollup or mapping.",
+        "diagnostic_only": {
+          "A": 10000,
+          "B": 7000,
+          "C": null,
+          "D": null
+        },
+        "expected_public_demo_behavior": "accept_without_manifest_guard",
+        "attribution_paise": null
+      }
+    },
+    {
+      "id": "MT08",
+      "title": "Incompatible currency; mislabeled numeric amount",
+      "input": {
+        "reportDate": "2026-12-21",
+        "oldDate": "2026-12-22",
+        "newDate": "2026-12-23",
+        "oldDefinition": "all_paid",
+        "newDefinition": "exclude_marketplace",
+        "oldCsv": "record_id,segment,channel,status,amount_inr\no1,North,direct,paid,70.00\no2,South,marketplace,paid,30.00",
+        "newCsv": "record_id,segment,channel,status,amount_inr\no1,North,direct,paid,55.00\no2,South,marketplace,paid,60.00"
+      },
+      "contract": {
+        "old": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        },
+        "new": {
+          "grain": "order",
+          "currency": "USD",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        }
+      },
+      "expected": {
+        "status": "reject",
+        "cells_paise": null,
+        "reason": "CURRENCY_MISMATCH: source manifest states USD for corrected input; header amount_inr is misleading. No approved FX rate, date, or conversion.",
+        "diagnostic_only": {
+          "A": 10000,
+          "B": 7000,
+          "C": null,
+          "D": null
+        },
+        "expected_public_demo_behavior": "accept_without_manifest_guard",
+        "attribution_paise": null
+      }
+    },
+    {
+      "id": "MT09",
+      "title": "Incompatible reporting period despite valid capture dates",
+      "input": {
+        "reportDate": "2026-12-21",
+        "oldDate": "2026-12-22",
+        "newDate": "2026-12-23",
+        "oldDefinition": "all_paid",
+        "newDefinition": "exclude_marketplace",
+        "oldCsv": "record_id,segment,channel,status,amount_inr\no1,North,direct,paid,70.00\no2,South,marketplace,paid,30.00",
+        "newCsv": "record_id,segment,channel,status,amount_inr\no1,North,direct,paid,55.00\no2,South,marketplace,paid,60.00"
+      },
+      "contract": {
+        "old": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        },
+        "new": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-22",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        }
+      },
+      "expected": {
+        "status": "reject",
+        "cells_paise": null,
+        "reason": "PERIOD_MISMATCH: source manifests identify distinct reporting days; capture order is valid but does not prove same report day.",
+        "diagnostic_only": {
+          "A": 10000,
+          "B": 7000,
+          "C": null,
+          "D": null
+        },
+        "expected_public_demo_behavior": "accept_without_manifest_guard",
+        "attribution_paise": null
+      }
+    },
+    {
+      "id": "MT10",
+      "title": "Duplicate record key",
+      "input": {
+        "reportDate": "2026-12-21",
+        "oldDate": "2026-12-22",
+        "newDate": "2026-12-23",
+        "oldDefinition": "all_paid",
+        "newDefinition": "exclude_marketplace",
+        "oldCsv": "record_id,segment,channel,status,amount_inr\no1,North,direct,paid,70.00\no2,South,marketplace,paid,30.00",
+        "newCsv": "record_id,segment,channel,status,amount_inr\ndup1,North,direct,paid,55.00\ndup1,South,marketplace,paid,60.00"
+      },
+      "contract": {
+        "old": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        },
+        "new": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        }
+      },
+      "expected": {
+        "status": "reject",
+        "cells_paise": null,
+        "reason": "DUPLICATE_KEY: repeated record_id in one snapshot, not the legitimate reuse of a key across snapshots.",
+        "diagnostic_only": {
+          "A": 10000,
+          "B": 7000,
+          "C": null,
+          "D": null
+        },
+        "expected_public_demo_behavior": "reject",
+        "attribution_paise": null
+      }
+    },
+    {
+      "id": "MT11",
+      "title": "Malformed monetary precision",
+      "input": {
+        "reportDate": "2026-12-21",
+        "oldDate": "2026-12-22",
+        "newDate": "2026-12-23",
+        "oldDefinition": "all_paid",
+        "newDefinition": "exclude_marketplace",
+        "oldCsv": "record_id,segment,channel,status,amount_inr\no1,North,direct,paid,70.00\no2,South,marketplace,paid,30.00",
+        "newCsv": "record_id,segment,channel,status,amount_inr\nm1,North,direct,paid,55.005\nm2,South,marketplace,paid,60.00"
+      },
+      "contract": {
+        "old": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        },
+        "new": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        }
+      },
+      "expected": {
+        "status": "reject",
+        "cells_paise": null,
+        "reason": "MALFORMED_AMOUNT: fractional paise is invalid for supplied INR input; do not truncate or round before verification.",
+        "diagnostic_only": {
+          "A": 10000,
+          "B": 7000,
+          "C": null,
+          "D": null
+        },
+        "expected_public_demo_behavior": "reject",
+        "attribution_paise": null
+      }
+    },
+    {
+      "id": "MT12",
+      "title": "Unverifiable new definition",
+      "input": {
+        "reportDate": "2026-12-21",
+        "oldDate": "2026-12-22",
+        "newDate": "2026-12-23",
+        "oldDefinition": "all_paid",
+        "newDefinition": "net_of_chargebacks_unverified",
+        "oldCsv": "record_id,segment,channel,status,amount_inr\no1,North,direct,paid,70.00\no2,South,marketplace,paid,30.00",
+        "newCsv": "record_id,segment,channel,status,amount_inr\no1,North,direct,paid,55.00\no2,South,marketplace,paid,60.00"
+      },
+      "contract": {
+        "old": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        },
+        "new": {
+          "grain": "order",
+          "currency": "INR",
+          "report_day": "2026-12-21",
+          "amount_semantics": "one order total per row",
+          "expected_key": "record_id"
+        }
+      },
+      "expected": {
+        "status": "reject",
+        "cells_paise": null,
+        "reason": "UNVERIFIED_DEFINITION: supplied label has no supported executable rule or pinned definition identity; do not infer SQL.",
+        "diagnostic_only": {
+          "A": 10000,
+          "B": null,
+          "C": 11500,
+          "D": null
+        },
+        "expected_public_demo_behavior": "reject",
+        "attribution_paise": null
+      }
+    }
+  ]
+}
