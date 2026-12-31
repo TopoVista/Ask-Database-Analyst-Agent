@@ -16,6 +16,8 @@ import {
   createObservationSchedule,
   deactivateObservationSchedule,
   getReplayWorkspace,
+  getDailyMetricInbox,
+  type DailyMetricEntry,
   listObservationSchedules,
   listWatchObservations,
   type MetricWatchPolicy,
@@ -23,6 +25,8 @@ import {
 import { useLayoutEffect, useRef, useState } from "react";
 import {buildWatchActionDraft,type WatchActionDraft} from "@/lib/watchFollowup";
 import WatchFollowupDraft from "./WatchFollowupDraft";
+import DailyMetricInbox from "./DailyMetricInbox";
+import Link from "next/link";
 
 const interval = (seconds: number) =>
   seconds % 86400 === 0
@@ -92,8 +96,9 @@ function OwnerObservations({ownerId, getToken, isOwnerCurrent}: {
     queryKey: ["metrictrace", "replay-workspace", "observations", ownerId],
     queryFn: () => scopedRequest(getReplayWorkspace),
     retry: false,
+    refetchOnWindowFocus: true,
   });
-  const workspaceId = workspace.data?.workspace_id;
+  const workspaceId = workspace.isSuccess ? workspace.data?.workspace_id : undefined;
   const currentWorkspace = useRef<string | undefined>(undefined);
   currentWorkspace.current = workspaceId;
   const requireWorkspace = () => {
@@ -109,13 +114,25 @@ function OwnerObservations({ownerId, getToken, isOwnerCurrent}: {
       workspaceId,
     ],
     queryFn: () => scopedRequest(token => listObservationSchedules(requireWorkspace(), token)),
-    enabled: Boolean(workspaceId),
+    enabled: Boolean(workspaceId && workspace.isSuccess && !workspace.isFetching),
     retry: false,
+  });
+  const dailyInbox = useQuery({
+    queryKey: ["metrictrace", "daily-metric-inbox", ownerId, workspaceId],
+    queryFn: () => scopedRequest(async token => {
+      const id = requireWorkspace();
+      const result = await getDailyMetricInbox(id, token);
+      requireWorkspace();
+      return result;
+    }),
+    enabled: Boolean(workspaceId && workspace.isSuccess && !workspace.isFetching),
+    retry: false,
+    refetchOnWindowFocus: true,
   });
   const observations = useQuery({
     queryKey: ["metrictrace", "watch-observations", ownerId, workspaceId, history?.definitionId],
     queryFn: () => scopedRequest(token => listWatchObservations(requireWorkspace(), history!.definitionId, token)),
-    enabled: Boolean(workspaceId && history?.definitionId),
+    enabled: Boolean(workspaceId && workspace.isSuccess && !workspace.isFetching && schedules.isSuccess && !schedules.isFetching && history?.definitionId),
     retry: false,
   });
   const refreshSchedules = () => {
@@ -123,6 +140,7 @@ function OwnerObservations({ownerId, getToken, isOwnerCurrent}: {
     queryClient.invalidateQueries({
       queryKey: ["metrictrace", "observation-schedules", ownerId, workspaceId],
     });
+    queryClient.invalidateQueries({queryKey:["metrictrace","daily-metric-inbox",ownerId,workspaceId]});
     queryClient.invalidateQueries({
       queryKey: ["metrictrace", "watch-observations", ownerId, workspaceId],
     });
@@ -136,7 +154,7 @@ function OwnerObservations({ownerId, getToken, isOwnerCurrent}: {
   const create = useMutation({
     mutationFn: () => scopedRequest(token => {
       const id = requireWorkspace();
-      const options = workspace.data?.options;
+      const options = workspace.isSuccess ? workspace.data?.options : undefined;
       if (!options?.metric_definitions.some(d => d.id === definitionId) ||
           !options?.dataset_versions.some(v => v.source_id === sourceId)) {
         throw new Error("Choose a definition and source in the current workspace.");
@@ -151,7 +169,7 @@ function OwnerObservations({ownerId, getToken, isOwnerCurrent}: {
     }),
     onSuccess: refreshSchedules,
   });
-  const options = workspace.data?.options;
+  const options = workspace.isSuccess ? workspace.data?.options : undefined;
   const historyRows = observations.data?.observations.filter((row) => row.schedule_id === history?.scheduleId) ?? [];
   const actionDrafts=new Map<string,WatchActionDraft>();
   const selectedSchedule=schedules.data?.schedules.find(s=>s.id===history?.scheduleId);
@@ -161,6 +179,13 @@ function OwnerObservations({ownerId, getToken, isOwnerCurrent}: {
   const currentDrafts=useRef(actionDrafts);currentDrafts.current=actionDrafts;
   const currentDraft=(id:string,revision:string)=>active()&&currentWorkspace.current===workspaceId&&currentDrafts.current.get(id)?.revision===revision;
 
+  const reviewEvidence = (entry: DailyMetricEntry) => {
+    if (!active() || !workspaceId || currentWorkspace.current!==workspaceId) return;
+    if (dailyInbox.isError || dailyInbox.isFetching || workspace.isFetching || !workspace.isSuccess || !dailyInbox.data?.entries.some(s=>s.schedule_id===entry.schedule_id && s.definition_id===entry.definition_id)) return;
+    setHistory({definitionId:entry.definition_id,scheduleId:entry.schedule_id});
+    setOpenDraftRevision("");
+    window.setTimeout(()=>document.getElementById("observation-evidence")?.focus(),0);
+  };
   const receiptLabels: Record<string, string> = {
     threshold_breached: "Threshold breached",
     within_threshold: "Within threshold",
@@ -169,34 +194,56 @@ function OwnerObservations({ownerId, getToken, isOwnerCurrent}: {
     duplicate_snapshot: "Snapshot already evaluated",
     disabled: "Watch disabled",
   };
+  if (!workspace.isSuccess || workspace.isFetching) {
+    return <section className="mx-auto max-w-7xl px-4 py-6 md:px-6 lg:px-8"><Card><CardHeader>
+      <CardTitle>Daily metric workspace</CardTitle><CardDescription>{workspace.isError?"Workspace access could not be verified. Private evidence is hidden.":"Verifying current workspace access…"}</CardDescription>
+      {workspace.isError&&<Button variant="outline" onClick={()=>void workspace.refetch()}>Retry workspace access</Button>}
+    </CardHeader></Card></section>;
+  }
   return (
-    <section className="space-y-6">
+    <section className="mx-auto max-w-7xl space-y-6 px-4 py-6 md:px-6 lg:px-8">
       <Card>
         <CardHeader className="flex-row items-start justify-between gap-4">
           <div>
             <Badge className="w-fit border-accent/20 bg-accent/10 text-accent">
-              Explicit, durable schedules
+              Saved daily metric checks
             </Badge>
             <CardTitle className="mt-3 text-3xl">
-              Observation Schedules
+              Daily metric workspace
             </CardTitle>
             <CardDescription>
-              Schedules evaluate owned metric definitions against the latest
-              ready immutable dataset version. Optional watches create evidence-backed
-              drafts only. No external email or calendar event is sent.
+              Start from the numbers your team relies on. Save recurring checks, review exceptions against frozen evidence, compare definitions, and prepare an internal handoff. Nothing is published or sent automatically.
             </CardDescription>
           </div>
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void schedules.refetch()}
+            onClick={() => { void workspace.refetch(); void schedules.refetch(); void dailyInbox.refetch(); }}
           >
             <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
             Refresh
           </Button>
         </CardHeader>
       </Card>
-      <Card>
+      <DailyMetricInbox
+        data={workspace.isSuccess&&!dailyInbox.isError&&!dailyInbox.isFetching?dailyInbox.data:undefined}
+        loading={workspace.isLoading||dailyInbox.isLoading||dailyInbox.isFetching}
+        unavailable={workspace.isError||dailyInbox.isError}
+        fetching={workspace.isFetching||dailyInbox.isFetching}
+        checkedAt={dailyInbox.dataUpdatedAt}
+        onRefresh={()=>{void workspace.refetch();if(workspaceId){void dailyInbox.refetch();void schedules.refetch();}}}
+        onReview={reviewEvidence}
+      />
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-border py-3 text-sm">
+        <span className="text-xs font-semibold text-muted-fg">WORKFLOW</span>
+        <Link href="/sources" className="text-accent underline underline-offset-4">Capture source</Link>
+        <Link href="/contracts" className="text-accent underline underline-offset-4">Data contracts</Link>
+        <Link href="/replay" className="text-accent underline underline-offset-4">Compare reported numbers</Link>
+        <Link href="/decision-receipts" className="text-accent underline underline-offset-4">Verified receipts</Link>
+      </div>
+      <details className="group">
+        <summary className="cursor-pointer rounded-[4px] border border-border bg-panel p-4 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">02 / Configure a saved metric check</summary>
+      <Card className="mt-2">
         <CardHeader>
           <CardTitle className="text-base">Create schedule</CardTitle>
         </CardHeader>
@@ -291,7 +338,9 @@ function OwnerObservations({ownerId, getToken, isOwnerCurrent}: {
           )}
         </CardContent>
       </Card>
+      </details>
       <Card>
+        <CardHeader><CardTitle>Saved schedules</CardTitle><CardDescription>Manage existing cadence and absolute level rules. No duplicate schedule is created for the same metric and source.</CardDescription></CardHeader>
         <CardContent className="py-5">
           {schedules.isLoading ? (
             <p className="text-sm text-muted-fg">
@@ -352,10 +401,10 @@ function OwnerObservations({ownerId, getToken, isOwnerCurrent}: {
           )}
         </CardContent>
       </Card>
-      {history && (
+      {history && schedules.isSuccess && !schedules.isFetching && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Observation evidence</CardTitle>
+            <h2 id="observation-evidence" tabIndex={-1} className="text-base font-semibold">03 / Observation evidence</h2>
             <CardDescription>Up to 50 latest records for the selected definition; filtered to this schedule. Drafts have not been sent.</CardDescription>
             <Button size="sm" variant="outline" onClick={() => void observations.refetch()}>Refresh evidence</Button>
           </CardHeader>

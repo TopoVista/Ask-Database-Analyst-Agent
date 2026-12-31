@@ -11,7 +11,7 @@ from sqlalchemy import select
 from app.dependencies import get_current_user, get_db
 from app.schemas.auth import AuthenticatedUser
 from app.infrastructure.capture import CaptureTable, SnapshotCaptureError
-from app.models.metrictrace import DurableJob, ReplayCell, ReplayJob
+from app.models.metrictrace import DurableJob, ReplayCell, ReplayJob, MetricDefinition, Metric, DatasetVersion, MetricSource
 from app.schemas.metrictrace import CdcIngestRequest, ContractCreateRequest, ContractEvaluateRequest, DatasetDiffRequest, IncidentCreateRequest, IncidentNotificationTargetCreateRequest, IncidentTransitionRequest, InvestigationPlanRequest, JoinAuditRequest, MetricLineageSnapshotRequest, MetricObservationScheduleCreateRequest, MetricPromotionRequest, PostgresDiscoveryRequest, PostgresSourceCreate, RegressionPolicyCreateRequest, ReplayRequest, ShadowExecutionRequest, SqlRegressionRequest, StaticLineageRequest
 from metrictrace_sdk.lineage import LineageError
 from metrictrace_sdk.dataset_diff import DatasetDiffError
@@ -254,6 +254,21 @@ async def deactivate_metric_observation_schedule(
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     return MetricTraceService._observation_schedule_read(schedule)
+
+
+@router.get("/daily-metric-inbox")
+async def daily_metric_inbox(
+    workspace_id: UUID,
+    limit: int = Query(default=50, ge=1, le=100),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db=Depends(get_db),
+):
+    """Read bounded saved checks and exact retained observation state."""
+    user = await ensure_user(db, current_user)
+    try:
+        return await MetricTraceService(db).daily_metric_inbox_for_user(user, workspace_id, limit)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
 @router.get("/system-health")
@@ -716,17 +731,28 @@ async def get_replay(replay_id: UUID, current_user: AuthenticatedUser = Depends(
     replay = await db.get(ReplayJob, replay_id)
     if not replay:
         raise HTTPException(status_code=404, detail="Replay not found")
-    await service._owned_workspace(user, replay.workspace_id)
+    try:
+        await service._owned_workspace(user, replay.workspace_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Replay not found") from exc
     rows = list(
         (
             await db.execute(
-                select(ReplayCell, DurableJob)
+                select(ReplayCell, DurableJob, MetricDefinition, DatasetVersion)
                 .outerjoin(DurableJob, ReplayCell.durable_job_id == DurableJob.id)
-                .where(ReplayCell.replay_job_id == replay.id)
+                .join(MetricDefinition, ReplayCell.definition_id == MetricDefinition.id)
+                .join(Metric, MetricDefinition.metric_id == Metric.id)
+                .join(DatasetVersion, ReplayCell.dataset_version_id == DatasetVersion.id)
+                .join(MetricSource, DatasetVersion.source_id == MetricSource.id)
+                .where(ReplayCell.replay_job_id == replay.id,
+                       Metric.workspace_id == replay.workspace_id,
+                       MetricSource.workspace_id == replay.workspace_id)
                 .order_by(ReplayCell.label)
             )
         ).all()
     )
+    if len(rows) != 4:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Replay evidence is incomplete or unavailable")
     return {
         "replay_id": str(replay.id),
         "status": replay.status,
@@ -737,12 +763,18 @@ async def get_replay(replay_id: UUID, current_user: AuthenticatedUser = Depends(
                 "label": cell.label,
                 "status": cell.status,
                 "result_inr": cell.result_text,
+                "dataset_version_id": str(cell.dataset_version_id),
+                "definition_id": str(cell.definition_id),
+                "content_hash": version.content_hash,
+                "sql_hash": definition.normalized_sql_hash,
+                "unit": definition.unit,
+                "currency": definition.currency,
                 "error": cell.error,
                 "duration_ms": cell.duration_ms,
                 "job_id": str(cell.durable_job_id) if cell.durable_job_id else None,
                 "retryable": durable is not None and durable.status == "RETRY_WAIT",
             }
-            for cell, durable in rows
+            for cell, durable, definition, version in rows
         ],
     }
 

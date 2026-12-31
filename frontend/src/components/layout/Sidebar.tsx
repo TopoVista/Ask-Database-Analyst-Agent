@@ -39,6 +39,15 @@ export const NAV_GROUPS: NavGroup[] = [
     tagline: "Business investigations & history",
     defaultOpen: true,
     items: [
+      {
+        href: "/observations",
+        label: "Daily metric workspace",
+        icon: CalendarClock,
+        color: "green",
+        tagline: "Saved checks and exceptions",
+        what: "Review saved checks and retained evidence, configure schedules and prepare follow-up drafts.",
+        example: "Confirm the weekly revenue observation is still active",
+      },
       { href: "/planner", label: "Order planner", icon: GitCompareArrows, color: "green", tagline: "Allocate confirmed supply", what: "Build a local proposed order allocation plan from finite lots and eligible lanes.", example: "Review fulfillment after a delayed supply receipt" },
       {
         href: "/system-health",
@@ -49,15 +58,7 @@ export const NAV_GROUPS: NavGroup[] = [
         what: "See authorized workspace queue aggregates, including pending, running, and failed jobs without exposing job payloads.",
         example: "Check whether a queued snapshot is progressing",
       },
-      {
-        href: "/observations",
-        label: "Observation Schedules",
-        icon: CalendarClock,
-        color: "green",
-        tagline: "Review ongoing metric checks",
-        what: "Review and disable authorized recurring metric observation schedules.",
-        example: "Confirm the weekly revenue observation is still active",
-      },
+
       {
         href: "/dashboard",
         label: "New investigation",

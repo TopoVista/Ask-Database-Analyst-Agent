@@ -335,7 +335,7 @@ export async function runMetricTraceDemo(token?: string | null) {
 
 export interface ReplayOptions {
   dataset_versions: Array<{ id: string; source_id: string; source_name: string; connection_id?: string | null; captured_at: string; content_hash: string }>;
-  metric_definitions: Array<{ id: string; metric_id: string; metric_name: string; version: string; sql_hash: string }>;
+  metric_definitions: Array<{ id: string; metric_id: string; metric_name: string; version: string; sql_hash: string; unit?:string; currency?:string|null }>;
 }
 
 export interface ReplayWorkspace {
@@ -369,6 +369,21 @@ export async function listWatchObservations(workspaceId: string, definitionId: s
   return apiFetch<{ observations: WatchObservation[] }>(`/api/v1/metrictrace/observations?workspace_id=${encodeURIComponent(workspaceId)}&definition_id=${encodeURIComponent(definitionId)}&limit=50`, token);
 }
 export interface ObservationSchedule { id: string; workspace_id: string; definition_id: string; source_id: string; interval_seconds: number; alert_policy?: MetricWatchPolicy | null; is_active: boolean; last_enqueued_at: string | null; created_at: string; updated_at: string; }
+export interface DailyMetricAttempt {
+  id: string; dataset_version_id: string; status: string; result: string | null; created_at: string;
+  watch_status: string | null; operator: string | null; threshold: string | null; snapshot_at: string | null;
+}
+export interface DailyMetricEntry {
+  schedule_id: string; definition_id: string; source_id: string; metric_name: string;
+  definition_version: string; unit: string; currency: string | null; source_name: string;
+  interval_seconds: number; policy: MetricWatchPolicy | null; last_enqueued_at: string | null;
+  latest_ready_version_id: string | null; latest_attempt: DailyMetricAttempt | null;
+  latest_substantive: DailyMetricAttempt | null; attempt_window_full: boolean;
+}
+export interface DailyMetricInbox { entries: DailyMetricEntry[]; has_more: boolean; recent_attempt_limit: number }
+export async function getDailyMetricInbox(workspaceId: string, token?: string | null) {
+  return apiFetch<DailyMetricInbox>(`/api/v1/metrictrace/daily-metric-inbox?workspace_id=${encodeURIComponent(workspaceId)}&limit=50`, token);
+}
 export async function listObservationSchedules(workspaceId: string, token?: string | null) { return apiFetch<{ schedules: ObservationSchedule[] }>(`/api/v1/metrictrace/observation-schedules?workspace_id=${encodeURIComponent(workspaceId)}`, token); }
 export async function createObservationSchedule(input: { workspace_id: string; definition_id: string; source_id: string; interval_seconds: number; alert_policy?: MetricWatchPolicy }, token?: string | null) { return apiFetch<ObservationSchedule>("/api/v1/metrictrace/observation-schedules", token, { method: "POST", body: JSON.stringify(input) }); }
 export async function deactivateObservationSchedule(workspaceId: string, scheduleId: string, token?: string | null) { return apiFetch<ObservationSchedule>(`/api/v1/metrictrace/observation-schedules/${encodeURIComponent(scheduleId)}?workspace_id=${encodeURIComponent(workspaceId)}`, token, { method: "DELETE" }); }
@@ -381,7 +396,7 @@ export interface ReplayStatus {
   replay_id: string;
   status: string;
   attribution: MetricTraceDemoResult["attribution"];
-  cells: Array<Omit<MetricTraceReplayCell, "status"> & { id: string; status: string; duration_ms: number; job_id: string | null; retryable: boolean }>;
+  cells: Array<Omit<MetricTraceReplayCell, "status"> & { id: string; status: string; duration_ms: number; job_id: string | null; retryable: boolean; dataset_version_id?:string; definition_id?:string; content_hash?:string; sql_hash?:string; unit?:string; currency?:string|null }>;
 }
 
 export async function submitReplay(

@@ -2010,7 +2010,8 @@ class MetricTraceService:
             ],
             "metric_definitions": [
                 {"id": str(definition.id), "metric_id": str(metric.id), "metric_name": metric.name,
-                 "version": str(definition.version), "sql_hash": definition.normalized_sql_hash}
+                 "version": str(definition.version), "sql_hash": definition.normalized_sql_hash,
+                 "unit": definition.unit, "currency": definition.currency}
                 for definition, metric in definitions
             ],
         }
@@ -2066,6 +2067,151 @@ class MetricTraceService:
             }
             for item in observations
         ]
+
+    async def daily_metric_inbox_for_user(
+        self, user: User, workspace_id: UUID, limit: int = 50
+    ) -> dict[str, Any]:
+        """Bounded, evidence-only daily inbox; does not evaluate or mutate a watch.
+
+        Keep the latest attempt and latest non-duplicate attempt separate. A
+        repeated snapshot must not hide a prior material breach, and an
+        incomplete bounded window must not imply that nothing needs review.
+        """
+        workspace = await self._owned_workspace(user, workspace_id)
+        schedules = (
+            await self.db.execute(
+                select(MetricObservationSchedule, Metric.name, MetricDefinition.version,
+                       MetricDefinition.unit, MetricDefinition.currency, MetricSource.name)
+                .join(MetricDefinition, MetricDefinition.id == MetricObservationSchedule.definition_id)
+                .join(Metric, Metric.id == MetricDefinition.metric_id)
+                .join(MetricSource, MetricSource.id == MetricObservationSchedule.source_id)
+                .where(
+                    MetricObservationSchedule.workspace_id == workspace.id,
+                    Metric.workspace_id == workspace.id,
+                    MetricSource.workspace_id == workspace.id,
+                    MetricObservationSchedule.is_active.is_(True),
+                )
+                .order_by(MetricObservationSchedule.created_at.desc(), MetricObservationSchedule.id.desc())
+                .limit(limit + 1)
+            )
+        ).all()
+        has_more = len(schedules) > limit
+        schedules = schedules[:limit]
+        if not schedules:
+            return {"entries": [], "has_more": has_more, "recent_attempt_limit": 12}
+        schedule_ids = [row[0].id for row in schedules]
+        source_ids = list({row[0].source_id for row in schedules})
+
+        # Select only scoped rows and rank by deterministic creation/id order.
+        # Two set-based queries rather than one browser request per schedule.
+        ranked_attempts = (
+            select(
+                MetricObservation.id.label("observation_id"),
+                func.row_number().over(
+                    partition_by=MetricObservation.schedule_id,
+                    order_by=(MetricObservation.created_at.desc(), MetricObservation.id.desc()),
+                ).label("position"),
+            )
+            .join(MetricObservationSchedule, MetricObservationSchedule.id == MetricObservation.schedule_id)
+            .join(DatasetVersion, DatasetVersion.id == MetricObservation.dataset_version_id)
+            .where(
+                MetricObservation.schedule_id.in_(schedule_ids),
+                MetricObservationSchedule.workspace_id == workspace.id,
+                MetricObservation.definition_id == MetricObservationSchedule.definition_id,
+                DatasetVersion.source_id == MetricObservationSchedule.source_id,
+            )
+            .subquery()
+        )
+        attempts = (
+            await self.db.execute(
+                select(MetricObservation)
+                .join(ranked_attempts, ranked_attempts.c.observation_id == MetricObservation.id)
+                .where(ranked_attempts.c.position <= 12)
+                .order_by(MetricObservation.schedule_id, ranked_attempts.c.position)
+            )
+        ).scalars().all()
+        attempts_by_schedule: dict[UUID, list[MetricObservation]] = {}
+        for attempt in attempts:
+            attempts_by_schedule.setdefault(attempt.schedule_id, []).append(attempt)
+
+        ranked_versions = (
+            select(
+                DatasetVersion.id.label("version_id"),
+                func.row_number().over(
+                    partition_by=DatasetVersion.source_id,
+                    order_by=(DatasetVersion.captured_at.desc(), DatasetVersion.id.desc()),
+                ).label("position"),
+            )
+            .where(DatasetVersion.source_id.in_(source_ids), DatasetVersion.status == "ready")
+            .subquery()
+        )
+        latest_versions = (
+            await self.db.execute(
+                select(DatasetVersion)
+                .join(ranked_versions, ranked_versions.c.version_id == DatasetVersion.id)
+                .where(ranked_versions.c.position == 1)
+            )
+        ).scalars().all()
+        versions_by_source = {version.source_id: version for version in latest_versions}
+
+        def iso_utc(value: datetime | str | None) -> str | None:
+            if value is None:
+                return None
+            try:
+                moment = datetime.fromisoformat(value) if isinstance(value, str) else value
+                if not isinstance(moment, datetime):
+                    return None
+                return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).isoformat()
+            except (ValueError, TypeError):
+                return None
+
+        def attempt_summary(item: MetricObservation) -> dict[str, Any]:
+            receipt = next(
+                (warning for warning in item.warnings or []
+                 if isinstance(warning, dict) and warning.get("code") == "proactive_watch"),
+                {},
+            )
+            evidence = receipt.get("evidence") or {}
+            return {
+                "id": str(item.id),
+                "dataset_version_id": str(item.dataset_version_id),
+                "status": item.status,
+                "result": item.result_text,
+                "created_at": iso_utc(item.created_at),
+                "watch_status": receipt.get("status"),
+                "operator": receipt.get("operator"),
+                "threshold": receipt.get("threshold"),
+                "snapshot_at": iso_utc(evidence.get("snapshot_at")),
+            }
+
+        entries = []
+        for schedule, metric_name, definition_version, unit, currency, source_name in schedules:
+            rows = [attempt_summary(row) for row in attempts_by_schedule.get(schedule.id, [])]
+            latest = rows[0] if rows else None
+            # Do not skip errors/stale/missing attempts. Only ignore exact
+            # duplicate-snapshot bookkeeping for the latest substantive record.
+            substantive = next((row for row in rows if row["watch_status"] != "duplicate_snapshot"), None)
+            latest_version = versions_by_source.get(schedule.source_id)
+            policy = schedule.alert_policy
+            entries.append({
+                "schedule_id": str(schedule.id),
+                "definition_id": str(schedule.definition_id),
+                "source_id": str(schedule.source_id),
+                "metric_name": metric_name,
+                "definition_version": str(definition_version),
+                "unit": unit,
+                "currency": currency,
+                "source_name": source_name,
+                "interval_seconds": schedule.interval_seconds,
+                "policy": ({key: policy.get(key) for key in ("operator", "threshold", "max_age_seconds", "destination")}
+                           if policy else None),
+                "last_enqueued_at": iso_utc(schedule.last_enqueued_at),
+                "latest_ready_version_id": str(latest_version.id) if latest_version else None,
+                "latest_attempt": latest,
+                "latest_substantive": substantive,
+                "attempt_window_full": len(rows) == 12,
+            })
+        return {"entries": entries, "has_more": has_more, "recent_attempt_limit": 12}
 
     async def queue_health_for_user(self, user: User, workspace_id: UUID) -> dict[str, Any]:
         """Return bounded queue and component liveness metadata without identities."""
@@ -2401,6 +2547,10 @@ class MetricTraceService:
             raise ValueError("Replay dataset versions must belong to the same data source")
         if owned_definitions[old_definition_id].metric_id != owned_definitions[new_definition_id].metric_id:
             raise ValueError("Replay definitions must belong to the same metric")
+        if (owned_definitions[old_definition_id].unit, owned_definitions[old_definition_id].currency) != (
+            owned_definitions[new_definition_id].unit, owned_definitions[new_definition_id].currency
+        ):
+            raise ValueError("Replay definitions must use the same unit and currency")
         replay = ReplayJob(workspace_id=workspace.id, status="queued")
         self.db.add(replay)
         await self.db.flush()
