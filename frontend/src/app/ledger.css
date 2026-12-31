@@ -235,15 +235,15 @@
 .ask-public-header nav{display:flex;align-items:center;gap:20px;flex-wrap:wrap;font-size:13px;color:var(--fg-secondary)}
 .ask-brand{display:flex;align-items:center;gap:9px;font-size:22px;font-weight:600;letter-spacing:-.04em}
 .ask-brand svg{color:var(--accent)}
-.ask-page{width:min(100%,840px);margin:0 auto;padding:clamp(28px,7vh,82px) clamp(18px,4vw,36px) 32px;min-width:0}
-.ask-public-main{padding-top:clamp(48px,12vh,128px)}
+.ask-page{width:min(100%,840px);margin:0 auto;padding:clamp(24px,5vh,56px) clamp(18px,4vw,36px) 32px;min-width:0}
+.ask-public-main{padding-top:clamp(32px,5vh,62px)}
 .ask-intro{min-width:0}
 .ask-wordmark{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);font-weight:600;margin:0 0 16px}
 .ask-intro h1{font-size:clamp(32px,4.5vw,51px);font-weight:500;letter-spacing:-.045em;line-height:1.08;max-width:20ch;margin:0 0 14px}
 .ask-lead{color:var(--fg-secondary);font-size:16px;line-height:1.6;max-width:58ch}
-.ask-composer{margin-top:28px;border:1px solid var(--border-strong);border-radius:14px;background:var(--panel);padding:15px 15px 12px;box-shadow:0 10px 30px #10110e30}
+.ask-composer{margin-top:22px;border:1px solid var(--border-strong);border-radius:14px;background:var(--panel);padding:15px 15px 12px;box-shadow:0 10px 30px #10110e30}
 .ask-composer:focus-within{border-color:var(--accent);outline:1px solid var(--accent)}
-.ask-composer textarea{display:block;width:100%;resize:vertical;min-height:85px;max-height:190px;background:transparent;border:0;padding:4px;outline:none;font-size:16px;line-height:1.55;color:var(--fg)}
+.ask-composer textarea{display:block;width:100%;resize:vertical;min-height:72px;max-height:190px;background:transparent;border:0;padding:4px;outline:none;font-size:16px;line-height:1.55;color:var(--fg)}
 .ask-composer textarea::placeholder{color:var(--fg-muted)}
 .ask-composer-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:10px;border-top:1px solid var(--border);color:var(--fg-muted);font-size:12px}
 .ask-send{display:grid;place-items:center;background:var(--accent);color:var(--accent-fg);width:42px;height:42px;flex:none;border-radius:10px}
@@ -253,7 +253,7 @@
 .ask-suggestions p,.ask-response-label{color:var(--fg-muted);font-size:12px;margin-bottom:8px}
 .ask-suggestions button,.ask-task-list button{display:flex;align-items:center;justify-content:space-between;min-height:46px;gap:10px;width:100%;border-bottom:1px solid var(--border);text-align:left;padding:9px 0;font-size:14px;color:var(--fg-secondary)}
 .ask-suggestions button:hover,.ask-task-list button:hover,.ask-task-list button[aria-pressed=true]{color:var(--accent)}
-.ask-response,.ask-next{margin-top:30px;padding:21px 0 0;border-top:1px solid var(--border)}
+.ask-response,.ask-next{margin-top:20px;padding:16px 0 0;border-top:1px solid var(--border)}
 .ask-response h2,.ask-next h2{font-size:21px;font-weight:600;line-height:1.25;letter-spacing:-.025em}
 .ask-response p,.ask-next p{font-size:14px;color:var(--fg-secondary);line-height:1.6;margin-top:9px;overflow-wrap:anywhere}
 .ask-response details{margin-top:12px;color:var(--accent);font-size:13px}
@@ -280,3 +280,9 @@
 .mt-ledger-shell .mt-nav-current{border-left-color:transparent;background:var(--panel-secondary)}
 @media(max-width:560px){.ask-page{padding-top:32px}.ask-public-header{padding:14px 18px;gap:10px}.ask-public-header nav{gap:12px}.ask-public-header .ask-primary{min-height:38px;padding:7px 9px}.ask-intro h1{font-size:35px}.ask-pair{grid-template-columns:minmax(0,1fr);gap:0}.ask-suggestions button,.ask-task-list button{min-height:44px}.ask-foot{flex-direction:column}}
 @media(prefers-reduced-motion:reduce){.ask-page *{transition:none!important}}
+.ask-gate{display:flex;align-items:flex-start;gap:14px;margin-top:26px;padding:20px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}
+.ask-gate>svg{flex:none;color:var(--accent);margin-top:3px}
+.ask-gate h2{font-size:20px;font-weight:600}
+.ask-gate p{font-size:14px;line-height:1.6;color:var(--fg-secondary);margin-top:6px}
+.ask-response:focus{outline:none}
+@media(max-height:730px) and (min-width:700px){.ask-page{padding-top:26px}.ask-intro h1{font-size:clamp(32px,4vw,44px)}.ask-wordmark{margin-bottom:10px}.ask-composer{margin-top:18px;padding:11px}.ask-composer textarea{min-height:65px}.ask-response,.ask-next{margin-top:16px;padding-top:12px}.ask-foot{margin-top:24px}}

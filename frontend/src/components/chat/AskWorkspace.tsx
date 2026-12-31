@@ -19,7 +19,7 @@ const unique=<T,>(items:T[],id:(item:T)=>string)=>Array.from(new Map(items.map(x
 export function AskWorkspace({initialTask}:{initialTask?:TaskId}){
  const {isLoaded,userId,getToken}=useOptionalAuth();const ownerId=isLoaded?userId??null:null;
  const ownerRef=useRef(ownerId);ownerRef.current=ownerId;
- if(!ownerId)return <div className="ask-page"><AskComposer disabled onChoose={()=>{}}/><div className="ask-next"><p>Sign in to verify your workspace and select authorized evidence.</p><Link className="ask-primary" href="/sign-in">Sign in <ArrowRight size={15}/></Link> <Link className="ask-secondary" href="/kpi-review">Try local example</Link></div></div>;
+ if(!ownerId)return <div className="ask-page"><section className="ask-intro" aria-labelledby="ask-gate-heading"><p className="ask-wordmark">MetricTrace / Investigator</p><h1 id="ask-gate-heading">What changed in your business?</h1><p className="ask-lead">Sign in to ask your own question, select authorized evidence and retain an investigation.</p><div className="ask-gate"><ShieldCheck size={22} aria-hidden="true"/><div><h2>Verify your workspace</h2><p>Private data remains unavailable until your session is authorized.</p><Link className="ask-primary" href="/sign-in">Sign in <ArrowRight size={15}/></Link><Link className="ask-secondary" href="/kpi-review">Try local example</Link></div></div></section></div>;
  return <OwnerAsk key={ownerId} ownerId={ownerId} initialTask={initialTask} getToken={getToken} isCurrent={()=>ownerRef.current===ownerId}/>;
 }
 function OwnerAsk({ownerId,initialTask,getToken,isCurrent}:{ownerId:string;initialTask?:TaskId;getToken:()=>Promise<string|null>;isCurrent:()=>boolean}){
