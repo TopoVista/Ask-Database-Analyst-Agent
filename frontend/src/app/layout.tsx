@@ -7,10 +7,11 @@ import "@fontsource/ibm-plex-sans/latin-600.css";
 import "@fontsource/ibm-plex-mono/latin-400.css";
 import "@fontsource/ibm-plex-mono/latin-500.css";
 import "./globals.css";
+import "./ledger.css";
 
 export const metadata: Metadata = {
   title: "MetricTrace",
-  description: "Constrained order fulfillment planning",
+  description: "Metric assurance, evidence review and business reporting reconciliation",
 };
 
 const hasClerkKey =
@@ -26,7 +27,7 @@ async function MaybeClerkProvider({ children }: { children: React.ReactNode }) {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <MaybeClerkProvider>
-      <html lang="en" className="dark">
+      <html lang="en">
         <body className="min-h-screen bg-bg font-sans text-fg antialiased">
           <AppQueryProvider>
             {children}

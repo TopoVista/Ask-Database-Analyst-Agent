@@ -60,5 +60,5 @@ function Notice({ text }: { text: string }) { return <div role="alert" className
 function errorText(error: unknown, fallback: string) { return error instanceof Error ? error.message : fallback; }
 function uniqueSources(versions: Array<{ source_id: string; source_name: string }>) { return Array.from(new Map(versions.map((item) => [item.source_id, item])).values()); }
 function formatVersion(capturedAt: string, hash: string) { return `${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(capturedAt))} · ${hash.slice(0, 12)}`; }
-const inputClass = "h-11 w-full rounded-[6px] border border-border bg-[rgba(8,14,24,0.92)] px-4 text-sm text-fg placeholder:text-muted-fg";
+const inputClass = "h-11 w-full rounded-[6px] border border-border bg-panel-secondary px-4 text-sm text-fg placeholder:text-muted-fg";
 const selectClass = `${inputClass} disabled:cursor-not-allowed disabled:opacity-50`;

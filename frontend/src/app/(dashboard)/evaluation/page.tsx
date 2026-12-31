@@ -65,7 +65,7 @@ export default function EvaluationPage() {
 
 function EvalMetric({ label, value, icon: Icon }: { label: string; value: string; icon: React.ComponentType<{ className?: string }> }) {
   return (
-    <div className="rounded-[22px] border border-border bg-[rgba(10,16,27,0.9)] px-4 py-4">
+    <div className="rounded-[22px] border border-border bg-panel-secondary px-4 py-4">
       <div className="flex items-center gap-2">
         <Icon className="h-4 w-4 text-accent" />
         <p className="text-[10px] uppercase tracking-[0.22em] text-muted-fg">{label}</p>

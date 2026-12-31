@@ -8,6 +8,16 @@ for(const width of [320,390,1440])test("editable KPI review and evidence receipt
  const errors:string[]=[];page.on("pageerror",e=>errors.push(e.message));
  await page.goto("/");
  await expect(page.getByRole("heading",{name:"Revenue changed. What changed with it?"})).toBeVisible();
+ await expect(page.getByRole("link",{name:"Daily metric workspace",exact:true})).toHaveAttribute("href","/observations");
+ const graphic=page.locator(".public-evidence-graphic");
+ await expect(graphic.getByText("−₹6,00,000.00",{exact:true})).toBeVisible();
+ await expect(graphic.getByText("₹24,00,000.00",{exact:true})).toBeVisible();
+ await expect(graphic.getByText("₹18,00,000.00",{exact:true})).toBeVisible();
+ const exampleA=graphic.getByRole("button",{name:/Example cell A/});
+ await exampleA.focus();await page.keyboard.press("Enter");await expect(exampleA).toHaveAttribute("aria-pressed","true");
+ await expect(graphic.locator(".graphic-readout")).toContainText("4 of 5 records included");
+ await expect(page.getByRole("link",{name:"Try a local change review"})).toHaveAttribute("href","#inputs-heading");
+
  await expect(page.getByRole("link",{name:"Conversational analyst",exact:true})).toHaveAttribute("href","/dashboard");
  await expect(page.getByRole("link",{name:"Order planner"})).toHaveAttribute("href","/planner");
  await page.getByRole("button",{name:"Compare four versions"}).click();

@@ -4,7 +4,7 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
   return (
     <div
       className={cn(
-        "rounded-[6px] border border-border bg-panel",
+        "rounded-[2px] border border-border bg-panel",
         className,
       )}
       {...props}
@@ -33,7 +33,7 @@ export function GlowCard({ className, ...props }: React.HTMLAttributes<HTMLDivEl
   return (
     <div
       className={cn(
-        "rounded-[6px] border border-accent/40 bg-panel",
+        "rounded-[2px] border border-accent/40 bg-panel",
         className,
       )}
       {...props}
@@ -46,7 +46,7 @@ export function DataCard({ className, ...props }: React.HTMLAttributes<HTMLDivEl
   return (
     <div
       className={cn(
-        "rounded-[6px] border border-border bg-panel-secondary",
+        "rounded-[2px] border border-border bg-panel-secondary",
         className,
       )}
       {...props}
@@ -84,7 +84,7 @@ export function MetricCard({
   };
 
   return (
-    <div className={cn("rounded-[6px] border border-border bg-panel p-4", className)}>
+    <div className={cn("rounded-[2px] border border-border bg-panel p-4", className)}>
       <p className="text-[12px] font-medium text-muted-fg">{label}</p>
       <p className={cn("mt-2 text-2xl font-semibold tracking-tight tabular-num", valColor[color])}>
         {typeof value === "number" ? value.toLocaleString() : value}

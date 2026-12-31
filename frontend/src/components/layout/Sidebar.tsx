@@ -266,7 +266,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-const PRIMARY_PATHS = ["/planner", "/dashboard", "/history", "/investigations", "/connections", "/sources", "/datasets"] as const;
+const PRIMARY_PATHS = ["/observations", "/replay", "/contracts", "/decision-receipts", "/planner", "/dashboard", "/history", "/investigations", "/connections", "/sources", "/datasets"] as const;
 
 function isCurrent(pathname: string, href: string) {
   return pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
@@ -295,12 +295,16 @@ export function WorkspaceNavigation({ compact = false, onNavigate, onExpandTools
   return (
     <nav aria-label="Primary navigation" className="mt-nav-scroll">
       <div className="mt-nav-section">
-        {!compact && <h2>Workspace</h2>}
+        {!compact && <h2>01 / Metric assurance</h2>}
         {PRIMARY.slice(0, 4).map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} compact={compact} onNavigate={onNavigate} />)}
       </div>
       <div className="mt-nav-section">
-        {!compact && <h2>Data</h2>}
-        {PRIMARY.slice(4).map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} compact={compact} onNavigate={onNavigate} />)}
+        {!compact && <h2>02 / Operations</h2>}
+        {PRIMARY.slice(4, 8).map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} compact={compact} onNavigate={onNavigate} />)}
+      </div>
+      <div className="mt-nav-section">
+        {!compact && <h2>03 / Data sources</h2>}
+        {PRIMARY.slice(8).map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} compact={compact} onNavigate={onNavigate} />)}
       </div>
       {compact ? (
         <div className="mt-nav-section">
@@ -309,7 +313,7 @@ export function WorkspaceNavigation({ compact = false, onNavigate, onExpandTools
         </div>
       ) : (
         <details key={pathname} className="mt-tool-directory" open={activeInDirectory || undefined}>
-          <summary>Tools <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" /></summary>
+          <summary>Expert tools <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" /></summary>
           <div className="mt-tool-directory-body">
             {NAV_GROUPS.map((group) => {
               const items = group.items.filter((item) => !primaryPaths.has(item.href));
@@ -328,9 +332,9 @@ export function WorkspaceNavigation({ compact = false, onNavigate, onExpandTools
 }
 
 export function WorkspaceBrand({ compact = false }: { compact?: boolean }) {
-  return <Link href="/planner" className="mt-brand" aria-label="MetricTrace workspace">
+  return <Link href="/observations" className="mt-brand" aria-label="MetricTrace workspace">
     <span className="mt-brand-mark" aria-hidden="true"><Activity size={23} strokeWidth={2} /></span>
-    {!compact && <span>MetricTrace<small>Analysis workspace</small></span>}
+    {!compact && <span>MetricTrace<small>Metric assurance</small></span>}
   </Link>;
 }
 

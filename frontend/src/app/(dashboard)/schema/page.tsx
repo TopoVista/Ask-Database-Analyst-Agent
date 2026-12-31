@@ -81,8 +81,8 @@ export default function SchemaPage() {
                 className={cn(
                   "flex w-full items-center justify-between rounded-[24px] border px-4 py-4 text-left transition-[background-color,border-color,transform]",
                   activeConnectionId === connection.id
-                    ? "border-white/16 bg-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
-                    : "border-border bg-[rgba(10,16,27,0.9)] hover:border-white/14 hover:bg-white/8"
+                    ? "border-border bg-panel-secondary shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+                    : "border-border bg-panel-secondary hover:border-border hover:bg-panel-secondary"
                 )}
               >
                 <div>
@@ -96,7 +96,7 @@ export default function SchemaPage() {
             ))}
 
             {!connections.data?.length ? (
-              <div className="rounded-[24px] border border-dashed border-white/12 bg-[rgba(10,16,27,0.7)] px-4 py-8 text-sm text-muted-fg">
+              <div className="rounded-[24px] border border-dashed border-border bg-panel-secondary px-4 py-8 text-sm text-muted-fg">
                 No connections available yet.
               </div>
             ) : null}
@@ -129,7 +129,7 @@ export default function SchemaPage() {
                 <CardDescription>Compressed schema text used by the SQL generation workflow.</CardDescription>
               </CardHeader>
               <CardContent>
-                <pre className="overflow-x-auto whitespace-pre-wrap rounded-[24px] border border-border bg-[rgba(9,15,25,0.9)] p-4 font-mono text-[11px] leading-5 text-fg/90">
+                <pre className="overflow-x-auto whitespace-pre-wrap rounded-[24px] border border-border bg-panel-secondary p-4 font-mono text-[11px] leading-5 text-fg/90">
                   {schemaQuery.data.prompt_string}
                 </pre>
               </CardContent>
@@ -153,7 +153,7 @@ function MetricTile({
   icon: React.ComponentType<{ className?: string }>;
 }) {
   return (
-    <div className="rounded-[22px] border border-border bg-[rgba(10,16,27,0.9)] px-4 py-4">
+    <div className="rounded-[22px] border border-border bg-panel-secondary px-4 py-4">
       <div className="flex items-center gap-2">
         <Icon className="h-4 w-4 text-accent" />
         <p className="text-[10px] uppercase tracking-[0.22em] text-muted-fg">{label}</p>

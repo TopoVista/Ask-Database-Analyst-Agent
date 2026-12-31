@@ -29,14 +29,14 @@ const PAGE_META: Record<string, { label: string; section: string }> = {
   "/planner": { label: "Order planner", section: "Operations" },
   "/dashboard": { label: "New investigation", section: "Investigate" },
   "/system-health": { label: "System Health", section: "Tools" },
-  "/observations": { label: "Observation Schedules", section: "Tools" },
+  "/observations": { label: "Daily metric workspace", section: "Metric assurance" },
   "/investigations": { label: "Investigations", section: "Investigate" },
   "/history": { label: "Projects & history", section: "Investigate" },
   "/connections": { label: "Connections", section: "Data" },
   "/sources": { label: "Data sources", section: "Data" },
   "/schema": { label: "Schema", section: "Data" },
   "/datasets": { label: "Datasets", section: "Data" },
-  "/replay": { label: "Replay Lab", section: "Reliability" },
+  "/replay": { label: "Replay Lab", section: "Metric assurance" },
   "/dataset-diff": { label: "Dataset diff", section: "Reliability" },
   "/sql-regression": { label: "SQL regression", section: "Reliability" },
   "/join-audit": { label: "Join audit", section: "Reliability" },
@@ -117,7 +117,7 @@ export function Header() {
               <Menu className="h-4 w-4" />
             </button>
             <div className="flex min-w-0 items-baseline gap-2">
-              <span className="hidden text-[12px] text-muted-fg sm:inline">{meta.section}</span>
+              <span className="mt-scope hidden sm:inline">{meta.section}</span>
               <span className="hidden text-[12px] text-border-strong sm:inline">/</span>
               <h2 className="truncate text-[15px] font-semibold leading-tight text-fg">
                 {pathname === "/dashboard" ? <><span className="sm:hidden">Chat</span><span className="hidden sm:inline">{meta.label}</span></> : meta.label}
@@ -147,7 +147,7 @@ export function Header() {
             className="fixed inset-0 bg-black/70"
             onClick={() => setMobileOpen(false)}
           />
-          <div ref={drawerRef} className="relative z-10 flex h-full w-64 max-w-[85vw] flex-col border-r border-border bg-bg-nav shadow-overlay">
+          <div ref={drawerRef} className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-border bg-bg-nav shadow-overlay">
             <div className="flex items-center justify-between border-b border-border px-4 py-3.5">
               <WorkspaceBrand />
               <button

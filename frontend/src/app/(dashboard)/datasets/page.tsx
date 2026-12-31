@@ -158,7 +158,7 @@ function Metric({
   icon: React.ComponentType<{ className?: string }>;
 }) {
   return (
-    <div className="rounded-[22px] border border-border bg-[rgba(10,16,27,0.9)] px-4 py-4">
+    <div className="rounded-[22px] border border-border bg-panel-secondary px-4 py-4">
       <div className="flex items-center gap-2">
         <Icon className="h-4 w-4 text-accent" />
         <p className="text-[10px] uppercase tracking-[0.22em] text-muted-fg">{label}</p>
@@ -214,7 +214,7 @@ function UploadSection({
           disabled={uploading}
           aria-busy={uploading}
           onClick={() => fileInputRef.current?.click()}
-          className="flex w-full cursor-pointer disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none flex-col items-center justify-center rounded-[24px] border border-dashed border-white/14 bg-[rgba(10,16,27,0.7)] px-6 py-12 text-center transition hover:border-accent/40 hover:bg-[rgba(10,16,27,0.85)]"
+          className="flex w-full cursor-pointer disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none flex-col items-center justify-center rounded-[24px] border border-dashed border-border bg-panel-secondary px-6 py-12 text-center transition hover:border-accent/40 hover:bg-panel-secondary"
         >
           {uploading ? (
             <Loader2 className="h-8 w-8 motion-safe:animate-spin text-accent" />
@@ -270,18 +270,18 @@ function DatasetList({
           <p className="text-sm text-muted-fg">Loading datasets...</p>
         ) : datasets.length ? (
           datasets.map((dataset) => (
-            <div key={dataset.id} className="rounded-[24px] border border-border bg-[rgba(10,16,27,0.9)] p-4">
+            <div key={dataset.id} className="rounded-[24px] border border-border bg-panel-secondary p-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0">
                   <p className="truncate font-medium text-fg">{dataset.name}</p>
                   <p className="mt-1 text-xs text-muted-fg">{dataset.filename}</p>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    <Badge className="border-border bg-white/6 text-fg-secondary">{dataset.source_type}</Badge>
+                    <Badge className="border-border bg-panel-secondary text-fg-secondary">{dataset.source_type}</Badge>
                     {dataset.row_count != null && (
-                      <Badge className="border-border bg-white/6 text-fg-secondary">{dataset.row_count} rows</Badge>
+                      <Badge className="border-border bg-panel-secondary text-fg-secondary">{dataset.row_count} rows</Badge>
                     )}
                     {dataset.column_count != null && (
-                      <Badge className="border-border bg-white/6 text-fg-secondary">{dataset.column_count} cols</Badge>
+                      <Badge className="border-border bg-panel-secondary text-fg-secondary">{dataset.column_count} cols</Badge>
                     )}
                   </div>
                 </div>
@@ -304,7 +304,7 @@ function DatasetList({
             </div>
           ))
         ) : (
-          <div className="rounded-[24px] border border-dashed border-white/12 bg-[rgba(10,16,27,0.7)] px-4 py-10 text-center text-sm text-muted-fg">
+          <div className="rounded-[24px] border border-dashed border-border bg-panel-secondary px-4 py-10 text-center text-sm text-muted-fg">
             No datasets uploaded yet.
           </div>
         )}
@@ -328,7 +328,7 @@ function PreviewPanel({ preview, isLoading }: { preview: TablePreviewResponse | 
       <Card>
         <CardHeader><CardTitle>Data preview</CardTitle></CardHeader>
         <CardContent>
-          <div className="rounded-[24px] border border-dashed border-white/12 bg-[rgba(10,16,27,0.7)] px-4 py-10 text-center text-sm text-muted-fg">
+          <div className="rounded-[24px] border border-dashed border-border bg-panel-secondary px-4 py-10 text-center text-sm text-muted-fg">
             No preview available.
           </div>
         </CardContent>
@@ -344,17 +344,17 @@ function PreviewPanel({ preview, isLoading }: { preview: TablePreviewResponse | 
       <CardContent>
         <div className="overflow-hidden rounded-[20px] border border-border">
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-white/10 text-sm">
-              <thead className="bg-white/5 text-left text-[10px] uppercase tracking-[0.2em] text-muted-fg">
+            <table className="min-w-full divide-y divide-border text-sm">
+              <thead className="bg-panel-secondary text-left text-[10px] uppercase tracking-[0.2em] text-muted-fg">
                 <tr>
                   {preview.columns.map((col) => (
                     <th key={col} className="px-3 py-2.5 font-medium">{col}</th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/10">
+              <tbody className="divide-y divide-border">
                 {rows.map((row, idx) => (
-                  <tr key={idx} className="hover:bg-white/5">
+                  <tr key={idx} className="hover:bg-panel-secondary">
                     {preview.columns.map((col) => (
                       <td key={col} className="max-w-[12rem] truncate px-3 py-2 text-fg/88">
                         {row[col] === null || row[col] === undefined ? "-" : String(row[col])}
