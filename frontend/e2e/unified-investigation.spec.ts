@@ -4,13 +4,10 @@ test.skip(process.env.METRICTRACE_REAL_LOCAL_INTEGRATION!=="1","Requires disposa
 for(const width of [390,1440])test("real retained evidence investigation at "+width,async({page,request},info)=>{
  test.setTimeout(75000);
  await page.setViewportSize({width,height:900});
- const demo=await request.post("/api/v1/metrictrace/demo");expect(demo.ok()).toBe(true);const seed=await demo.json();expect(seed.status).toBe("completed");
- const scope=await request.get("/api/v1/metrictrace/replay-workspace");expect(scope.ok()).toBe(true);
+ const demo=await request.post("/api/v1/metrictrace/demo");expect(demo.ok(),"Demo seed HTTP "+demo.status()+"; rate remaining "+(demo.headers()["ratelimit-remaining"]??"unknown")).toBe(true);const seed=await demo.json();expect(seed.status).toBe("completed");
+ const scope=await request.get("/api/v1/metrictrace/replay-workspace");expect(scope.ok(),"Workspace fixture HTTP "+scope.status()).toBe(true);
  await page.goto(`/replay?replay=${encodeURIComponent(seed.replay_id)}`);
  const region=page.getByRole("region",{name:"Investigate this metric change"});
- await expect(region.or(page.getByRole("button",{name:"Retry workspace access"}))).toBeVisible({timeout:30000});
- // The fixture confirms authorized scope above; exercise the existing explicit retry if a transient UI fetch failed. A second failure still fails the test.
- const retry=page.getByRole("button",{name:"Retry workspace access"});if(await retry.isVisible())await retry.click();
  await expect(region).toBeVisible({timeout:30000});
  await region.getByLabel("Stable key columns",{exact:false}).fill("order_id");
  await expect(region.getByRole("checkbox")).not.toBeChecked();
