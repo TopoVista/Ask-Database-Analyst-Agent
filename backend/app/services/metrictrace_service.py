@@ -450,7 +450,8 @@ class MetricTraceService:
         return inspect_sql_lineage(sql, allowed_tables)
 
     async def snapshot_metric_lineage(
-        self, user: User, workspace_id: UUID, definition_id: UUID, dataset_version_id: UUID
+        self, user: User, workspace_id: UUID, definition_id: UUID, dataset_version_id: UUID,
+        *, interactive_max_bytes: int | None = None,
     ) -> dict[str, Any]:
         """Persist static lineage only after binding it to owned immutable inputs."""
         workspace = await self._workspace_writer(user, workspace_id)
@@ -474,7 +475,13 @@ class MetricTraceService:
             return self._lineage_snapshot_read(existing)
         store = snapshot_store_from_settings(get_settings())
         try:
-            manifest = json.loads(store.read(workspace.id, dataset.manifest_uri))
+            if interactive_max_bytes is not None:
+                raw_manifest = store.read_limited(workspace.id, dataset.manifest_uri, min(interactive_max_bytes, 256*1024))
+                if hashlib.sha256(raw_manifest).hexdigest() != dataset.content_hash:
+                    raise ValueError("Manifest integrity did not match retained metadata.")
+                manifest = json.loads(raw_manifest)
+            else:
+                manifest = json.loads(store.read(workspace.id, dataset.manifest_uri))
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             raise DatasetDiffError("Dataset version manifest is unavailable or invalid.") from exc
         entries = manifest.get("tables")
@@ -945,6 +952,7 @@ class MetricTraceService:
         new_table: CaptureTable | None = None,
         limit: int = 100,
         offset: int = 0,
+        interactive_max_bytes: int | None = None,
     ) -> dict[str, Any]:
         """Run the shared Dataset Diff engine over two owned immutable versions.
 
@@ -969,6 +977,13 @@ class MetricTraceService:
 
         settings = get_settings()
         store = snapshot_store_from_settings(settings)
+        if interactive_max_bytes is not None:
+            source_store = store
+            class LimitedReader:
+                def read(self, workspace_id, key):
+                    budget = min(interactive_max_bytes, 256 * 1024) if key.endswith(".json") else interactive_max_bytes
+                    return source_store.read_limited(workspace_id, key, budget)
+            store = LimitedReader()
         with tempfile.TemporaryDirectory(prefix="metrictrace-diff-") as raw_temp:
             temp_dir = Path(raw_temp)
             old_path, old_identity = self._materialize_diff_object(
@@ -1399,6 +1414,10 @@ class MetricTraceService:
         if replay is None:
             raise LookupError("Replay not found")
         await self._workspace_writer(user, replay.workspace_id)
+        # All receipt creation paths serialize on the same completed replay row.
+        replay = await self.db.get(ReplayJob, replay_id, with_for_update=True, populate_existing=True)
+        if replay is None:
+            raise LookupError("Replay not found")
         existing = (await self.db.execute(select(DecisionReceipt).where(DecisionReceipt.replay_job_id == replay.id))).scalars().first()
         if existing:
             return await self._receipt_read(existing)
