@@ -1,0 +1,64 @@
+/* Public only: the signed-in Ask composer and ledger retain their existing layout. */
+.editorial-entry .ask-public-header{padding:0 28px;min-height:65px}
+.entry-header-inner{width:min(100%,1320px);margin-inline:auto;display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:64px}
+.editorial-entry .ask-brand{font-size:21px;letter-spacing:-.035em}
+.editorial-entry .ask-public-header nav{gap:20px}
+.editorial-entry .ask-public-header nav a{display:inline-flex;align-items:center;min-height:44px}
+.entry-workspace-link{display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--fg);font-weight:600}
+.editorial-entry .ask-public-header a:hover{color:var(--accent)}
+.editorial-entry .ask-public-main{width:min(100%,1376px);padding:40px 28px 28px}
+.entry-hero{display:grid;grid-template-columns:minmax(0,42fr) minmax(0,58fr);gap:40px;align-items:start}
+.editorial-entry .entry-hero .ask-intro{padding-top:8px;min-width:0}
+.editorial-entry .entry-hero .ask-wordmark{display:none}
+.editorial-entry .ask-intro h1{font-size:clamp(37px,3.4vw,48px);line-height:1.12;letter-spacing:-.035em;font-weight:500;max-width:15ch;margin:0 0 16px;text-wrap:balance}
+.editorial-entry .ask-lead{font-size:16px;line-height:1.55;max-width:40ch}
+.editorial-entry .ask-composer{margin-top:24px;padding:12px 14px 10px;border-radius:8px;box-shadow:none}
+.editorial-entry .ask-composer textarea{min-height:86px;height:86px;font-size:16px;line-height:1.5;max-height:190px;padding:4px}
+.editorial-entry .ask-composer-foot{padding-top:8px;font-size:12px;line-height:1.5}
+.editorial-entry .ask-send{height:44px;width:44px;border-radius:6px}
+.editorial-entry .ask-suggestions{margin-top:20px}
+.editorial-entry .ask-suggestions button{min-height:44px;padding-block:9px;font-size:14px}
+.editorial-entry .ask-suggestions button:first-of-type{border-top:1px solid var(--border)}
+.editorial-entry .ask-response{margin-top:16px;padding-top:14px}
+.editorial-entry .ask-response h2{font-size:20px;line-height:1.3}
+.editorial-entry .ask-secondary{margin-right:0}
+.editorial-entry .ask-inline-action p{font-size:13px;line-height:1.5}
+.editorial-entry .ask-primary,.editorial-entry .ask-secondary{border-radius:6px}
+/* The proof is one contiguous evidence surface, not a marketing card grid. */
+.entry-proof.ask-example{margin:0;padding:24px 26px 14px;border:1px solid var(--border);background:var(--panel);border-radius:8px;min-width:0}
+.entry-proof-top{display:flex;align-items:start;justify-content:space-between;gap:12px}
+.entry-proof-top h2{font-size:clamp(23px,2.1vw,30px);font-weight:500;line-height:1.2;letter-spacing:-.03em}
+.entry-proof-origin{font-size:12px;color:var(--fg-muted);margin-top:6px;line-height:1.5}
+.entry-proof>.ask-example-meta{font-size:13px;line-height:1.5;margin-top:10px}
+.entry-total{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:16px;border-top:1px solid var(--border);padding-top:16px}
+.entry-total>span{font-size:13px;color:var(--fg-secondary)}
+.editorial-entry .ask-example-delta{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:clamp(24px,2.3vw,32px);font-weight:500;line-height:1.2;color:var(--accent)}
+.entry-proof .ask-example-matrix{font-size:13px;table-layout:fixed;border-collapse:collapse;margin-top:16px}
+.entry-proof .ask-example-matrix th:first-child{width:25%}
+.entry-proof .ask-example-matrix thead th{font-size:12px;font-weight:500;color:var(--fg-muted);padding:0 12px 10px;text-align:left}
+.entry-proof .ask-example-matrix thead th:first-child{padding-left:0}
+.entry-proof .ask-example-matrix tbody th{padding:12px 8px 12px 0;vertical-align:middle;line-height:1.5}
+.entry-proof .ask-example-matrix tbody td{padding:11px 12px 12px;border:1px solid var(--border);background:var(--bg);vertical-align:middle;text-align:left;white-space:nowrap;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:clamp(15px,1.42vw,21px);font-weight:500}
+.entry-proof .ask-example-matrix tbody td:last-child{background:var(--panel-secondary)}
+.entry-cell-letter{display:block;font-size:11px;font-weight:400;line-height:1.35;color:var(--fg-muted);margin-bottom:5px}
+.entry-effects{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:16px 0 0;gap:0;padding-bottom:13px;border-bottom:1px solid var(--border)}
+.entry-effects>div{min-width:0;padding:0 11px;border-right:1px solid var(--border)}
+.entry-effects>div:first-child{padding-left:0}.entry-effects>div:last-child{padding-right:0;border-right:none}
+.entry-effects dt{font-size:12px;color:var(--fg-muted);line-height:1.5}
+.entry-effects dd{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:clamp(13px,1.15vw,17px);font-weight:500;white-space:nowrap;margin:5px 0 0;font-variant-numeric:tabular-nums;color:var(--fg)}
+.entry-proof .entry-attribution{font-size:12px;line-height:1.55;margin-top:12px}
+.entry-proof .ask-example-link{min-height:44px;margin:0;font-weight:500}
+.entry-proof-pending{min-height:170px;padding-top:18px}
+/* Editorial supporting image below the proof; it never carries evidence. */
+.entry-method{margin-top:48px;padding-top:28px;border-top:1px solid var(--border);display:grid;grid-template-columns:minmax(0,42fr) minmax(0,58fr);gap:40px;align-items:center}
+.entry-method-copy{max-width:44ch;min-width:0}
+.entry-method-copy h2{font-size:clamp(25px,2.5vw,34px);font-weight:500;line-height:1.2;letter-spacing:-.03em;margin:0 0 14px}
+.entry-method-copy p{font-size:15px;color:var(--fg-secondary);line-height:1.6;margin-top:8px}
+.entry-method-copy .ask-example-link{margin-top:8px;font-weight:500}
+.entry-method-image{display:block;width:100%;max-width:100%;height:auto;aspect-ratio:16/7;object-fit:cover;object-position:right 52%;border-radius:6px;border:1px solid var(--border)}
+.editorial-entry .ask-foot{margin-top:28px;padding-top:16px}
+.editorial-entry .ask-foot a{min-height:44px}
+@media(max-width:1050px){.entry-hero,.entry-method{gap:24px;grid-template-columns:minmax(0,44fr) minmax(0,56fr)}.entry-proof.ask-example{padding-inline:18px}.entry-proof .ask-example-matrix tbody td{padding-inline:8px}.entry-effects>div{padding-inline:8px}}
+@media(max-width:850px){.editorial-entry .ask-public-main{max-width:680px;padding:28px 22px}.entry-hero,.entry-method{grid-template-columns:minmax(0,1fr);gap:28px}.editorial-entry .entry-hero .ask-intro{padding-top:0}.editorial-entry .ask-intro h1{font-size:42px;max-width:16ch}.entry-proof .ask-example-matrix tbody td{font-size:20px}.entry-effects dd{font-size:16px}.entry-method{margin-top:32px;padding-top:24px}.entry-method-image{aspect-ratio:16/9}}
+@media(max-width:480px){.editorial-entry .ask-public-header{padding-inline:16px}.entry-header-inner{gap:8px;min-height:64px}.editorial-entry .ask-brand{font-size:18px;gap:6px}.editorial-entry .ask-brand svg{width:20px;height:20px}.editorial-entry .ask-public-header nav{gap:12px;font-size:12px}.entry-workspace-link{gap:3px}.entry-workspace-link svg{width:13px}.editorial-entry .ask-public-main{padding:24px 16px}.entry-hero{gap:24px}.editorial-entry .ask-intro h1{font-size:36px;line-height:1.12;margin-bottom:12px}.editorial-entry .ask-lead{font-size:15px}.editorial-entry .ask-composer{margin-top:18px}.editorial-entry .ask-composer textarea{min-height:72px;height:76px}.entry-proof.ask-example{padding:17px 14px 10px}.entry-proof-top h2{font-size:24px}.editorial-entry .ask-example-delta{font-size:26px}.entry-proof .ask-example-matrix thead th{padding-inline:6px;font-size:11px}.entry-proof .ask-example-matrix thead th:first-child{padding-left:0}.entry-proof .ask-example-matrix tbody th{font-size:12px}.entry-proof .ask-example-matrix tbody td{font-size:clamp(12px,3.65vw,15px);padding:9px 5px}.entry-effects>div{padding-inline:5px}.entry-effects dt{font-size:11px}.entry-effects dd{font-size:clamp(10px,3.1vw,13px)}.entry-method-copy h2{font-size:27px}.editorial-entry .ask-foot{gap:4px}}
+@media(max-width:350px){.entry-header-inner{flex-wrap:wrap;gap:2px;padding-block:8px}.editorial-entry .ask-public-header nav{width:100%;justify-content:space-between}.editorial-entry .ask-public-main{padding-inline:12px}.entry-proof .ask-example-matrix th:first-child{width:22%}.entry-proof .ask-example-matrix tbody th{padding-right:2px;white-space:nowrap;overflow-wrap:normal}.entry-proof .ask-example-matrix tbody td{padding-inline:4px}.entry-effects{grid-template-columns:minmax(0,1fr);gap:6px}.entry-effects>div,.entry-effects>div:first-child,.entry-effects>div:last-child{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:3px 0;border-right:0}.entry-effects dd{font-size:12px;margin:0}}
