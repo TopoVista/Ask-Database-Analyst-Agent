@@ -22,10 +22,12 @@ export default function PublicHome(){
   </div></header>
   <main className="ask-page ask-public-main">
    <div className="entry-hero">
-    <AskComposer onChoose={choose} action={task&&<div className="ask-inline-action">
-     <Link className="ask-primary" href={"/ask?intent="+task}>Continue in workspace <ArrowRight size={16} aria-hidden="true"/></Link>
-     {question.trim()&&<button type="button" className="ask-secondary" onClick={()=>void copyQuestion()}><Copy size={15} aria-hidden="true"/>Copy question</button>}
-     <p>Your question stays here, not in a URL or saved draft. If signing in, copy it yourself and paste it into Ask afterward.</p>
+    <AskComposer showSubmitLabel onChoose={choose} action={task&&<div className="ask-inline-action">
+     <div className="entry-handoff-actions">
+      {question.trim()&&<button type="button" className="ask-primary" onClick={()=>void copyQuestion()}><Copy size={15} aria-hidden="true"/>Copy question</button>}
+      <Link className={question.trim()?"ask-secondary":"ask-primary"} href={"/ask?intent="+task}>Continue in workspace <ArrowRight size={16} aria-hidden="true"/></Link>
+     </div>
+     <p>Your question stays here, not in a URL or saved draft. Copy it before opening your workspace if you want to reuse it, then paste into Ask after signing in.</p>
      {copyStatus&&<p role="status">{copyStatus}</p>}
     </div>}/>
     <ReplayExample/>
