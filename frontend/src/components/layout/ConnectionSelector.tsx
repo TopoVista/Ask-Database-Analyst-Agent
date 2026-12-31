@@ -4,6 +4,8 @@ import { useEffect } from "react";
 import { LockKeyhole } from "lucide-react";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { useQuery } from "@tanstack/react-query";
+import { WorkspaceReadError } from "@/lib/workspaceRead.mjs";
+import { workspaceReadMessage } from "@/lib/workspaceReadMessage.mjs";
 import { listConnections } from "@/lib/api";
 import { useChatStore } from "@/stores/chatStore";
 import { useConnectionStore } from "@/stores/connectionStore";
@@ -15,12 +17,14 @@ export function ConnectionSelector() {
   const { activeConnectionId, pinnedConnectionId, sessionOwnerId, setActiveConnection } = useChatStore();
   const { setConnections, setActiveConnection: setMirrorConnection } = useConnectionStore();
 
-  const { data } = useQuery({
+  const read = useQuery({
     queryKey: ["connections", ownerId],
     queryFn: async () => listConnections(await getToken()),
     enabled: Boolean(ownerId),
     retry: false,
   });
+
+  const data = read.isSuccess && !read.isFetching ? read.data : undefined;
 
   useEffect(() => {
     if (!ownerId || sessionOwnerId !== ownerId || !data) return;
@@ -40,7 +44,9 @@ export function ConnectionSelector() {
   }, [data, ownerId, sessionOwnerId, activeConnectionId, pinnedConnectionId, setActiveConnection, setConnections, setMirrorConnection]);
 
   if (isLoaded && !ownerId) return <span className="text-xs text-muted-fg">Private workspace</span>;
-  if (!ownerId || sessionOwnerId !== ownerId || !data) return <span className="text-xs text-muted-fg">Loading sources…</span>;
+  if (!ownerId || sessionOwnerId !== ownerId) return <span className="text-xs text-muted-fg">Checking session.</span>;
+  if (read.isError && !read.isFetching) return <button className="text-xs text-muted-fg underline underline-offset-2" title={workspaceReadMessage(read.error,"Sources")} aria-label={workspaceReadMessage(read.error,"Sources") + " Retry sources"} onClick={()=>void read.refetch()}>{read.error instanceof WorkspaceReadError&&read.error.status===401?"Session rejected":read.error instanceof WorkspaceReadError&&read.error.status===403?"Source access denied":"Sources unknown"} - Retry</button>;
+  if (!data) return <span role="status" className="text-xs text-muted-fg">Connecting to sources.</span>;
 
   if (pinnedConnectionId) {
     const pinned = data.find((c) => c.id === pinnedConnectionId);

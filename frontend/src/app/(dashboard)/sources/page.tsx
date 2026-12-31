@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { workspaceReadMessage } from "@/lib/workspaceReadMessage.mjs";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CheckCircle2, Database, Loader2, Play, RefreshCw, Table2 } from "lucide-react";
@@ -23,6 +24,11 @@ const terminalCaptureStates = new Set(["SUCCEEDED", "FAILED", "CANCELLED"]);
 
 export default function SourcesPage() {
   const { getToken, isLoaded, userId } = useAuth();
+  if (!isLoaded || !userId) return <div className="ledger-page"><p role="status">{isLoaded?"Sign in to view private data sources.":"Checking your session. Private data remains hidden."}</p></div>;
+  return <OwnerSources key={userId} ownerId={userId} getToken={getToken}/>;
+}
+
+function OwnerSources({ownerId,getToken}:{ownerId:string;getToken:()=>Promise<string|null>}) {
   const queryClient = useQueryClient();
   const [connectionId, setConnectionId] = useState("");
   const [sourceName, setSourceName] = useState("");
@@ -34,27 +40,27 @@ export default function SourcesPage() {
   const [captureTask, setCaptureTask] = useState<{ sourceId: string; jobId: string } | null>(null);
 
   const workspaceQuery = useQuery({
-    queryKey: ["metrictrace", "replay-workspace"],
+    queryKey: ["metrictrace", "replay-workspace", "sources", ownerId],
     queryFn: async () => getReplayWorkspace(await getToken()),
-    enabled: isLoaded && Boolean(userId),
     retry: false,
   });
   const connectionsQuery = useQuery({
-    queryKey: ["connections"],
+    queryKey: ["connections", ownerId],
     queryFn: async () => listConnections(await getToken()),
-    enabled: isLoaded && Boolean(userId),
     retry: false,
   });
+  const workspaceReady=workspaceQuery.isSuccess&&!workspaceQuery.isFetching;
+  const connectionsReady=connectionsQuery.isSuccess&&!connectionsQuery.isFetching;
   const sourcesQuery = useQuery({
-    queryKey: ["metrictrace", "sources", workspaceQuery.data?.workspace_id],
+    queryKey: ["metrictrace", "sources", ownerId, workspaceQuery.data?.workspace_id],
     queryFn: async () => listMetricSources(workspaceQuery.data!.workspace_id, await getToken()),
-    enabled: Boolean(workspaceQuery.data?.workspace_id),
+    enabled: workspaceReady && Boolean(workspaceQuery.data?.workspace_id),
     retry: false,
   });
   const captureQuery = useQuery({
-    queryKey: ["metrictrace", "capture", captureTask?.jobId],
+    queryKey: ["metrictrace", "capture", ownerId, workspaceQuery.data?.workspace_id, captureTask?.jobId],
     queryFn: async () => getPostgresCapture(captureTask!.sourceId, captureTask!.jobId, workspaceQuery.data!.workspace_id, await getToken()),
-    enabled: Boolean(captureTask && workspaceQuery.data?.workspace_id),
+    enabled: workspaceReady && Boolean(captureTask && workspaceQuery.data?.workspace_id),
     refetchInterval: (query) => terminalCaptureStates.has(query.state.data?.status ?? "") ? false : 1_500,
     refetchIntervalInBackground: true,
     retry: 1,
@@ -111,9 +117,14 @@ export default function SourcesPage() {
       queryClient.invalidateQueries({ queryKey: ["metrictrace", "replay-workspace"] }).catch(() => undefined);
     }
   }, [queryClient, terminalCaptureStatus]);
-  const canDiscover = Boolean(connectionId && workspaceQuery.data && !discoverMutation.isPending);
-  const canRegister = Boolean(sourceName.trim() && selectedTables.length && !createMutation.isPending);
+  const sourcesReady=sourcesQuery.isSuccess&&!sourcesQuery.isFetching;
+  const canDiscover = Boolean(workspaceReady && connectionsReady && postgresConnections.some(c=>c.id===connectionId) && !discoverMutation.isPending);
+  const canRegister = Boolean(canDiscover && sourceName.trim() && selectedTables.length && !createMutation.isPending);
 
+  if (!workspaceReady || !connectionsReady || !sourcesReady) {
+    const failed=!workspaceReady&&workspaceQuery.isError&&!workspaceQuery.isFetching?{read:workspaceQuery,subject:"Workspace"}:!connectionsReady&&connectionsQuery.isError&&!connectionsQuery.isFetching?{read:connectionsQuery,subject:"Connections"}:workspaceReady&&sourcesQuery.isError&&!sourcesQuery.isFetching?{read:sourcesQuery,subject:"Registered sources"}:null;
+    return <div className="ledger-page"><h1 className="ledger-title">Data sources</h1><div className="mt-4 space-y-3"><p role={failed?"alert":"status"}>{failed?workspaceReadMessage(failed.read.error,failed.subject):"Connecting to authorized sources. Counts remain unknown until the reads succeed; the service may be starting."}</p>{failed&&<Button variant="outline" size="sm" onClick={()=>void failed.read.refetch()}>Retry {failed.subject.toLowerCase()} read</Button>}</div></div>;
+  }
   return <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 md:px-6 lg:px-8">
     <Card className="overflow-hidden"><CardHeader className="border-b border-border bg-[radial-gradient(circle_at_10%_0%,rgba(252,186,73,0.14),transparent_38%)]"><Badge className="w-fit border-accent/20 bg-accent/10 text-accent">Immutable source history</Badge><CardTitle className="mt-4 text-3xl">Data sources</CardTitle><CardDescription className="mt-3 max-w-3xl text-base text-fg/72">Discover tables through a saved, authorized PostgreSQL connection, select only capture-compatible objects, and publish a bounded repeatable-read snapshot through the durable worker queue.</CardDescription></CardHeader><CardContent className="grid gap-3 pt-6 sm:grid-cols-3"><Metric label="Sources" value={String(sourcesQuery.data?.sources.length ?? 0)} /><Metric label="Connections" value={String(postgresConnections.length)} /><Metric label="Workspace" value={workspaceQuery.data ? "Authorized" : "Loading"} /></CardContent></Card>
     {notice && <Notice message={notice} />}
