@@ -23,7 +23,12 @@ export function AuthFrame({ children }: { children: ReactNode }) {
           </div>
         </div>
 
-        <div className="bg-panel p-4 md:p-6">{children}</div>
+        <div className="min-w-0 bg-panel p-4 md:p-6">
+          <div className="mb-4 lg:hidden">
+            <Badge variant="accent">MetricTrace</Badge>
+          </div>
+          {children}
+        </div>
       </div>
     </div>
   );
