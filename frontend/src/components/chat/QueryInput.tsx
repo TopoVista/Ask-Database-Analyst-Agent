@@ -6,7 +6,6 @@ import { cn } from "@/lib/utils";
 import { formatFileBytes, validateAttachment, validateAttachmentTotal } from "./PdfUploadButton";
 import { PluginPicker } from "./PluginPicker";
 import { classifyDriveChatIntent } from "@/lib/driveChat";
-import { LocalDictation } from "./LocalDictation";
 
 export type InvestigationMode = "auto" | "guided" | "expert";
 
@@ -30,7 +29,6 @@ export function QueryInput({
   placeholder,
   onAttachClick,
   attachActive,
-  voiceScope,
   databaseOnly = false,
 }: {
   value?: string;
@@ -46,16 +44,11 @@ export function QueryInput({
   placeholder?: string;
   onAttachClick?: () => void;
   attachActive?: boolean;
-  voiceScope?: string | null;
   databaseOnly?: boolean;
 }) {
   const [internalValue, setInternalValue] = useState("");
   const value = controlledValue !== undefined ? controlledValue : internalValue;
   const setValue = onControlledChange ?? setInternalValue;
-  const draftRef = useRef(value);
-  draftRef.current = value;
-  const [voiceReset, setVoiceReset] = useState(0);
-  const voiceEpoch = useRef(0);
 
   const [submitting, setSubmitting] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -82,7 +75,6 @@ export function QueryInput({
     if (!canSubmit) return;
     const trimmed = value.trim();
     const filesSnapshot = [...attachments];
-    setVoiceReset(++voiceEpoch.current);
     setValue("");
     if (textareaRef.current) textareaRef.current.style.height = "auto";
     setValidationError(null);
@@ -243,7 +235,6 @@ export function QueryInput({
         </div>
       </div>
 
-      {voiceScope && <div className="border-t border-border px-3.5 py-2"><LocalDictation key={voiceReset} scope={voiceScope} disabled={Boolean(disabled || submitting)} onDraft={text=>{if(voiceEpoch.current!==voiceReset)return;const prior=draftRef.current;setValue(prior+(prior&&!/\s$/.test(prior)?" ":"")+text);}}/></div>}
 
       {/* Footer: mode selector + plugins + operating mode */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3.5 py-2">

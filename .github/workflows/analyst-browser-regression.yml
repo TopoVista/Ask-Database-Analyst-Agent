@@ -128,7 +128,7 @@ jobs:
           curl --silent --fail --max-time 5 "$BACKEND_API_URL/health" >/dev/null || { cat /tmp/metrictrace-investigator-api.log; exit 1; }
           curl --silent --fail --max-time 5 "$PLAYWRIGHT_BASE_URL/replay" >/dev/null || { cat /tmp/metrictrace-investigator-ui.log; exit 1; }
           cd frontend
-          npx --no-install playwright test e2e/unified-investigation.spec.ts --workers=1
+          npx --no-install playwright test e2e/unified-investigation.spec.ts e2e/question-first.spec.ts --workers=1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

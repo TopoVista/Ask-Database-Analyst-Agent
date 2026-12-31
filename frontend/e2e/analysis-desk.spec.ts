@@ -18,12 +18,12 @@ for (const width of [320, 390, 768, 1440]) {
     await page.getByText("Explore all analysis capabilities", { exact: true }).click();
     if (width < 1024) await page.getByRole("button", { name: "Open navigation menu" }).click();
     const nav = page.getByRole("navigation", { name: "Primary navigation" });
-    await expect(nav.getByRole("link", { name: "New investigation" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "SQL and document analyst" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Daily metric workspace" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Replay Lab" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "System Health" })).toBeHidden();
-    await nav.getByText("Expert tools", { exact: true }).click();
     await expect(nav.getByRole("link", { name: "System Health" })).toBeVisible();
+    await nav.getByText("Expert tools", { exact: true }).click();
+    await expect(nav.getByRole("link", { name: "System Health" })).toBeHidden();
     if (width < 1024) {
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog", { name: "Navigation menu" })).toBeHidden();

@@ -6,7 +6,7 @@ for(const width of [320,390,1440])test("editable KPI review and evidence receipt
  await page.setViewportSize({width,height:1000});
  let api=0;await page.route("**/api/**",r=>{api++;return r.abort()});
  const errors:string[]=[];page.on("pageerror",e=>errors.push(e.message));
- await page.goto("/");
+ await page.goto("/kpi-review");
  await expect(page.getByRole("heading",{name:"Revenue changed. What changed with it?"})).toBeVisible();
  await expect(page.getByRole("link",{name:"Daily metric workspace",exact:true})).toHaveAttribute("href","/observations");
  const scope=page.locator(".console-scope");
@@ -23,7 +23,7 @@ for(const width of [320,390,1440])test("editable KPI review and evidence receipt
  await expect(graphic.locator(".graphic-readout")).toContainText("4 of 5 records included");
  await expect(page.getByRole("link",{name:"Try a local change review"})).toHaveAttribute("href","#inputs-heading");
 
- await expect(page.getByRole("link",{name:"Conversational analyst",exact:true})).toHaveAttribute("href","/dashboard");
+ await expect(page.getByRole("link",{name:"Ask an investigator",exact:true})).toHaveAttribute("href","/ask");
  await expect(page.getByRole("link",{name:"Order planner"})).toHaveAttribute("href","/planner");
  await page.getByRole("button",{name:"Compare four versions"}).click();
  await expect(page.getByRole("heading",{name:"Change review"})).toBeVisible();
