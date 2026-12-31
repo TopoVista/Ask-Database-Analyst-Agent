@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import date
 from enum import Enum
 import re
+from typing import Literal
 from uuid import UUID
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -146,3 +147,18 @@ def classify_definition(
     if origin.definition_id != definition.id or origin.workspace_id != definition.workspace_id:
         raise ClassificationError("ORIGIN_MISMATCH")
     return DefinitionKind.AUTHORED_REQUIRES_BINDING
+
+
+def classify_for_replay(
+    definition: PersistedDefinition, origin: PersistedOrigin | None
+) -> Literal["LEGACY", "AUTHORED"]:
+    """Return a replay gate label only. AUTHORED still requires full binding.
+
+    Classification errors propagate. Neither label authorizes execution.
+    """
+    kind = classify_definition(definition, origin)
+    if kind is DefinitionKind.LEGACY:
+        return "LEGACY"
+    if kind is DefinitionKind.AUTHORED_REQUIRES_BINDING:
+        return "AUTHORED"
+    raise ClassificationError("REPLAY_KIND_UNSUPPORTED")

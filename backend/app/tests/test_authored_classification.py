@@ -11,6 +11,7 @@ from app.domain.authored_classification import (
     PersistedDefinition,
     PersistedOrigin,
     classify_definition,
+    classify_for_replay,
 )
 
 AUTHORED = PersistedDefinition(UUID(int=1), UUID(int=2), "authored")
@@ -136,3 +137,35 @@ def test_bad_digest_shape_blocks(field, value):
 def test_malformed_persisted_json_blocks(changes):
     with pytest.raises(ClassificationError, match="^ORIGIN_INVALID$"):
         classify_definition(AUTHORED, replace(ORIGIN, **changes))
+
+
+def test_replay_labels_come_from_successful_classification():
+    assert classify_for_replay(LEGACY, None) == "LEGACY"
+    assert classify_for_replay(AUTHORED, ORIGIN) == "AUTHORED"
+
+
+@pytest.mark.parametrize(
+    "definition, origin, reason",
+    [
+        (replace(LEGACY, origin_kind="LEGACY"), None, "ORIGIN_KIND_INVALID"),
+        (replace(AUTHORED, origin_kind="AUTHORED"), ORIGIN, "ORIGIN_KIND_INVALID"),
+        (replace(LEGACY, origin_kind=None), None, "ORIGIN_KIND_INVALID"),
+        (replace(AUTHORED, origin_kind="unknown"), ORIGIN, "ORIGIN_KIND_INVALID"),
+        (LEGACY, ORIGIN, "ORIGIN_UNEXPECTED"),
+        (AUTHORED, None, "ORIGIN_MISSING"),
+        (AUTHORED, replace(ORIGIN, request_hash="bad"), "ORIGIN_INVALID"),
+        (AUTHORED, replace(ORIGIN, workspace_id=UUID(int=7)), "ORIGIN_MISMATCH"),
+    ],
+)
+def test_replay_propagates_classification_errors(definition, origin, reason):
+    with pytest.raises(ClassificationError, match=f"^{reason}$"):
+        classify_for_replay(definition, origin)
+
+
+@pytest.mark.parametrize("unexpected", ["legacy", "AUTHORED", None])
+def test_replay_rejects_non_enum_classifier_results(monkeypatch, unexpected):
+    monkeypatch.setattr(
+        "app.domain.authored_classification.classify_definition", lambda *_: unexpected
+    )
+    with pytest.raises(ClassificationError, match="^REPLAY_KIND_UNSUPPORTED$"):
+        classify_for_replay(AUTHORED, ORIGIN)

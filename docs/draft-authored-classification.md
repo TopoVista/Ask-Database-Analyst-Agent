@@ -50,6 +50,12 @@ one consistent snapshot. Check origin existence by definition ID alone so a
 workspace mismatch cannot hide a row. A failed, filtered, ambiguous or skipped
 lookup must block. Only a confirmed empty lookup can become `None`.
 
+For the proposed replay gate, use `classify_for_replay` on each trusted pair.
+Stored markers remain strictly lowercase. The helper maps `DefinitionKind.LEGACY`
+to `LEGACY` and `DefinitionKind.AUTHORED_REQUIRES_BINDING` to `AUTHORED`.
+A classification error stops the entire replay request. Neither label
+authorizes execution.
+
 Classify every revision before binding, including both comparison inputs.
 Block classification errors and mixed pairs. Only explicit legacy without an
 origin retains the old path. Authored shape still requires full digest, SQL,
