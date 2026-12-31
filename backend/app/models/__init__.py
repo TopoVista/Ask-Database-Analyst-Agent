@@ -34,3 +34,4 @@ from app.models.metrictrace import (
 )
 
 
+from app.models.authored_definition import AuthoredMetricDefinition
