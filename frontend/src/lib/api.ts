@@ -1,4 +1,5 @@
 import { API_URL } from "@/lib/constants";
+import { readWorkspaceJson } from "@/lib/workspaceRead.mjs";
 import { parseApiErrorResponse } from "@/lib/errors";
 import type { ConnectionCreate, ConnectionRead, QueryHistoryRead, SessionRead, SchemaResponse, ChatProjectRead, SessionResumePage } from "@/types/api";
 
@@ -85,7 +86,7 @@ export async function getSchema(connectionId: string, token?: string | null) {
 }
 
 export async function listConnections(token?: string | null) {
-  return apiFetch<ConnectionRead[]>("/api/v1/connections", token);
+  return readWorkspaceJson<ConnectionRead[]>(API_URL + "/api/v1/connections", token, {accept:Array.isArray});
 }
 
 export async function listSessions(token?: string | null, projectId?: string | null) {
@@ -344,7 +345,10 @@ export interface ReplayWorkspace {
 }
 
 export async function getReplayWorkspace(token?: string | null) {
-  return apiFetch<ReplayWorkspace>("/api/v1/metrictrace/replay-workspace", token);
+  return readWorkspaceJson<ReplayWorkspace>(API_URL + "/api/v1/metrictrace/replay-workspace", token, {accept:value=>{
+    const candidate=value as Partial<ReplayWorkspace>;
+    return typeof candidate.workspace_id==="string" && candidate.workspace_id.length>0 && Array.isArray(candidate.options?.dataset_versions) && Array.isArray(candidate.options?.metric_definitions);
+  }});
 }
 
 export interface SystemHealth { queue: { status_counts: Record<string, number>; pending_count: number; running_count: number; failed_count: number; oldest_pending_at: string | null; }; components: Array<{ component: "worker" | "scheduler"; status: "healthy" | "stale" | "not_observed"; last_heartbeat_at: string | null; }>; limitations: string[]; }
@@ -382,7 +386,7 @@ export interface DailyMetricEntry {
 }
 export interface DailyMetricInbox { entries: DailyMetricEntry[]; has_more: boolean; recent_attempt_limit: number }
 export async function getDailyMetricInbox(workspaceId: string, token?: string | null) {
-  return apiFetch<DailyMetricInbox>(`/api/v1/metrictrace/daily-metric-inbox?workspace_id=${encodeURIComponent(workspaceId)}&limit=50`, token);
+  return readWorkspaceJson<DailyMetricInbox>(API_URL + `/api/v1/metrictrace/daily-metric-inbox?workspace_id=${encodeURIComponent(workspaceId)}&limit=50`, token, {accept:value=>Array.isArray((value as Partial<DailyMetricInbox>).entries)});
 }
 export async function listObservationSchedules(workspaceId: string, token?: string | null) { return apiFetch<{ schedules: ObservationSchedule[] }>(`/api/v1/metrictrace/observation-schedules?workspace_id=${encodeURIComponent(workspaceId)}`, token); }
 export async function createObservationSchedule(input: { workspace_id: string; definition_id: string; source_id: string; interval_seconds: number; alert_policy?: MetricWatchPolicy }, token?: string | null) { return apiFetch<ObservationSchedule>("/api/v1/metrictrace/observation-schedules", token, { method: "POST", body: JSON.stringify(input) }); }
@@ -449,7 +453,7 @@ export async function discoverPostgresTables(input: { workspace_id: string; conn
 }
 
 export async function listMetricSources(workspaceId: string, token?: string | null) {
-  return apiFetch<{ sources: MetricSourceRead[] }>(`/api/v1/metrictrace/sources?workspace_id=${encodeURIComponent(workspaceId)}`, token);
+  return readWorkspaceJson<{ sources: MetricSourceRead[] }>(API_URL + `/api/v1/metrictrace/sources?workspace_id=${encodeURIComponent(workspaceId)}`, token, {accept:value=>Array.isArray((value as {sources?:unknown}).sources)});
 }
 
 export interface MetricIncidentRead { id: string; title: string; status: string; evidence_fingerprint: string; transition_history: Array<{ from: string; to: string; at: string }>; created_at: string; updated_at: string; }

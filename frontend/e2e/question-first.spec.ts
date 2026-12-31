@@ -61,7 +61,7 @@ test("unverified workspace refuses evidence selection",async({page})=>{
  await page.goto("/ask");
  await page.getByLabel("Your business question").fill("Why did revenue fall?");
  await page.getByRole("button",{name:"Match question to task"}).click();
- await expect(page.getByRole("region",{name:"Required evidence"}).getByRole("alert")).toContainText("Workspace access could not be verified");
+ await expect(page.getByRole("region",{name:"Required evidence"}).getByRole("alert")).toContainText("access denied (403)");
  await expect(page.getByLabel("Which data source?",{exact:false})).toHaveCount(0);
  await expect(page.getByRole("button",{name:"Run comparison"})).toHaveCount(0);
 });

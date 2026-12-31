@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import ReportConflictPanel from "./ReportConflictPanel";
 import InvestigatorPanel from "./InvestigatorPanel";
 import { LedgerAccess } from "@/components/layout/LedgerAccess";
+import { workspaceReadMessage } from "@/lib/workspaceReadMessage.mjs";
 import { replayIdentityComplete } from "@/lib/reportConflict";
 import { AlertCircle, CheckCircle2, CircleDashed, Database, Loader2, RefreshCw, Square } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -127,7 +128,7 @@ function OwnerReplay({ownerId,getToken,isCurrent}:{ownerId:string;getToken:()=>P
 
   if (!workspaceQuery.isSuccess || workspaceQuery.isFetching) {
     return <div className="mx-auto max-w-7xl px-4 py-6 md:px-6 lg:px-8">
-      {workspaceQuery.isError?<InlineError text="Workspace access could not be verified. Private replay evidence is hidden." action={<Button variant="outline" size="sm" onClick={()=>workspaceQuery.refetch()}>Retry workspace access</Button>}/>:<ReplayLoadingState/>}
+      {workspaceQuery.isError&&!workspaceQuery.isFetching?<InlineError text={workspaceReadMessage(workspaceQuery.error)} action={<Button variant="outline" size="sm" onClick={()=>workspaceQuery.refetch()}>Retry workspace read</Button>}/>:<p role="status" className="text-sm text-muted-fg">Connecting to your workspace. The service may be starting; private evidence remains hidden until verified.</p>}
     </div>;
   }
   return (
