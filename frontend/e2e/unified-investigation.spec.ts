@@ -1,0 +1,25 @@
+import {test,expect} from "@playwright/test";
+test.use({browserName:"chromium",launchOptions:process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN,args:["--no-sandbox"]}:{}});
+test.skip(process.env.METRICTRACE_REAL_LOCAL_INTEGRATION!=="1","Requires disposable development-only backend and local demo auth; API CI runs separately.");
+for(const width of [390,1440])test("real retained evidence investigation at "+width,async({page,request},info)=>{
+ await page.setViewportSize({width,height:900});
+ const demo=await request.post("/api/v1/metrictrace/demo");expect(demo.ok()).toBe(true);const seed=await demo.json();
+ await page.goto(`/replay?replay=${encodeURIComponent(seed.replay_id)}`);
+ const region=page.getByRole("region",{name:"Investigate this metric change"});
+ await expect(region).toBeVisible({timeout:30000});
+ await region.getByLabel("Stable key columns",{exact:false}).fill("order_id");
+ await expect(region.getByRole("checkbox")).not.toBeChecked();
+ await region.getByRole("button",{name:"Run and retain investigation"}).click();
+ await expect(region.getByRole("heading",{name:"Recorded evidence report"})).toBeVisible({timeout:45000});
+ await expect(region).toContainText("-600000");
+ await expect(region).toContainText("Dataset comparison completed");
+ await expect(region).toContainText("static lineage was recorded");
+ await expect(region).toContainText("No evaluated contract outcomes were retained");
+ await expect(region).toContainText("Monday revenue");
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await region.screenshot({path:info.outputPath("integrated-evidence.png")});
+ await region.getByRole("link",{name:"Reopen stored report"}).click();
+ await expect(page.getByRole("heading",{name:"Evidence-Cited Report"})).toBeVisible();
+ await expect(page.getByRole("link",{name:"Open exact replay"})).toBeVisible();
+ await expect(page.getByText("Inspect retained evidence and exact findings")).toBeVisible();
+});

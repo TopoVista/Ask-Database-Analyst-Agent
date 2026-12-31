@@ -36,10 +36,11 @@ export default function InvestigationsPage() {
   const [operatingMode, setOperatingMode] = useState<"document_only" | "connected_database">("document_only");
 
   const investigations = useQuery({
-    queryKey: ["investigations"],
+    queryKey: ["investigations", userId],
     queryFn: async () => listInvestigations(await getToken()),
     enabled: isLoaded && Boolean(userId),
     retry: false,
+    refetchOnWindowFocus:true,
   });
 
   const createMutation = useMutation({
@@ -61,7 +62,7 @@ export default function InvestigationsPage() {
     },
   });
 
-  const items = investigations.data ?? [];
+  const items = isLoaded && userId && investigations.isSuccess && !investigations.isFetching ? investigations.data : [];
   const completedCount = items.filter((i) => i.status === "completed").length;
 
   return (

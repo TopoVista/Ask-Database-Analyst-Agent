@@ -81,3 +81,57 @@ jobs:
           name: synthetic-missing-data-browser-proof
           path: frontend/test-results/
           retention-days: 3
+
+  real-metric-investigation-browser:
+    # Dedicated disposable SQLite/Parquet fixture, loopback-only, no provider.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: pip install -r backend/requirements.txt
+      - run: cd frontend && npm ci && npx --no-install playwright install --with-deps chromium
+      - name: Run actual scoped replay-to-investigation workflow
+        env:
+          ENVIRONMENT: development
+          AUTH_BYPASS: "true"
+          OPENAI_API_KEY: ""
+          OLLAMA_BASE_URL: ""
+          CLERK_SECRET_KEY: ""
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ""
+          NEXT_PUBLIC_LOCAL_DEMO: "true"
+          BACKEND_API_URL: "http://127.0.0.1:8127"
+          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3127"
+          METRICTRACE_REAL_LOCAL_INTEGRATION: "1"
+          METRICTRACE_EMBEDDED_WORKER_ENABLED: "false"
+        run: |
+          fixture=$(mktemp -d)
+          export DATABASE_URL="sqlite+aiosqlite:///$fixture/metrictrace.db"
+          export HISTORICAL_STORAGE_DIR="$fixture/history"
+          (cd backend && exec python -m uvicorn app.main:app --host 127.0.0.1 --port 8127) > /tmp/metrictrace-investigator-api.log 2>&1 &
+          api=$!
+          (cd frontend && exec npm run dev -- --hostname 127.0.0.1 --port 3127) > /tmp/metrictrace-investigator-ui.log 2>&1 &
+          ui=$!
+          trap 'kill "$api" "$ui" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 40); do
+            if curl --silent --fail --max-time 5 "$BACKEND_API_URL/health" >/dev/null && curl --silent --fail --max-time 5 "$PLAYWRIGHT_BASE_URL/replay" >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --silent --fail --max-time 5 "$BACKEND_API_URL/health" >/dev/null || { cat /tmp/metrictrace-investigator-api.log; exit 1; }
+          curl --silent --fail --max-time 5 "$PLAYWRIGHT_BASE_URL/replay" >/dev/null || { cat /tmp/metrictrace-investigator-ui.log; exit 1; }
+          cd frontend
+          npx --no-install playwright test e2e/unified-investigation.spec.ts --workers=1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-metric-investigator-browser-proof
+          path: frontend/test-results/
+          retention-days: 3

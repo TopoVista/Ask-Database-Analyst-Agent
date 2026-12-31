@@ -29,6 +29,7 @@ class SnapshotStore(Protocol):
     def put(self, workspace_id: UUID, key: str, body: bytes) -> ObjectMetadata: ...
     def put_file(self, workspace_id: UUID, key: str, path: Path) -> ObjectMetadata: ...
     def read(self, workspace_id: UUID, key: str) -> bytes: ...
+    def read_limited(self, workspace_id: UUID, key: str, max_bytes: int) -> bytes: ...
     def exists(self, workspace_id: UUID, key: str) -> bool: ...
     def inspect(self, workspace_id: UUID, key: str) -> ObjectMetadata: ...
     def verify(self, workspace_id: UUID, key: str, expected_sha256: str) -> bool: ...
@@ -98,6 +99,13 @@ class LocalSnapshotStore:
 
     def read(self, workspace_id: UUID, key: str) -> bytes:
         return self._path(workspace_id, key).read_bytes()
+
+    def read_limited(self, workspace_id: UUID, key: str, max_bytes: int) -> bytes:
+        with self._path(workspace_id, key).open("rb") as handle:
+            body = handle.read(max_bytes + 1)
+        if len(body) > max_bytes:
+            raise ValueError("Snapshot object exceeds the interactive byte budget.")
+        return body
 
     def exists(self, workspace_id: UUID, key: str) -> bool:
         return self._path(workspace_id, key).is_file()
@@ -198,6 +206,19 @@ class S3SnapshotStore:
 
     def read(self, workspace_id: UUID, key: str) -> bytes:
         return self.client.get_object(Bucket=self.bucket, Key=canonical_key(workspace_id, key))["Body"].read()
+
+    def read_limited(self, workspace_id: UUID, key: str, max_bytes: int) -> bytes:
+        response = self.client.get_object(Bucket=self.bucket, Key=canonical_key(workspace_id, key))
+        stream = response["Body"]
+        try:
+            if int(response.get("ContentLength", 0)) > max_bytes:
+                raise ValueError("Snapshot object exceeds the interactive byte budget.")
+            body = stream.read(max_bytes + 1)
+            if len(body) > max_bytes:
+                raise ValueError("Snapshot object exceeds the interactive byte budget.")
+            return body
+        finally:
+            stream.close()
 
     def exists(self, workspace_id: UUID, key: str) -> bool:
         try:

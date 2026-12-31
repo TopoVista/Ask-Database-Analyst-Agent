@@ -384,6 +384,8 @@ async def execute_investigation(
     ).scalars().first()
     if inv is None:
         raise HTTPException(status_code=404, detail="Investigation not found.")
+    if inv.operating_mode == "metric_replay":
+        raise HTTPException(status_code=409, detail="Reopen the stored metric investigation; use the replay entry to start a new one.")
     if inv.status in {"running"}:
         raise HTTPException(status_code=409, detail="Investigation is already running.")
 

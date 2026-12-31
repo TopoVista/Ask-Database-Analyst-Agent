@@ -544,3 +544,120 @@ async def test_capture_status_hides_legacy_error_text_and_storage_path(client):
     assert "secret" not in str(body)
     assert "manifest_uri" not in str(body)
 
+
+
+async def test_unified_metric_investigation_runs_real_diff_lineage_and_reopens(client):
+    fixture=(await client.post('/api/v1/metrictrace/demo')).json()
+    path=f"/api/v1/metrictrace/replays/{fixture['replay_id']}/investigate"
+    result=await client.post(path,json={'key_columns':['order_id']})
+    assert result.status_code==200,result.text
+    body=result.json();report=body['report']
+    stages={item['key']:item for item in report['stages']}
+    assert stages['dataset_diff']['status']=='completed',stages
+    assert stages['dataset_diff']['output']['summary']['modified']==2
+    assert 'records' not in stages['dataset_diff']['output']
+    assert stages['definition_lineage']['status']=='completed',stages
+    assert stages['definition_lineage']['output']['original']['fingerprint']
+    assert report['findings'][0]['value']=='-600000'
+    assert report['ai']=={'status':'not_requested','priority':None}
+    assert stages['contract_evidence']['status']=='skipped'
+    again=await client.post(path,json={'key_columns':['order_id']})
+    assert again.status_code==200 and again.json()==body
+    detail=await client.get(f"/api/v1/investigations/{body['investigation_id']}")
+    assert detail.status_code==200 and detail.json()['report']==report
+    rerun=await client.post(f"/api/v1/investigations/{body['investigation_id']}/execute")
+    assert rerun.status_code==409
+
+
+async def test_unified_investigation_missing_key_and_no_implicit_model_call(client,monkeypatch):
+    async def forbidden(*args,**kwargs):
+        raise AssertionError('AI must be explicitly requested')
+    monkeypatch.setattr('app.services.receipt_investigator.choose_priority_with_ai',forbidden)
+    fixture=(await client.post('/api/v1/metrictrace/demo')).json()
+    path=f"/api/v1/metrictrace/replays/{fixture['replay_id']}/investigate"
+    invalid=await client.post(path,json={'key_columns':['missing_key']})
+    assert invalid.status_code==200,invalid.text
+    report=invalid.json()['report']; stages={x['key']:x for x in report['stages']}
+    assert stages['dataset_diff']['status']=='skipped'
+    assert report['ai']['status']=='not_requested'
+
+
+async def test_unified_investigation_scope_rejects_other_and_viewer(client):
+    from uuid import UUID
+    from app.dependencies import get_current_user
+    from app.main import app
+    from app.models.database import get_sessionmaker
+    from app.models.metrictrace import WorkspaceMember
+    from app.models.user import User
+    from app.schemas.auth import AuthenticatedUser
+    fixture=(await client.post('/api/v1/metrictrace/demo')).json()
+    path=f"/api/v1/metrictrace/replays/{fixture['replay_id']}/investigate"
+    app.dependency_overrides[get_current_user]=lambda:AuthenticatedUser(clerk_id='outside-fixture-user',email='other@example.invalid')
+    try:
+        denied=await client.post(path,json={});assert denied.status_code==404
+        # A read-only member can view replay but cannot create an investigation.
+        async with get_sessionmaker()() as db:
+            viewer=User(clerk_id='viewer-fixture',email='viewer@example.invalid');db.add(viewer);await db.flush()
+            db.add(WorkspaceMember(workspace_id=UUID(fixture['workspace_id']),user_id=viewer.id,role='viewer'));await db.commit()
+        app.dependency_overrides[get_current_user]=lambda:AuthenticatedUser(clerk_id='viewer-fixture',email='viewer@example.invalid')
+        denied=await client.post(path,json={});assert denied.status_code==404
+    finally:
+        app.dependency_overrides.pop(get_current_user,None)
+
+
+async def test_optional_ai_only_receives_category_tokens(client,monkeypatch):
+    calls=[]
+    async def fake(categories):
+        calls.append(categories);return 'completed','data'
+    monkeypatch.setattr('app.services.receipt_investigator.choose_priority_with_ai',fake)
+    fixture=(await client.post('/api/v1/metrictrace/demo')).json()
+    result=await client.post(f"/api/v1/metrictrace/replays/{fixture['replay_id']}/investigate",json={'use_ai':True})
+    assert result.status_code==200,result.text
+    assert calls==[['scope','data','definition']]
+    assert result.json()['report']['ai']=={'status':'completed','priority':'data'}
+
+
+async def test_unified_investigator_budget_preserves_receipt_and_skips_work(client, monkeypatch):
+    from uuid import UUID
+    from sqlalchemy import select
+    from app.models.database import get_sessionmaker
+    from app.models.metrictrace import DatasetVersion, ReplayCell
+    from app.services.metrictrace_service import MetricTraceService
+    fixture=(await client.post('/api/v1/metrictrace/demo')).json()
+    async with get_sessionmaker()() as db:
+        versions=(await db.execute(select(DatasetVersion).join(ReplayCell, ReplayCell.dataset_version_id==DatasetVersion.id).where(ReplayCell.replay_job_id==UUID(fixture['replay_id'])))).scalars().all()
+        versions[0].row_count=20_001
+        await db.commit()
+    async def forbidden(*args, **kwargs):
+        raise AssertionError('over-budget specialist must not run')
+    monkeypatch.setattr(MetricTraceService,'compare_dataset_versions',forbidden)
+    monkeypatch.setattr(MetricTraceService,'snapshot_metric_lineage',forbidden)
+    base=f"/api/v1/metrictrace/replays/{fixture['replay_id']}"
+    direct=await client.post(base+'/decision-receipt')
+    result=await client.post(base+'/investigate',json={'key_columns':['order_id']})
+    assert result.status_code==200,result.text
+    report=result.json()['report']
+    assert result.json()['status']=='partial'
+    assert report['receipt_id']==direct.json()['id']
+    stages={x['key']:x for x in report['stages']}
+    assert stages['dataset_diff']['status']==stages['definition_lineage']['status']=='skipped'
+    assert 'budget' in stages['dataset_diff']['output']['insight']
+    assert report['findings'][0]['value']=='-600000'
+    assert (await client.post(base+'/decision-receipt')).json()['id']==direct.json()['id']
+
+
+async def test_unified_investigator_rejects_receipt_metadata_mismatch(client):
+    from uuid import UUID
+    from sqlalchemy import select
+    from app.models.database import get_sessionmaker
+    from app.models.metrictrace import DatasetVersion, ReplayCell
+    fixture=(await client.post('/api/v1/metrictrace/demo')).json()
+    base=f"/api/v1/metrictrace/replays/{fixture['replay_id']}"
+    assert (await client.post(base+'/decision-receipt')).status_code==201
+    async with get_sessionmaker()() as db:
+        version=(await db.execute(select(DatasetVersion).join(ReplayCell,ReplayCell.dataset_version_id==DatasetVersion.id).where(ReplayCell.replay_job_id==UUID(fixture['replay_id'])))).scalars().first()
+        version.content_hash='a'*64
+        await db.commit()
+    result=await client.post(base+'/investigate',json={})
+    assert result.status_code==409,result.text
+    assert 'hash' in result.json()['detail'].lower()

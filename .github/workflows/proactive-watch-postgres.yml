@@ -37,3 +37,5 @@ jobs:
 
       - name: Verify monthly actuals transaction SUM and COUNT
         run: PYTHONPATH=backend python backend/scripts/check_monthly_transaction_postgres.py
+      - name: Verify concurrent direct and integrated metric receipt API
+        run: PYTHONPATH=backend python backend/scripts/check_unified_receipt_postgres.py

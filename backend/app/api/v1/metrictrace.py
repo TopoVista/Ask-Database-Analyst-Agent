@@ -12,7 +12,7 @@ from app.dependencies import get_current_user, get_db
 from app.schemas.auth import AuthenticatedUser
 from app.infrastructure.capture import CaptureTable, SnapshotCaptureError
 from app.models.metrictrace import DurableJob, ReplayCell, ReplayJob, MetricDefinition, Metric, DatasetVersion, MetricSource
-from app.schemas.metrictrace import CdcIngestRequest, ContractCreateRequest, ContractEvaluateRequest, DatasetDiffRequest, IncidentCreateRequest, IncidentNotificationTargetCreateRequest, IncidentTransitionRequest, InvestigationPlanRequest, JoinAuditRequest, MetricLineageSnapshotRequest, MetricObservationScheduleCreateRequest, MetricPromotionRequest, PostgresDiscoveryRequest, PostgresSourceCreate, RegressionPolicyCreateRequest, ReplayRequest, ShadowExecutionRequest, SqlRegressionRequest, StaticLineageRequest
+from app.schemas.metrictrace import CdcIngestRequest, ContractCreateRequest, ContractEvaluateRequest, DatasetDiffRequest, IncidentCreateRequest, IncidentNotificationTargetCreateRequest, IncidentTransitionRequest, InvestigationPlanRequest, JoinAuditRequest, MetricLineageSnapshotRequest, MetricObservationScheduleCreateRequest, MetricPromotionRequest, PostgresDiscoveryRequest, PostgresSourceCreate, RegressionPolicyCreateRequest, ReplayRequest, RunReceiptInvestigationRequest, ShadowExecutionRequest, SqlRegressionRequest, StaticLineageRequest
 from metrictrace_sdk.lineage import LineageError
 from metrictrace_sdk.dataset_diff import DatasetDiffError
 from metrictrace_sdk.regression import RegressionError
@@ -295,6 +295,19 @@ async def create_decision_receipt(replay_id: UUID, current_user: AuthenticatedUs
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+@router.post("/replays/{replay_id}/investigate")
+async def investigate_replay(replay_id: UUID, request: RunReceiptInvestigationRequest, current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
+    from app.services.receipt_investigator import run_receipt_investigator
+    user = await ensure_user(db, current_user)
+    try:
+        table = CaptureTable(request.table.schema_name, request.table.table) if request.table else None
+        return await run_receipt_investigator(db,user,replay_id,key_columns=request.key_columns,table=table,use_ai=request.use_ai)
+    except LookupError as exc:
+        raise HTTPException(status_code=404,detail="Replay or workspace write access unavailable.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409,detail=str(exc)) from exc
 
 
 @router.get("/decision-receipts/{receipt_id}")

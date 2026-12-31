@@ -960,3 +960,11 @@ export async function executePluginAction(
     body: JSON.stringify({ action, params, confirmed }),
   });
 }
+
+export interface MetricInvestigationResult {
+ investigation_id:string; status:string;
+ report:{kind:string;receipt_id:string;receipt_integrity_sha256:string;replay_id:string;metric_context:{metric:string;source:string;unit:string;currency:string|null;old_capture:string;new_capture:string}|null;findings:Array<{kind:string;value:string;evidence_path:string}>;stages:Array<{key:string;title:string;status:string;evidence:string[];output:Record<string,unknown>}>;warnings:string[];insights:string[];tasks_completed:number;tasks_skipped:number;ai:{status:string;priority:string|null}};
+}
+export function runMetricInvestigation(replayId:string,input:{key_columns:string[];table?:{schema:string;table:string};use_ai:boolean},token?:string|null){
+ return apiFetch<MetricInvestigationResult>(`/api/v1/metrictrace/replays/${encodeURIComponent(replayId)}/investigate`,token,{method:"POST",body:JSON.stringify(input)});
+}

@@ -75,6 +75,12 @@ class InvestigationPlanRequest(BaseModel):
     question: str | None = Field(default=None, max_length=2_000)
 
 
+class RunReceiptInvestigationRequest(BaseModel):
+    key_columns: list[str] = Field(default_factory=list, max_length=8)
+    table: CaptureTableRequest | None = None
+    use_ai: bool = False
+
+
 class PostgresDiscoveryRequest(BaseModel):
     workspace_id: str
     connection_id: str
