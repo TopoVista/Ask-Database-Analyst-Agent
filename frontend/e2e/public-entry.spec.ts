@@ -40,6 +40,13 @@ for(const size of [{width:320,height:640},{width:390,height:844},{width:1440,hei
   return pairs.map(([fg,bg])=>{const a=lum(getComputedStyle(document.querySelector(fg)!).color);const b=lum(getComputedStyle(document.querySelector(bg)!).backgroundColor);return {fg,ratio:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};});
  });
  for(const item of contrast)expect(item.ratio,item.fg).toBeGreaterThanOrEqual(4.5);
+ const rowLabels=await example.getByRole("rowheader").evaluateAll(headers=>headers.map(header=>{
+  const range=document.createRange();range.selectNodeContents(header);
+  const fragments=Array.from(range.getClientRects());const bounds=header.getBoundingClientRect();
+  return {label:header.textContent,lines:fragments.length,inside:fragments.every(r=>r.left>=bounds.left-1&&r.right<=bounds.right+1)};
+ }));
+ expect(rowLabels.map(row=>row.label)).toEqual(["Original","Corrected"]);
+ for(const row of rowLabels){expect(row.lines,row.label??"row label").toBe(1);expect(row.inside).toBe(true);}
  expect(geometry.boxes).toHaveLength(4);
  for(const box of geometry.boxes){expect(box.x).toBeGreaterThanOrEqual(0);expect(box.right).toBeLessThanOrEqual(width);}
  if(width>=1000){expect(geometry.left.right).toBeLessThan(geometry.right.x);expect(geometry.tableBottom).toBeLessThan(height);}
