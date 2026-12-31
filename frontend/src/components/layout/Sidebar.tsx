@@ -39,6 +39,7 @@ export const NAV_GROUPS: NavGroup[] = [
     tagline: "Business investigations & history",
     defaultOpen: true,
     items: [
+      { href: "/ask", label: "Ask", icon: LayoutDashboard, color: "accent", tagline: "Start with a question", what: "Choose the evidence needed to investigate a business question.", example: "Why did revenue change?" },
       {
         href: "/observations",
         label: "Daily metric workspace",
@@ -266,7 +267,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-const PRIMARY_PATHS = ["/observations", "/replay", "/contracts", "/decision-receipts", "/planner", "/dashboard", "/history", "/investigations", "/connections", "/sources", "/datasets"] as const;
+const PRIMARY_PATHS = ["/ask", "/investigations", "/observations", "/history", "/connections", "/sources", "/datasets"] as const;
 
 function isCurrent(pathname: string, href: string) {
   return pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
@@ -284,7 +285,7 @@ function NavigationLink({ item, pathname, compact, onNavigate }: { item: NavItem
       title={item.label} aria-label={compact ? item.label : undefined}
       className={cn("mt-nav-link", active && "mt-nav-current", compact && "mt-nav-compact")}>
       <Icon className="h-4 w-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-      {!compact && <span className="truncate">{item.href === "/dashboard" ? "New investigation" : item.label}</span>}
+      {!compact && <span className="truncate">{item.href === "/dashboard" ? "SQL and document analyst" : item.label}</span>}
     </Link>
   );
 }
@@ -295,18 +296,14 @@ export function WorkspaceNavigation({ compact = false, onNavigate, onExpandTools
   return (
     <nav aria-label="Primary navigation" className="mt-nav-scroll">
       <div className="mt-nav-section">
-        {!compact && <h2>01 / Metric assurance</h2>}
+        {!compact && <h2>Workspace</h2>}
         {PRIMARY.slice(0, 4).map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} compact={compact} onNavigate={onNavigate} />)}
       </div>
       <div className="mt-nav-section">
-        {!compact && <h2>02 / Operations</h2>}
-        {PRIMARY.slice(4, 8).map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} compact={compact} onNavigate={onNavigate} />)}
+        {!compact && <h2>Data</h2>}
+        {PRIMARY.slice(4).map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} compact={compact} onNavigate={onNavigate} />)}
       </div>
-      <div className="mt-nav-section">
-        {!compact && <h2>03 / Data sources</h2>}
-        {PRIMARY.slice(8).map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} compact={compact} onNavigate={onNavigate} />)}
-      </div>
-      {compact ? (
+{compact ? (
         <div className="mt-nav-section">
           {ALL_ITEMS.filter((item) => !primaryPaths.has(item.href) && isCurrent(pathname, item.href)).map((item) => <NavigationLink key={item.href} item={item} pathname={pathname} compact onNavigate={onNavigate} />)}
           <button type="button" className="mt-nav-link mt-nav-compact w-full" onClick={onExpandTools} title="Show tools" aria-label="Show tools and expand sidebar"><ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
@@ -332,9 +329,9 @@ export function WorkspaceNavigation({ compact = false, onNavigate, onExpandTools
 }
 
 export function WorkspaceBrand({ compact = false }: { compact?: boolean }) {
-  return <Link href="/observations" className="mt-brand" aria-label="MetricTrace workspace">
+  return <Link href="/ask" className="mt-brand" aria-label="MetricTrace workspace">
     <span className="mt-brand-mark" aria-hidden="true"><Activity size={23} strokeWidth={2} /></span>
-    {!compact && <span>MetricTrace<small>Metric assurance</small></span>}
+    {!compact && <span>MetricTrace<small>Investigator</small></span>}
   </Link>;
 }
 

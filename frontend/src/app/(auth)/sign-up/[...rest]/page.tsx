@@ -19,7 +19,7 @@ export default async function SignUpCatchAllPage() {
   const { SignUp } = await import("@clerk/nextjs");
   return (
     <AuthFrame>
-      <SignUp routing="path" path="/sign-up" signInUrl="/sign-in" afterSignUpUrl="/planner" />
+      <SignUp routing="path" path="/sign-up" signInUrl="/sign-in" afterSignUpUrl="/ask" />
     </AuthFrame>
   );
 }

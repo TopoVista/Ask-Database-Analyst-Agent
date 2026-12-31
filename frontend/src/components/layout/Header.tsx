@@ -26,8 +26,9 @@ function UserAvatar() {
 }
 
 const PAGE_META: Record<string, { label: string; section: string }> = {
+  "/ask": { label: "Ask", section: "Workspace" },
   "/planner": { label: "Order planner", section: "Operations" },
-  "/dashboard": { label: "New investigation", section: "Investigate" },
+  "/dashboard": { label: "SQL and document analyst", section: "Expert tools" },
   "/system-health": { label: "System Health", section: "Tools" },
   "/observations": { label: "Daily metric workspace", section: "Metric assurance" },
   "/investigations": { label: "Investigations", section: "Investigate" },
@@ -127,7 +128,7 @@ export function Header() {
 
           {/* Right: connection context + user menu */}
           <div className="flex min-w-0 shrink items-center gap-2">
-            {pathname !== "/planner" && <ConnectionSelector />}
+            {pathname !== "/planner" && pathname !== "/ask" && <ConnectionSelector />}
             <div className="flex h-8 w-8 items-center justify-center rounded-[4px] border border-border bg-panel">
               <UserAvatar />
             </div>

@@ -7,6 +7,7 @@ import { ArrowRight, ChevronDown, PanelRightClose, PanelRightOpen } from "lucide
 import { useQuery } from "@tanstack/react-query";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { listInvestigations } from "@/lib/api";
+import { consumeAskDraft } from "@/lib/askDraft";
 import { useChatStore } from "@/stores/chatStore";
 import { useStreamingQuery } from "@/hooks/useStreamingQuery";
 import { usePdfQuery } from "@/hooks/usePdfQuery";
@@ -81,6 +82,7 @@ export function ChatInterface() {
   const [attachModalOpen, setAttachModalOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [promptValue, setPromptValue] = useState("");
+  useEffect(()=>{if(ownerId&&sessionScopeReady){const draft=consumeAskDraft(ownerId);if(draft!==null)setPromptValue(draft)}},[ownerId,sessionScopeReady]);
   const [attachments, setAttachments] = useState<File[]>([]);
   const [mode, setMode] = useState<InvestigationMode>("auto");
   const [datasetBusy, setDatasetBusy] = useState(false);
@@ -274,7 +276,6 @@ export function ChatInterface() {
 
             <section aria-label="Investigation composer" className="mt-compose-zone">
               <QueryInput
-                voiceScope={isLoaded && userId ? JSON.stringify([userId,activeConnectionId,mode,messages.length,...attachments.map(f=>[f.name,f.size,f.lastModified])]) : null}
                 value={promptValue}
                 onChange={setPromptValue}
                 onSubmit={handleSubmit}
@@ -540,7 +541,6 @@ export function ChatInterface() {
           <div className="no-print shrink-0 border-t border-border bg-bg px-4 py-3 md:px-6 lg:px-8">
             <div className="mx-auto max-w-3xl">
               <QueryInput
-                voiceScope={isLoaded && userId ? JSON.stringify([userId,activeConnectionId,mode,messages.length,...attachments.map(f=>[f.name,f.size,f.lastModified])]) : null}
                 value={promptValue}
                 onChange={setPromptValue}
                 onSubmit={handleSubmit}

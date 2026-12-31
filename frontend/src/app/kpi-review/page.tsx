@@ -47,7 +47,7 @@ export default function KPIReviewPage(){
  return <div className="public-ledger">
  <header className="public-ledger-nav"><nav aria-label="Public navigation">
   <Link href="/" className="public-ledger-brand"><span className="public-mark"><Activity size={21} aria-hidden="true"/></span>MetricTrace</Link>
-  <div className="nav-links"><Link href="/planner">Order planner</Link><Link href="/replay">Private replay</Link><Link href="/dashboard">Conversational analyst</Link><Link href="/sign-in">Sign in</Link><Link className="ledger-primary" href="/observations">Daily metric workspace <ArrowRight size={15} aria-hidden="true"/></Link></div>
+  <div className="nav-links"><Link href="/planner">Order planner</Link><Link href="/replay">Private replay</Link><Link href="/ask">Ask an investigator</Link><Link href="/sign-in">Sign in</Link><Link className="ledger-primary" href="/observations">Daily metric workspace <ArrowRight size={15} aria-hidden="true"/></Link></div>
  </nav></header>
  <main className="public-ledger-main">
  <section className="public-intro" aria-labelledby="public-hero">

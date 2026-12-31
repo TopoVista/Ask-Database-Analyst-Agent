@@ -2,8 +2,10 @@ import {test,expect} from "@playwright/test";
 test.use({browserName:"chromium",launchOptions:process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN,args:["--no-sandbox"]}:{}});
 test.skip(process.env.METRICTRACE_REAL_LOCAL_INTEGRATION!=="1","Requires disposable development-only backend and local demo auth; API CI runs separately.");
 for(const width of [390,1440])test("real retained evidence investigation at "+width,async({page,request},info)=>{
+ test.setTimeout(75000);
  await page.setViewportSize({width,height:900});
- const demo=await request.post("/api/v1/metrictrace/demo");expect(demo.ok()).toBe(true);const seed=await demo.json();
+ const demo=await request.post("/api/v1/metrictrace/demo");expect(demo.ok(),"Demo seed HTTP "+demo.status()+"; rate remaining "+(demo.headers()["ratelimit-remaining"]??"unknown")).toBe(true);const seed=await demo.json();expect(seed.status).toBe("completed");
+ const scope=await request.get("/api/v1/metrictrace/replay-workspace");expect(scope.ok(),"Workspace fixture HTTP "+scope.status()).toBe(true);
  await page.goto(`/replay?replay=${encodeURIComponent(seed.replay_id)}`);
  const region=page.getByRole("region",{name:"Investigate this metric change"});
  await expect(region).toBeVisible({timeout:30000});
