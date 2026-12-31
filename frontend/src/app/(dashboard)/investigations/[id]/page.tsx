@@ -46,10 +46,11 @@ export default function InvestigationDetailPage() {
   const [execError, setExecError] = useState<string | null>(null);
 
   const detail = useQuery({
-    queryKey: ["investigation", investigationId],
+    queryKey: ["investigation", userId, investigationId],
     queryFn: async () => getInvestigation(String(investigationId), await getToken()),
     enabled: isLoaded && Boolean(userId) && Boolean(investigationId),
     retry: false,
+    refetchOnWindowFocus:true,
   });
 
   const handleExecute = async () => {
@@ -61,10 +62,10 @@ export default function InvestigationDetailPage() {
       const response = await executeInvestigation(investigationId, token);
       await consumeEventStream(response, (event) => {
         if (event.type === "investigation.task_started" || event.type === "investigation.task_completed") {
-          void queryClient.invalidateQueries({ queryKey: ["investigation", investigationId] });
+          void queryClient.invalidateQueries({ queryKey: ["investigation", userId, investigationId] });
         }
       });
-      await queryClient.invalidateQueries({ queryKey: ["investigation", investigationId] });
+      await queryClient.invalidateQueries({ queryKey: ["investigation", userId, investigationId] });
       await queryClient.invalidateQueries({ queryKey: ["investigations"] });
     } catch (err) {
       setExecError(err instanceof Error ? err.message : "Execution failed.");
@@ -73,7 +74,7 @@ export default function InvestigationDetailPage() {
     }
   };
 
-  const inv = detail.data;
+  const inv = isLoaded && userId && detail.isSuccess && !detail.isFetching ? detail.data : undefined;
   const plannedTasks = inv?.plan?.tasks ?? [];
   const executedTasks = inv?.tasks ?? [];
   const reportInsights = Array.isArray(inv?.report?.insights) ? (inv.report.insights as string[]) : [];
@@ -202,6 +203,11 @@ export default function InvestigationDetailPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
+                {inv.report.kind === "metric_replay_investigation" && <div className="space-y-3">
+                  <p className="text-xs text-muted-fg break-all">Receipt digest: {String(inv.report.receipt_integrity_sha256??"")}</p>
+                  <div className="flex flex-wrap gap-3"><Link className="ledger-quiet" href={`/replay?replay=${encodeURIComponent(String(inv.report.replay_id))}`}>Open exact replay</Link><Link className="ledger-quiet" href={`/decision-receipts?receipt=${encodeURIComponent(String(inv.report.receipt_id))}`}>Open verified receipt</Link><Link className="ledger-quiet" href="/observations">Daily metric workspace</Link></div>
+                  <details className="border border-border rounded p-3"><summary className="cursor-pointer text-sm">Inspect retained evidence and exact findings</summary><pre className="whitespace-pre-wrap break-all text-xs mt-2 text-fg-secondary">{JSON.stringify({findings:inv.report.findings,stages:inv.report.stages,hypotheses:inv.report.hypotheses,ai:inv.report.ai},null,2)}</pre></details>
+                </div>}
                 {reportInsights.length > 0 && (
                   <div className="space-y-2">
                     <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-fg">Findings</h4>

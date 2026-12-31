@@ -5,6 +5,7 @@ import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import ReportConflictPanel from "./ReportConflictPanel";
+import InvestigatorPanel from "./InvestigatorPanel";
 import { LedgerAccess } from "@/components/layout/LedgerAccess";
 import { replayIdentityComplete } from "@/lib/reportConflict";
 import { AlertCircle, CheckCircle2, CircleDashed, Database, Loader2, RefreshCw, Square } from "lucide-react";
@@ -130,7 +131,7 @@ function OwnerReplay({ownerId,getToken,isCurrent}:{ownerId:string;getToken:()=>P
   }
   return (
     <div className="ledger-page space-y-7">
-      <div className="ledger-masthead"><div><p className="ledger-kicker">03 / Metric assurance</p><h1 className="ledger-title">Replay Lab</h1><p className="ledger-subtitle">Two data versions, two definitions. Compare four frozen calculations and verify the exact evidence before you interpret the movement.</p></div><span className="ledger-index"><CheckCircle2 size={15} aria-hidden="true"/>Workspace authorized</span></div>
+      <div className="ledger-masthead"><div><p className="ledger-kicker">03 / Metric assurance</p><h1 className="ledger-title">Replay Lab</h1><p className="ledger-subtitle">Select two versions and definitions, then run a single evidence investigation from the completed comparison. No live write or automatic publication.</p></div><span className="ledger-index"><CheckCircle2 size={15} aria-hidden="true"/>Workspace authorized</span></div>
       <div className="flex flex-wrap items-center gap-4 border-b border-border pb-3 text-xs text-muted-fg">
         <span>Execution: <strong className="text-fg">{replay?.status??"Not started"}</strong></span>
         <span>Evidence: <strong className="text-fg">{replay?replay.cells.filter(cell=>cell.status==="completed").length+"/4 complete":"4 required"}</strong></span>
@@ -138,7 +139,7 @@ function OwnerReplay({ownerId,getToken,isCurrent}:{ownerId:string;getToken:()=>P
       </div>
       {replayQuery.error && replayId && <InlineError text="Replay status could not be loaded. Evidence is unavailable; no completion or stored-state assumption is made." action={<Button variant="outline" size="sm" onClick={() => replayQuery.refetch()}><RefreshCw className="h-3.5 w-3.5" />Retry status</Button>} />}
       {replayId && replayQuery.isLoading && <ReplayLoadingState />}
-      {replay && <><p className="text-xs text-muted-fg">Last successfully checked {replayQuery.dataUpdatedAt?new Date(replayQuery.dataUpdatedAt).toLocaleTimeString():"unavailable"}{replayQuery.isFetching?" · refreshing":""}</p><ReplayResult replay={replay} cancelling={cancelMutation.isPending} cancelError={cancelMutation.error instanceof Error ? cancelMutation.error.message : null} onCancel={() => cancelMutation.mutate()} onNewReplay={() => router.replace("/replay")} />{replay.status==="completed"&&!replayQuery.isFetching&&<ReportConflictPanel key={replay.replay_id} replay={replay}/>}</>}
+      {replay && <><p className="text-xs text-muted-fg">Last successfully checked {replayQuery.dataUpdatedAt?new Date(replayQuery.dataUpdatedAt).toLocaleTimeString():"unavailable"}{replayQuery.isFetching?" · refreshing":""}</p><ReplayResult replay={replay} cancelling={cancelMutation.isPending} cancelError={cancelMutation.error instanceof Error ? cancelMutation.error.message : null} onCancel={() => cancelMutation.mutate()} onNewReplay={() => router.replace("/replay")} />{replay.status==="completed"&&!replayQuery.isFetching&&<><InvestigatorPanel key={replay.replay_id} replayId={replay.replay_id} request={request}/><ReportConflictPanel key={replay.replay_id} replay={replay}/></>}</>}
       <ReplayInputPanel options={options} isLoading={false} error={null} sourceId={sourceId} oldVersionId={oldVersionId} newVersionId={newVersionId} metricId={metricId} oldDefinitionId={oldDefinitionId} newDefinitionId={newDefinitionId} formError={formError} compatibilityError={compatibilityError} pending={submitMutation.isPending} canSubmit={Boolean(workspaceQuery.data && !compatibilityError && !submitMutation.isPending)} onRetry={() => workspaceQuery.refetch()} onSourceChange={selectSource} onOldVersionChange={setOldVersionId} onNewVersionChange={setNewVersionId} onMetricChange={selectMetric} onOldDefinitionChange={setOldDefinitionId} onNewDefinitionChange={setNewDefinitionId} onSubmit={startReplay} />
     </div>
   );
