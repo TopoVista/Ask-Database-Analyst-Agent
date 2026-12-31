@@ -103,10 +103,14 @@ def _execute_scalar(
             escaped = source.as_posix().replace("'", "''")
             reader = "read_parquet" if source.suffix.lower() == ".parquet" else "read_csv_auto"
             connection.execute(f"CREATE VIEW \"{name}\" AS SELECT * FROM {reader}('{escaped}')")
-        row = connection.execute(query, parameters or {}).fetchone()
-        if row is None or len(row) != 1 or row[0] is None:
+        result = connection.execute(query, parameters or {})
+        row = result.fetchone()
+        if row is None or len(row) != 1 or row[0] is None or result.fetchone() is not None:
             raise LocalReplayError("Metric SQL must return exactly one non-null scalar.")
-        value = Decimal(str(row[0]))
+        cell = row[0]
+        if isinstance(cell, bool) or not isinstance(cell, (int, float, Decimal)):
+            raise LocalReplayError("Metric SQL must return a numeric scalar.")
+        value = Decimal(str(cell))
         if not value.is_finite():
             raise LocalReplayError("Metric SQL returned a non-finite numeric value.")
         serialized = str(value)

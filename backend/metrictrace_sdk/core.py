@@ -2,11 +2,54 @@
 from __future__ import annotations
 from decimal import Decimal
 
+# SQLGlot parses some bare DuckDB keywords as unqualified columns.
+_SESSION_KEYWORDS = {
+    "localtime", "localtimestamp", "current_catalog", "current_role", "current_schema",
+    "current_user", "session_user", "user",
+}
+_VOLATILE_FUNCTIONS = _SESSION_KEYWORDS | {
+    "rand", "random", "setseed", "uuid", "gen_random_uuid", "uuidv4", "uuidv7",
+    "nextval", "currval", "lastval",
+    "now", "today", "current_date", "current_time", "current_timestamp",
+    "current_localtime", "current_localtimestamp", "get_current_time", "get_current_timestamp",
+    "transaction_timestamp", "statement_timestamp", "clock_timestamp", "timeofday",
+    "current_database", "current_schemas", "current_setting", "getvariable",
+    "current_query", "current_query_id", "current_connection_id", "current_transaction_id",
+    "txid_current", "version",
+}
+
 
 def four_way_attribution(a: Decimal, b: Decimal, c: Decimal, d: Decimal) -> dict[str, str | bool]:
     data_effect, definition_effect = c - a, b - a
     interaction_effect, total_change = d - c - b + a, d - a
     return {"data_effect": str(data_effect), "definition_effect": str(definition_effect), "interaction_effect": str(interaction_effect), "data_contribution": str((data_effect + d - b) / 2), "definition_contribution": str((definition_effect + d - c) / 2), "total_change": str(total_change), "reconciles": data_effect + definition_effect + interaction_effect == total_change}
+
+
+def _reject_volatile_expressions(query) -> None:
+    """Reject known sources of variation, without assuming arbitrary SQL is deterministic."""
+    from sqlglot import exp
+
+    for node in query.find_all(exp.Func, exp.Column, exp.TableSample):
+        if isinstance(node, exp.Column):
+            volatile = (
+                not node.table and not node.this.quoted and node.name.lower() in _SESSION_KEYWORDS
+            )
+        elif isinstance(node, exp.TableSample):
+            volatile = node.args.get("seed") is None
+        elif isinstance(node, (exp.Date, exp.Time, exp.Timestamp)) or (
+            isinstance(node, exp.Cast) and node.is_type(*exp.DataType.TEMPORAL_TYPES)
+        ):
+            value = node.this.unnest() if node.this is not None else None
+            volatile = (
+                value is not None and value.is_string
+                and value.name.strip().lower() in {"now", "today", "yesterday", "tomorrow"}
+            )
+        else:
+            # Built-ins have canonical names (random -> RAND), anonymous calls retain theirs.
+            name = (node.name if isinstance(node, exp.Anonymous) else node.sql_name()).lower()
+            volatile = name in _VOLATILE_FUNCTIONS or (name == "age" and len(node.expressions) == 1)
+        if volatile:
+            raise ValueError("Metric SQL may not use volatile or session-dependent expressions.")
 
 
 def validate_metric_sql(sql: str, allowed_tables: set[str] | None = None) -> str:
@@ -28,4 +71,5 @@ def validate_metric_sql(sql: str, allowed_tables: set[str] | None = None) -> str
     allowed = {name.lower() for name in (allowed_tables or {"source_data"})}
     if tables - allowed:
         raise ValueError("Metric SQL references a table that was not explicitly authorized.")
+    _reject_volatile_expressions(statements[0])
     return cleaned
