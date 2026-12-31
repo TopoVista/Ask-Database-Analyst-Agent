@@ -59,3 +59,75 @@ test("digest is stable for same exact input; formatting handles large values exa
  assert.equal(formatINR("900719925474099300.5"),"₹9,00,71,99,25,47,40,993.005");
  const c=await compareKpi({...EXAMPLE,oldCsv:EXAMPLE.oldCsv+"\n"});assert.notEqual(c.snapshots.old.hash_sha256,a.snapshots.old.hash_sha256);assert.deepEqual(c.attribution,a.attribution);
 });
+
+// Original synthetic collaborator test bank, reviewed as data only. This is
+// the local arithmetic preview, not a trusted manifest/receipt validator.
+const collaboratorBank=JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./fixtures/metrictrace-collaborator-bank.json',import.meta.url),'utf8'));
+const strictCases={
+ MT06:/Corrected snapshot:.*no missing history may be treated as zero/,
+ MT10:/Corrected snapshot:.*Duplicate record ID/,
+ MT11:/Corrected snapshot:.*at most two decimal places/,
+ MT12:/Choose a supported paid-revenue definition/,
+};
+const metadataGaps={MT07:'grain',MT08:'currency',MT09:'report_day'};
+function verifyUnverifiedPreview(result,fixture){
+ assert.equal(result.schema,'metrictrace-local-kpi-review/1');
+ assert.equal(result.input_origin,'synthetic');
+ assert.match(result.scope,/Same report day asserted by operator/);
+ assert.match(result.scope,/arithmetic, not causal inference or verified financial statements/);
+ assert.equal(result.snapshots.old.hash_sha256,sha(fixture.input.oldCsv));
+ assert.equal(result.snapshots.new.hash_sha256,sha(fixture.input.newCsv));
+ assert.ok(Object.values(result.segment_remainder_paise).every(v=>v==='0'));
+ assert.ok(Object.values(result.effect_residual_half_paise).every(v=>v==='0'));
+}
+test('collaborator bank contains exactly five arithmetic, four parser/rule rejection and three strict metadata oracle cases',()=>{
+ assert.deepEqual(collaboratorBank.cases.map(c=>c.id),Array.from({length:12},(_,i)=>`MT${String(i+1).padStart(2,'0')}`));
+ assert.equal(collaboratorBank.cases.filter(c=>c.expected.status==='complete').length,5);
+ assert.equal(collaboratorBank.cases.filter(c=>c.expected.expected_public_demo_behavior==='reject').length,4);
+ assert.equal(collaboratorBank.cases.filter(c=>c.expected.expected_public_demo_behavior==='accept_without_manifest_guard').length,3);
+});
+for(const fixture of collaboratorBank.cases){
+ const {id,title,input,contract,expected}=fixture;
+ if(expected.status==='complete'){
+  test(`collaborator ${id}: ${title} (exact synthetic arithmetic only)`,async()=>{
+   assert.equal(expected.expected_public_demo_behavior,'accept');
+   assert.deepEqual(contract.old,contract.new);
+   const result=await compareKpi(input,'synthetic');
+   verifyUnverifiedPreview(result,fixture);
+   assert.deepEqual(Object.fromEntries(Object.entries(result.cells).map(([key,cell])=>[key,cell.total_paise])),Object.fromEntries(Object.entries(expected.cells_paise).map(([key,value])=>[key,String(value)])));
+   assert.deepEqual(result.attribution,expected.attribution_paise);
+   assert.equal(result.reconciles,true);
+   for(const [key,snapshot,definition] of [['A','old','old'],['B','old','new'],['C','new','old'],['D','new','new']]){
+    assert.equal(result.cells[key].snapshot,snapshot);
+    assert.equal(result.cells[key].definition,definition);
+   }
+   if(id==='MT05')assert.ok(result.segments.some(s=>s.segment===null&&s.label==='(Missing segment)'));
+  });
+ }else if(Object.hasOwn(strictCases,id)){
+  test(`collaborator ${id}: ${title} (reject without result)`,async()=>{
+   assert.equal(expected.status,'reject');
+   assert.equal(expected.expected_public_demo_behavior,'reject');
+   assert.equal(expected.cells_paise,null);
+   assert.equal(expected.attribution_paise,null);
+   await assert.rejects(compareKpi(input,'synthetic'),strictCases[id]);
+  });
+ }else if(Object.hasOwn(metadataGaps,id)){
+  // The CSV preview only sees the bytes and operator dates. The separate
+  // synthetic manifest contract disagrees and a strict verifier must refuse
+  // it. Never assert numeric expected attribution for these rejected cases.
+  test(`collaborator ${id}: ${title} (strict oracle REJECT; preview UNVERIFIED)`,async()=>{
+   assert.equal(expected.status,'reject');
+   assert.equal(expected.expected_public_demo_behavior,'accept_without_manifest_guard');
+   assert.notEqual(contract.old[metadataGaps[id]],contract.new[metadataGaps[id]]);
+   assert.equal(expected.cells_paise,null);
+   assert.equal(expected.attribution_paise,null);
+   const preview=await compareKpi(input,'synthetic');
+   verifyUnverifiedPreview(preview,fixture);
+   // No strict receipt or trusted manifest appears in the preview schema.
+   // Reconciliation here is arithmetic only; it is not semantic validity.
+   assert.equal(preview.reconciles,true);
+   assert.equal(Object.hasOwn(preview,'verified'),false);
+   assert.equal(Object.hasOwn(preview,'receipt_id'),false);
+  });
+ }else throw Error(`Unclassified synthetic fixture ${id}`);
+}
