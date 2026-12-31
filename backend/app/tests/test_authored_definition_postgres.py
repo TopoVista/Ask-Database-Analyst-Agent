@@ -98,3 +98,65 @@ async def test_scope_versions_idempotency_and_no_side_effects(context):
         assert legacy.sql=="SELECT COUNT(*) FROM source_data" and legacy.lifecycle_state=="active"
         assert (await db.execute(select(func.count()).select_from(DurableJob))).scalar_one()==0
         assert (await db.execute(select(func.count()).select_from(DatasetVersion).where(DatasetVersion.source_id==cmd.source_id))).scalar_one()==1
+
+
+@pytest.mark.parametrize("bad_field", [
+    "actor_user_id", "source_id", "reference_version_id", "reference_content_hash", "template_hash",
+    "request_hash", "scope", "template", "definition_sql", "definition_hash", "metric_name",
+    "reference_not_ready", "reference_hash_nonhex", "reference_hash_changed", "reference_hash_both_changed", "reference_schema_changed",
+    "owner_revoked",
+])
+async def test_retry_revalidates_corrupt_or_stale_origin(context, bad_field):
+    Session, owner, viewer, outsider, cmd, foreign_source, foreign, _ = context
+    saved = await submit(Session, owner, cmd)
+    assert await submit(Session, owner, cmd) == saved
+    async with Session() as db:
+        origin = await db.get(AuthoredMetricDefinition, saved[0])
+        definition = await db.get(MetricDefinition, saved[0])
+        metric = await db.get(Metric, definition.metric_id)
+        version = await db.get(DatasetVersion, cmd.reference_version_id)
+        corrupt = {
+            "actor_user_id": viewer, "source_id": foreign_source, "reference_version_id": foreign,
+            "reference_content_hash": "b"*64, "template_hash": "z"*64, "request_hash": "z"*64,
+            "scope": {**origin.scope, "grain": "wrong grain"},
+            "template": {**origin.template, "aggregate": "count"},
+        }
+        if bad_field in corrupt:
+            setattr(origin, bad_field, corrupt[bad_field])
+        elif bad_field == "definition_sql":
+            definition.sql = "SELECT COUNT(*) FROM orders"
+        elif bad_field == "definition_hash":
+            definition.normalized_sql_hash = "a"*64
+        elif bad_field == "metric_name":
+            metric.name = "changed metric"
+        elif bad_field == "reference_not_ready":
+            version.status = "failed"
+        elif bad_field == "reference_hash_nonhex":
+            version.content_hash = "z"*64
+            origin.reference_content_hash = "z"*64
+        elif bad_field == "reference_hash_changed":
+            version.content_hash = "2"*64
+        elif bad_field == "reference_hash_both_changed":
+            version.content_hash = "3"*64
+            origin.reference_content_hash = "3"*64
+        elif bad_field == "reference_schema_changed":
+            version.schema_json = {"tables":[]}
+        elif bad_field == "owner_revoked":
+            member = (await db.execute(select(WorkspaceMember).where(
+                WorkspaceMember.workspace_id == cmd.workspace_id, WorkspaceMember.user_id == owner))).scalar_one()
+            member.role = "viewer"
+        await db.commit()
+    with pytest.raises((AuthorConflict, LookupError, ValueError)):
+        await submit(Session, owner, cmd)
+
+
+async def test_corrupt_previous_template_blocks_append(context):
+    Session, owner, _, _, cmd, _, _, _ = context
+    saved = await submit(Session, owner, cmd)
+    async with Session() as db:
+        origin = await db.get(AuthoredMetricDefinition, saved[0])
+        origin.template_hash = "f"*64
+        await db.commit()
+    with pytest.raises(AuthorConflict):
+        await submit(Session, owner, replace(cmd, expected_version=1, attest_existing_baseline=False,
+            request_id=uuid.uuid4(), template=Template("sum","amount","status","paid")))
