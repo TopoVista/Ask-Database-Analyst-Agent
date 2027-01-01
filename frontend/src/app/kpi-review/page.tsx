@@ -74,7 +74,7 @@ export default function KPIReviewPage(){
     <p className="graphic-foot">{heroResult?"Calculated from the bundled example. Data and definition effects reconcile exactly; this is not your data or proof of causality.":"The local calculation is independent of your editable review."}</p></div>
   </div>
  </section>
- <p className="mt-4 text-xs leading-5 text-muted-fg">Need a broader investigation? <Link href="/dashboard" className="font-semibold underline">Open the conversational analyst</Link> to select an authorized database, attach documents, or explicitly enable a supported plugin. This review does not query any of those sources automatically.</p>
+ <p className="mt-4 text-xs leading-5 text-muted-fg">Need a broader investigation? <Link href="/ask" className="font-semibold underline">Open Ask</Link> to select an authorized database, attach documents, or explicitly enable a supported plugin. This review does not query any of those sources automatically.</p>
  <p className="mt-2 text-xs leading-5 text-muted-fg">For another evidence workflow, <Link href="/ask" className="font-semibold underline">Ask an investigator</Link>, <Link href="/replay" className="font-semibold underline">open private replay</Link>, or use the <Link href="/planner" className="font-semibold underline">Order planner</Link>. <Link href="/sign-in" className="font-semibold underline">Sign in</Link> to access your own authorized workspace.</p>
   <section aria-labelledby="inputs-heading" className="review-editor">
   <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="ledger-kicker">01 / Prepare evidence</p><h2 id="inputs-heading">Review inputs</h2><p className="mt-1 text-xs text-muted-fg">Same reporting day, two captured versions, explicit paid-revenue scope.</p></div><div className="flex flex-wrap gap-2"><span className="self-center rounded-sm border border-border px-2 py-1 text-xs font-medium">{originLabel[origin]}</span><button className={button} onClick={()=>reset(true)}>Load example</button><button className={button} onClick={()=>reset(false)}>Clear inputs</button></div></div>
@@ -139,7 +139,7 @@ function Result({result:r,heading}:{result:ReviewResult;heading:React.RefObject<
    {r.attribution.interaction_effect!=="0"&&<li>Review the interaction: the measured definition difference changes between snapshots. Explain the symmetric allocation separately from operational causes.</li>}
    {r.segments.some(s=>s.segment===null)&&<li>Check missing-segment records before assigning any segment-level responsibility.</li>}
    {r.attribution.total_change==="0"&&<li>The total is unchanged. Inspect offsetting effects before concluding that nothing changed.</li>}
-   <li><Link className="font-semibold underline" href="/dashboard">Open the conversational analyst</Link> to ask follow-up questions using authorized connected or attached evidence, or <Link className="font-semibold underline" href="/replay">open private replay</Link> for registered versions. Nothing is transferred automatically.</li>
+   <li><Link className="font-semibold underline" href="/ask">Open Ask</Link> to ask follow-up questions using authorized connected or attached evidence, or <Link className="font-semibold underline" href="/replay">open private replay</Link> for registered versions. Nothing is transferred automatically.</li>
   </ol>
  </section>
  <section className="mt-5 border border-border bg-panel">

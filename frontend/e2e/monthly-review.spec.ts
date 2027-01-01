@@ -20,13 +20,13 @@ for (const {width,entry} of [{width:1440,entry:"dashboard"},{width:390,entry:"da
   await page.goto("/"+entry);
   if(entry==="ask"){
    const question="Compare January monthly actuals with my budget CSV and Google Drive context.";
-   await page.getByLabel("Your business question").fill(question);
+   await page.getByLabel("Investigation prompt").fill(question);
    await page.getByRole("button",{name:"Match question to task"}).click();
    await expect(page.getByText("Matched task, not an analysis result",{exact:true})).toBeVisible();
    await expect(page.getByRole("region",{name:"Review actuals against targets"})).toHaveCount(0);
    expect(submitted).toBe(false);
    await page.getByRole("button",{name:"Choose monthly evidence"}).click();
-   await expect(page.getByLabel("Your business question")).toHaveValue(question);
+   await expect(page.getByLabel("Investigation prompt")).toHaveValue(question);
    expect(page.url()).not.toContain("January");
    expect(submitted).toBe(false);
   }else await page.getByText("Compare monthly actuals and targets",{exact:true}).click();
