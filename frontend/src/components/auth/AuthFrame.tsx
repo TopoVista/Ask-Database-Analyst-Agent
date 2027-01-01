@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Badge } from "@/components/ui/badge";
+import { BrandMark } from "@/components/layout/BrandMark";
 
 export function AuthFrame({ children }: { children: ReactNode }) {
   return (
@@ -7,7 +7,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
       <div className="grid w-full max-w-5xl overflow-hidden rounded-[8px] border border-border bg-panel lg:grid-cols-[0.95fr,1.05fr]">
         <div className="hidden border-r border-border bg-bg-nav p-8 lg:flex lg:flex-col lg:justify-between">
           <div>
-            <Badge variant="accent">MetricTrace</Badge>
+            <div className="flex items-center gap-2 text-base font-semibold text-fg"><span className="shrink-0 text-accent"><BrandMark size={24} /></span>MetricTrace</div>
             <h1 className="mt-5 text-[30px] font-semibold leading-tight text-fg">
               Trace the logic behind every number.
             </h1>
@@ -23,7 +23,10 @@ export function AuthFrame({ children }: { children: ReactNode }) {
           </div>
         </div>
 
-        <div className="bg-panel p-4 md:p-6">{children}</div>
+        <div className="bg-panel p-4 md:p-6">
+          <div className="mb-4 flex items-center gap-2 text-base font-semibold text-fg lg:hidden"><span className="shrink-0 text-accent"><BrandMark size={24} /></span>MetricTrace</div>
+          {children}
+        </div>
       </div>
     </div>
   );

@@ -11,6 +11,7 @@ import "./ledger.css";
 
 export const metadata: Metadata = {
   title: "MetricTrace",
+  icons: { icon: { url: "/favicon.svg", type: "image/svg+xml" } },
   description: "Metric assurance, evidence review and business reporting reconciliation",
 };
 

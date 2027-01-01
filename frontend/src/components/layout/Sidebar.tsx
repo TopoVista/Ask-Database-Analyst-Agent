@@ -10,6 +10,7 @@ import {
   FileCheck2, FileSearch, Network, Siren, Activity, CalendarClock, ChevronLeft, ChevronRight, ChevronDown,
 } from "lucide-react";
 import { useState } from "react";
+import { BrandMark } from "./BrandMark";
 
 /* ─── Nav data ────────────────────────────────────────────────────── */
 
@@ -320,7 +321,7 @@ export function WorkspaceNavigation({ compact = false, onNavigate, onExpandTools
 
 export function WorkspaceBrand({ compact = false }: { compact?: boolean }) {
   return <Link href="/ask" className="mt-brand" aria-label="MetricTrace workspace">
-    <span className="mt-brand-mark" aria-hidden="true"><Activity size={23} strokeWidth={2} /></span>
+    <span className="mt-brand-mark" aria-hidden="true"><BrandMark size={24} /></span>
     {!compact && <span>MetricTrace<small>Investigator</small></span>}
   </Link>;
 }
