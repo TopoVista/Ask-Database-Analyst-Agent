@@ -138,3 +138,42 @@ test("replacement CSV invalidates the old answer immediately and only the latest
   await expect(run).toBeEnabled();
   await expect(page.getByText(/OLD_CSV_RESULT/)).toHaveCount(0);
 });
+
+
+for (const width of [320,390,1440]) {
+  test("actual-only monthly forecast CSV keeps typed evidence at "+width+"px", async ({page})=>{
+    await page.setViewportSize({width,height:900});
+    const skill="monthly_actual_forecast";
+    const specialist={id:"time_series_forecaster",name:"Time-Series Forecaster",description:"Synthetic typed forecast fixture.",capabilities:[skill],skills:[skill],available:true,direct_invocation:true,execution_preference:"local",skill_inputs:{[skill]:[
+      {name:"rows",kind:"rows",required:true,default:null},...["metric","unit","scope","as_of_utc"].map(name=>({name,kind:"text",required:true,default:null})),{name:"horizon",kind:"number",required:false,default:1}
+    ]}};
+    const csv=["month,actual,metric,unit,scope,evidence_id,kind,closed,calendar",...Array.from({length:6},(_,i)=>"2025-0"+(i+1)+","+(i===0?"100000000000.000001":i+1)+",Revenue,USD,All orders,000"+(i+1)+",actual,true,UTC")].join("\n");
+    let calls=0;
+    await page.route("**/api/v1/**",async route=>{
+      const path=new URL(route.request().url()).pathname;
+      if(path.endsWith("/specialists"))return route.fulfill({json:{specialists:[specialist],count:1}});
+      if(path.endsWith("/specialists/time_series_forecaster/invoke")){
+        calls++; const body=route.request().postDataJSON();
+        expect(body.skill).toBe(skill);
+        expect(body.params.rows[0]).toEqual({month:"2025-01",actual:"100000000000.000001",metric:"Revenue",unit:"USD",scope:"All orders",evidence_id:"0001",kind:"actual",closed:true,calendar:"UTC"});
+        expect(body.params.as_of_utc).toBe("2025-07-01");
+        expect(body.params.horizon).toBe(2);
+        return route.fulfill({json:{result:{source_verification:"caller_supplied_not_verified",marker:"TYPED_FORECAST_FIXTURE"},execution_mode:"local"}});
+      }
+      return route.fulfill({json:[]});
+    });
+    await page.goto("/specialists");
+    await page.getByRole("button",{name:/Time-Series Forecaster/}).click();
+    await expect(page.getByRole("region",{name:"Monthly actual forecast scope"})).toContainText("caller assertions, not independently verified");
+    const data=page.getByRole("textbox",{name:/Rows/});
+    await data.fill(csv.replace(",true,UTC",",1,UTC"));
+    for(const [label,value] of [["Metric","Revenue"],["Unit","USD"],["Scope","All orders"],["As-of UTC date","2025-07-01"]])await page.getByLabel(new RegExp(label,"i")).fill(value);
+    await page.getByLabel(/Forecast horizon/).fill("2");
+    const run=page.getByRole("button",{name:"Run Monthly Actual Forecast"});
+    await run.click(); await expect(page.getByText("Each monthly CSV row must explicitly use closed=true.")).toBeVisible();expect(calls).toBe(0);
+    await data.fill(csv);await run.click();
+    await expect(page.getByText(/TYPED_FORECAST_FIXTURE/)).toBeVisible();expect(calls).toBe(1);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.screenshot({path:"test-results/monthly-forecast-"+width+".png",fullPage:true});
+  });
+}

@@ -39,6 +39,15 @@ async def test_linear_series_uses_existing_forecast_and_holds_out_actuals():
 
 
 @pytest.mark.asyncio
+async def test_exact_decimal_citation_survives_chart_float_conversion():
+    series = rows()
+    series[0]["actual"] = "100000000000.000001"
+    result = await run(series)
+    assert result["chart"][0]["actual_decimal"] == "100000000000.000001"
+    assert "floating-point" in " ".join(result["limitations"])
+
+
+@pytest.mark.asyncio
 async def test_flat_tie_prefers_last_value_and_horizon_is_bounded():
     result = await run(rows([10] * 6), horizon=1)
     assert result["preferred_method"] == "last_value"

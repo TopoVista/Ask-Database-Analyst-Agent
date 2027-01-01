@@ -93,7 +93,7 @@ async def monthly_actual_forecast(
         values.append(float(amount))
         canonical = format(amount.normalize(), "f")
         canonical_rows.append([row["month"], canonical, evidence])
-        observed.append({"month": row["month"], "actual": float(amount), "evidence_id": evidence})
+        observed.append({"month": row["month"], "actual": float(amount), "actual_decimal": canonical, "evidence_id": evidence})
     if months[-1] != cutoff_month - 1 or months[-1] + horizon >= 10000 * 12:
         raise ValueError("Supply observations through the last closed UTC month for this as-of date.")
 
@@ -106,6 +106,7 @@ async def monthly_actual_forecast(
         holdouts.append({
             "month": _month_label(months[index]),
             "actual": values[index],
+            "actual_decimal": observed[index]["actual_decimal"],
             "evidence_id": observed[index]["evidence_id"],
             "linear_projection": projected,
             "last_value_projection": baseline,
@@ -132,6 +133,7 @@ async def monthly_actual_forecast(
         "No missing values, targets, partial months, causal drivers, or external sources are used.",
         "Three rolling one-step holdouts are a small historical comparison, not a confidence interval or a multi-step error estimate.",
         "The linear projection uses the existing specialist's rounding; neither method guarantees future accuracy.",
+        "Actual decimal strings retain exact supplied values; chart numbers and historical errors use floating-point arithmetic.",
     ]
     if invalid_count:
         limitations.append("Linear projection is negative for a count; last-value is preferred, and the invalid linear result is shown only as a diagnostic.")
