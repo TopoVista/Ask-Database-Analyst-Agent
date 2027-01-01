@@ -82,6 +82,7 @@ def extract_monthly_targets(document_id: UUID, content_hash: str, pages: list[So
     active = False
     terminated = False
     known_non_target = False
+    preceding_scale = False
     if (not pages or len(pages) > 100 or sum(len(p.text) for p in pages) > 500000
             or any(p.page_number != i or p.extraction_method != "pypdf_text" for i,p in enumerate(pages, 1))):
         return Candidate(document_id, content_hash, "needs_clarification", None, None, (), (), ("Incomplete selectable-text extraction.",))
@@ -101,6 +102,8 @@ def extract_monthly_targets(document_id: UUID, content_hash: str, pages: list[So
                     issues.append("Multiple target sections require clarification.")
                     continue
                 metric, raw_unit = header.groups()
+                if preceding_scale:
+                    issues.append("Ambiguous report-wide scale before target heading.")
                 unit = raw_unit.upper() if raw_unit.upper() in _UNITS else raw_unit.lower()
                 if unit not in _UNITS or _SCALE.search(metric):
                     issues.append("Unsupported metric unit or scale.")
@@ -110,6 +113,8 @@ def extract_monthly_targets(document_id: UUID, content_hash: str, pages: list[So
             if line.lower().startswith("monthly targets"):
                 issues.append("Unsupported target heading.")
             if not active:
+                if metric is None and _SCALE.search(line):
+                    preceding_scale = True
                 if terminated and not known_non_target and _ROW_HINT.search(line):
                     issues.append("Possible target row after an ambiguous interruption.")
                 if terminated and _SCALE.search(line):
