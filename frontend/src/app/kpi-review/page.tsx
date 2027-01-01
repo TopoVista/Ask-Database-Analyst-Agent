@@ -1,7 +1,8 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import Link from "next/link";
-import {Activity,ArrowDownToLine,ArrowRight,CheckCircle2,ChevronLeft,ChevronRight,FileUp,ShieldCheck} from "lucide-react";
+import {PublicHeader} from "@/components/layout/PublicHeader";
+import {ArrowDownToLine,ArrowRight,CheckCircle2,ChevronLeft,ChevronRight,FileUp,ShieldCheck} from "lucide-react";
 import {compareKpi,DEFINITIONS,EXAMPLE,formatINR,HEADER,MAX_BYTES,type ReviewInput,type ReviewResult,type DefinitionKey,type InputOrigin,type CellKey,type EffectKey} from "../../../public/sample/kpi-review.mjs";
 
 const control="min-h-10 w-full rounded-sm border border-border-strong bg-panel px-3 py-2 text-sm text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [color-scheme:dark]";
@@ -45,15 +46,12 @@ export default function KPIReviewPage(){
  }
  const busy=running||reading;
  return <div className="public-ledger">
- <header className="public-ledger-nav"><nav aria-label="Public navigation">
-  <Link href="/" className="public-ledger-brand"><span className="public-mark"><Activity size={21} aria-hidden="true"/></span>MetricTrace</Link>
-  <div className="nav-links"><Link href="/planner">Order planner</Link><Link href="/replay">Private replay</Link><Link href="/ask">Ask an investigator</Link><Link href="/sign-in">Sign in</Link><Link className="ledger-primary" href="/observations">Daily metric workspace <ArrowRight size={15} aria-hidden="true"/></Link></div>
- </nav></header>
+ <PublicHeader current="demo"/>
  <main className="public-ledger-main">
  <section className="public-intro" aria-labelledby="public-hero">
   <div className="console-overview"><div><div className="ledger-kicker">Metric assurance / Report reconciliation</div><h1 id="public-hero">Revenue changed. What changed with it?</h1>
    <p>Separate changed data from a changed business rule before publishing a revised KPI. Four controlled calculations turn a disputed number into inspectable evidence.</p>
-   </div><div className="intro-actions"><a className="ledger-primary" href="#inputs-heading">Try a local change review <ArrowRight size={16} aria-hidden="true"/></a><Link className="ledger-quiet" href="/observations">Open daily workspace</Link></div>
+   </div><div className="intro-actions"><a className="ledger-primary" href="#inputs-heading">Try a local change review <ArrowRight size={16} aria-hidden="true"/></a><Link className="ledger-quiet" href="/observations">Daily metric workspace</Link></div>
    <p className="flex items-center gap-2 text-xs"><ShieldCheck size={16} aria-hidden="true"/>Local review · no data upload or automatic publication.</p>
   </div>
   <div className="console-scope" aria-label="Synthetic review scope"><div>Report day<strong>{EXAMPLE.reportDate}</strong></div><div>Original capture<strong>{EXAMPLE.oldDate}</strong></div><div>Corrected capture<strong>{EXAMPLE.newDate}</strong></div><div>Data scope<strong>Local synthetic · INR</strong></div></div>
@@ -75,6 +73,7 @@ export default function KPIReviewPage(){
   </div>
  </section>
  <p className="mt-4 text-xs leading-5 text-muted-fg">Need a broader investigation? <Link href="/dashboard" className="font-semibold underline">Open the conversational analyst</Link> to select an authorized database, attach documents, or explicitly enable a supported plugin. This review does not query any of those sources automatically.</p>
+ <p className="mt-2 text-xs leading-5 text-muted-fg">For another evidence workflow, <Link href="/ask" className="font-semibold underline">Ask an investigator</Link>, <Link href="/replay" className="font-semibold underline">open private replay</Link>, or use the <Link href="/planner" className="font-semibold underline">Order planner</Link>. <Link href="/sign-in" className="font-semibold underline">Sign in</Link> to access your own authorized workspace.</p>
   <section aria-labelledby="inputs-heading" className="review-editor">
   <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="ledger-kicker">01 / Prepare evidence</p><h2 id="inputs-heading">Review inputs</h2><p className="mt-1 text-xs text-muted-fg">Same reporting day, two captured versions, two explicit paid-revenue rules.</p></div><div className="flex flex-wrap gap-2"><span className="self-center rounded-sm border border-border px-2 py-1 text-xs font-medium">{originLabel[origin]}</span><button className={button} onClick={()=>reset(true)}>Load example</button><button className={button} onClick={()=>reset(false)}>Clear inputs</button></div></div>
   <div className="mt-4 grid gap-3 border-y border-border py-3 sm:grid-cols-[minmax(0,220px)_1fr] sm:items-end">
