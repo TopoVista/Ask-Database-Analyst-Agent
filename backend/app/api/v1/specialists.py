@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import math
 from typing import Any, get_args, get_origin, get_type_hints
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,6 +17,56 @@ from app.services.user_service import ensure_user
 
 router = APIRouter(prefix="/specialists", tags=["specialists"])
 logger = structlog.get_logger()
+
+# Only demonstrably cheap, deterministic calls get a short remote-attempt
+# budget. Others retain the configured worker budget and established fallback.
+_DIRECT_WORKER_TIMEOUT_SECONDS = 3.0
+_DIRECT_FORECAST_MAX_HORIZON = 250
+_FAST_NUMERIC_ROWS = 250
+_FAST_SENTIMENT_CHARS = 16_384
+
+
+def _finite_number(value: Any) -> bool:
+    # Avoid bool, arbitrary strings and overflow-prone enormous integers.
+    return type(value) in (int, float) and abs(value) <= 1e15 and math.isfinite(value)
+
+
+def _fast_direct_worker_options(specialist_id: str, skill_name: str, params: dict[str, Any]) -> dict[str, Any]:
+    """Return an isolated short budget only for bounded CPU-cheap calls."""
+    eligible = False
+    identity = (specialist_id, skill_name)
+    if identity == ("time_series_forecaster", "forecast"):
+        values = params.get("values")
+        horizon = params.get("horizon", 5)
+        eligible = (
+            isinstance(values, list) and len(values) <= _FAST_NUMERIC_ROWS
+            and all(_finite_number(value) for value in values)
+            and type(horizon) is int and 1 <= horizon <= 100
+        )
+    elif identity == ("nlp_text_analyst", "sentiment"):
+        text = params.get("text")
+        eligible = isinstance(text, str) and len(text) <= _FAST_SENTIMENT_CHARS
+    elif identity == ("anomaly_advanced", "iqr_detect"):
+        rows, column = params.get("data"), params.get("column")
+        eligible = (
+            isinstance(column, str) and len(column) <= 128
+            and isinstance(rows, list) and len(rows) <= _FAST_NUMERIC_ROWS
+            and all(
+                isinstance(row, dict) and len(row) <= 5 and column in row
+                and _finite_number(row[column])
+                and all(
+                    isinstance(key, str) and len(key) <= 128
+                    and (value is None or isinstance(value, bool) or _finite_number(value)
+                         or (isinstance(value, str) and len(value) <= 256))
+                    for key, value in row.items()
+                )
+                for row in rows
+            )
+        )
+    return (
+        {"timeout_seconds": _DIRECT_WORKER_TIMEOUT_SECONDS, "cooldown_scope": "direct-short"}
+        if eligible else {}
+    )
 
 
 class InvokeRequest(BaseModel):
@@ -203,6 +254,16 @@ async def invoke_specialist(
             detail=f"Invalid parameters for skill '{body.skill}': {exc}",
         ) from exc
 
+    # The forecast result contains one entry per horizon step; reject
+    # unbounded allocations before either remote or local calculation.
+    if (specialist_id, body.skill) == ("time_series_forecaster", "forecast"):
+        horizon = body.params.get("horizon", 5)
+        if type(horizon) is not int or not 1 <= horizon <= _DIRECT_FORECAST_MAX_HORIZON:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Forecast horizon must be an integer from 1 to {_DIRECT_FORECAST_MAX_HORIZON}.",
+            )
+
     # A configured mapping assigns this specialist to an isolated Render
     # worker. Browser clients still call only this authenticated API, never a
     # worker URL directly. A free-tier worker can be cold or briefly
@@ -218,7 +279,8 @@ async def invoke_specialist(
     if remote_url:
         try:
             result = await SpecialistWorkerClient(remote_url).invoke(
-                specialist_id, body.skill, body.params
+                specialist_id, body.skill, body.params,
+                **_fast_direct_worker_options(specialist_id, body.skill, body.params),
             )
         except WorkerUnavailableError:
             logger.warning("specialist_worker_fallback", specialist_id=specialist_id, skill=body.skill)
