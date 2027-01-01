@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FlaskConical, Loader2, Play } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { listConnections } from "@/lib/api";
 import { workspaceReadMessage } from "@/lib/workspaceReadMessage.mjs";
+import { ownerBoundToken } from "@/lib/ownerBoundToken.mjs";
 import { API_URL } from "@/lib/constants";
 import { consumeEventStream } from "@/lib/streaming";
 import { useChatStore } from "@/stores/chatStore";
@@ -15,8 +16,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 export default function SimulationPage() {
-  const { getToken, isLoaded, userId } = useAuth();
-  const ownerId = isLoaded ? userId ?? null : null;
+  const auth = useAuth();
+  const ownerId = auth.isLoaded ? auth.userId ?? null : null;
+  return <OwnerSimulation key={JSON.stringify([ownerId, auth.isLoaded])} ownerId={ownerId} isLoaded={auth.isLoaded} getToken={auth.getToken}/>;
+}
+
+function OwnerSimulation({ ownerId, isLoaded, getToken }: { ownerId: string | null; isLoaded: boolean; getToken: () => Promise<string | null | undefined> }) {
+  const mounted = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const { activeConnectionId, sessionOwnerId } = useChatStore();
   const scopeReady = Boolean(ownerId && sessionOwnerId === ownerId);
   const requestRef = useRef<AbortController | null>(null);
@@ -55,21 +62,21 @@ export default function SimulationPage() {
   }, [ownerId, activeConnectionId]);
 
   const runSimulation = async () => {
-    if (!ownerId || !activeConnection || !scopeReady) return;
+    if (!mounted.current || !ownerId || !activeConnection || !scopeReady) return;
     const requestOwner = ownerId;
     const connectionId = activeConnection.id;
     const controller = new AbortController();
     requestRef.current?.abort();
     requestRef.current = controller;
-    const current = () => !controller.signal.aborted
+    const current = () => mounted.current && !controller.signal.aborted
       && useChatStore.getState().sessionOwnerId === requestOwner
       && useChatStore.getState().activeConnectionId === connectionId;
     setStreaming(true);
     setError(null);
     setEvents([]);
     try {
-      const token = await getToken();
-      if (!current()) return;
+      const token = await ownerBoundToken(requestOwner, current, getToken);
+      if (!token || !current()) return;
       const amount = Number(changeValue);
       if (!Number.isFinite(amount) || amount < 0 || amount > 900) {
         setError("Enter a percentage between 0 and 900.");

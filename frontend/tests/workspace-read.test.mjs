@@ -27,3 +27,15 @@ test("HTTP 200 invalid shape and network failure cannot imply empty or authorize
  await assert.rejects(()=>readWorkspaceJson(url,null,{fetchImpl:async()=>Response.json({unexpected:true}),accept:v=>Array.isArray(v.sources)}),e=>e.kind==="invalid");
  await assert.rejects(()=>readWorkspaceJson(url,null,{fetchImpl:async()=>{throw Error("private error body")}}),e=>e.kind==="unavailable"&&/unknown/.test(workspaceReadMessage(e)));
 });
+
+test("owner action fence rejects account switch during token retrieval and wrong-token owner",async()=>{
+  const {ownerBoundToken}=await import("../src/lib/ownerBoundToken.mjs");
+  const jwt=owner=>["header",Buffer.from(JSON.stringify({sub:owner})).toString("base64url"),"signature"].join(".");
+  let current="owner-a",resolveToken;
+  const pending=ownerBoundToken("owner-a",()=>current==="owner-a",()=>new Promise(resolve=>{resolveToken=resolve}));
+  current="owner-b";resolveToken(jwt("owner-b"));
+  assert.equal(await pending,null);
+  await assert.rejects(()=>ownerBoundToken("owner-b",()=>current==="owner-b",async()=>jwt("owner-a")),/session changed/);
+  await assert.rejects(()=>ownerBoundToken("owner-b",()=>current==="owner-b",async()=>null),/session changed/);
+  assert.equal(await ownerBoundToken("owner-b",()=>current==="owner-b",async()=>jwt("owner-b")),jwt("owner-b"));
+});
