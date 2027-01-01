@@ -172,3 +172,36 @@ async def test_catalog_marks_expired_nonrefreshable_credentials_unknown_without_
     assert (await search(client)).status_code == 409
     assert events == []
     assert (await stored_drive())[0] == "reconnect_required"
+
+
+@pytest.mark.asyncio
+async def test_malformed_refresh_cannot_replace_or_extend_expired_credentials(client, monkeypatch):
+    await seed_drive(client, monkeypatch, expires_at=0)
+    events = provider(monkeypatch, metadata_statuses=[], refresh_payload={
+        "expires_in": 3600, "scope": DRIVE_READONLY_SCOPE,
+    })
+    response = await search(client)
+    assert response.status_code == 502
+    assert events == [("refresh", "POST")]
+    _, creds, used = await stored_drive()
+    assert creds["expires_at"] == 0 and creds["access_token"] == "synthetic-old" and used is None
+
+
+@pytest.mark.asyncio
+async def test_stale_metadata_failure_cannot_mark_reconnected_grant_unavailable(client, monkeypatch):
+    from app.services.plugin_service import PluginService
+
+    await seed_drive(client, monkeypatch, expires_at=0)
+    async with get_sessionmaker()() as db:
+        conn = (await db.execute(select(PluginConnection))).scalars().one()
+        old_ciphertext = conn.credentials_encrypted
+        # Simulate another OAuth callback winning before the old request
+        # attempts to persist its failure. No provider call is involved.
+        reconnected = {"access_token": "synthetic-reconnected", "refresh_token": "synthetic-new-refresh",
+                       "expires_at": int(time.time()) + 3600, "granted_scopes": [DRIVE_READONLY_SCOPE]}
+        conn.credentials_encrypted = EncryptionService().encrypt(json.dumps(reconnected))
+        await db.commit()
+        with pytest.raises(RuntimeError, match="authorization changed"):
+            await PluginService(db)._drive_metadata_update(conn, old_ciphertext, status="reconnect_required")
+    status, creds, _ = await stored_drive()
+    assert status == "connected" and creds["access_token"] == "synthetic-reconnected"
