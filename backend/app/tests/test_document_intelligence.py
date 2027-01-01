@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import io
 import zipfile
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
 from xml.sax.saxutils import escape
 
 import pytest
@@ -246,6 +248,118 @@ async def test_multi_file_analysis_streams_each_parsed_attachment_with_its_expli
     assert attachments[0]["file_type"] == "pdf"
     assert attachments[1]["file_type"] == "csv"
     assert all(item["readiness_status"] == "ready" for item in attachments)
+
+
+@pytest.mark.asyncio
+async def test_schema_match_with_companion_file_is_not_sql_execution(client, monkeypatch):
+    from app.api.v1 import documents
+
+    schema = {"tables": {"orders": {"columns": [{"name": "order_id"}, {"name": "amount_inr"}]}}}
+    inspect = AsyncMock(return_value=schema)
+    pipeline = Mock(side_effect=AssertionError("Unexpected connected query"))
+    monkeypatch.setattr(documents.ConnectionService, "get_decrypted_connection_string", AsyncMock(return_value="fixture"))
+    monkeypatch.setattr(documents, "get_or_create_query_session", AsyncMock())
+    monkeypatch.setattr(documents.SchemaInspector, "get_schema", inspect)
+    monkeypatch.setattr(documents.AgentPipeline, "run", pipeline)
+    response = await client.post(
+        "/api/v1/documents/analyze",
+        files=[
+            ("file", ("report.txt", b"Revenue declined by 25%. Check orders by order_id and amount_inr.", "text/plain")),
+            ("files", ("orders_new.csv", b"order_id,amount_inr\n1,9000\n", "text/csv")),
+        ],
+        data={"connection_id": str(uuid4())},
+    )
+    assert response.status_code == 200, response.text
+    events = {event["type"]: event["data"] for event in _stream_events(response.text)}
+    inspect.assert_awaited_once_with("fixture")
+    pipeline.assert_not_called()
+    report = events["report.ready"]
+    assert report["db_relevance"]["relevant"] is True
+    assert report["claims"][0]["validation_status"] == "unverified_document_claim"
+    for capabilities in (events["capability.plan"], report["capabilities"], events["done"]["capabilities"]):
+        sql = next(item for item in capabilities if item["capability_id"] == "sql_execution")
+        assert sql["status"] == "skipped"
+        assert sql["reason"] in report["executive_summary"]["limitations"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("revised", [9000, 7500])
+async def test_local_replay_does_not_validate_unbound_document_claims(client, revised):
+    # Both an unrelated change and a coincidental 25% decline must abstain.
+    report_pdf = _build_text_pdf([
+        "Revenue declined by 25% in Q3. Customer demand rose by 12%. "
+        "Costs fell from USD 10000 to USD 9000, down 25%.",
+    ])
+    response = await client.post(
+        "/api/v1/documents/analyze",
+        files=[
+            ("file", ("report.pdf", report_pdf, "application/pdf")),
+            ("files", ("old.csv", b"order_id,amount\n1,10000\n", "text/csv")),
+            ("files", ("new.csv", f"order_id,amount\n1,{revised}\n".encode(), "text/csv")),
+        ],
+        data={
+            "attachment_roles": json.dumps({"old.csv": "old_data", "new.csv": "new_data"}),
+            "old_sql": "SELECT SUM(amount) FROM source_data",
+            "new_sql": "SELECT SUM(amount) FROM source_data WHERE amount > 0",
+        },
+    )
+    assert response.status_code == 200, response.text
+    events = {event["type"]: event["data"] for event in _stream_events(response.text)}
+    report = events["report.ready"]
+    replay = next(item["data"] for item in report["artifacts"] if item["kind"] == "replay_matrix")
+    assert replay["cells"]["old_data_old_definition"] == "10000"
+    assert replay["cells"]["new_data_new_definition"] == str(revised)
+    assert replay["attribution"]["total_change"] == str(revised - 10000)
+    assert replay["attribution"]["reconciles"] is True
+    assert report["claims"] == events["context.ready"]["reported_claims"]
+    assert any("25%" in claim["claim_text"] for claim in report["claims"])
+    assert any("12%" in claim["claim_text"] for claim in report["claims"])
+    assert all(claim["validation_status"] == "unverified_document_claim" for claim in report["claims"])
+    assert report["executive_summary"]["evidence_status"] == "partially_verified"
+    check = next(item for item in report["arithmetic_checks"] if item["check_id"] == "arith-headline-variance")
+    assert check["status"] == "computed" and "-10.0%" in check["detail"]
+    assert "matches the reported magnitude" not in response.text
+    for sample_amount in ("2,400,000", "1,800,000", "600,000"):
+        assert sample_amount not in response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("settlements", "claim", "expected"), [
+    ("O1,100\nO2,120\nO3,80\nO4,80", "All INR 300 reconciled and settled exactly once.",
+     {"orphan_settlement_count": 1, "net_external_minus_internal": "80", "exact_matches": 3}),
+    ("O1,100\nO2,120\nO4,80", "All INR 300 reconciled and settled exactly once.",
+     {"orphan_settlement_count": 1, "missing_count": 1, "net_external_minus_internal": "0"}),
+    ("O1,50\nO1,50\nO2,120\nO3,80", "All INR 300 reconciled and settled exactly once.",
+     {"duplicate_key_groups": 1, "net_external_minus_internal": "0"}),
+    ("O1,90\nO2,130\nO3,80", "All INR 300 reconciled and settled exactly once.",
+     {"amount_mismatch_count": 2, "net_external_minus_internal": "0"}),
+    ("O1,100\nO2,120\nO3,80", "All INR 999 reconciled and settled exactly once.",
+     {"exact_matches": 3, "external_total": "300"}),
+    ("O1,100\nO2,120\nO3,80", "All USD 300 fully reconciled and settled exactly once.",
+     {"exact_matches": 3, "external_total": "300"}),
+    ("O1,100\nO2,120\nO3,80", "All INR 300 fully settled.",
+     {"exact_matches": 3, "external_total": "300"}),
+])
+async def test_settlement_findings_do_not_certify_unbound_claims(client, settlements, claim, expected):
+    orders = b"order_id,status,currency,amount_inr\nO1,paid,INR,100\nO2,paid,INR,120\nO3,paid,INR,80\n"
+    feed = "order_id,currency,settled_amount_inr\n" + settlements.replace(",", ",INR,") + "\n"
+    response = await client.post(
+        "/api/v1/documents/analyze",
+        files=[
+            ("file", ("report.txt", claim.encode(), "text/plain")),
+            ("files", ("orders_new.csv", orders, "text/csv")),
+            ("files", ("settlements.csv", feed.encode(), "text/csv")),
+        ],
+    )
+    assert response.status_code == 200, response.text
+    report = next(event["data"] for event in _stream_events(response.text) if event["type"] == "report.ready")
+    result = next(item["data"] for item in report["artifacts"] if item["kind"] == "reconciliation")
+    assert result["internal_total"] == "300"
+    assert expected.items() <= result.items()
+    assert report["claims"][0]["claim_text"] == claim
+    assert report["claims"][0]["validation_status"] == "unverified_document_claim"
+    if expected.get("orphan_settlement_count"):
+        assert "1 orphan" in report["executive_summary"]["key_findings"][0]
 
 
 @pytest.mark.asyncio

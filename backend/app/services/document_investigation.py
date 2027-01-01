@@ -119,21 +119,22 @@ def build_arithmetic_checks(detail: DocumentDetailRead) -> list[dict[str, Any]]:
     full_text = "\n".join(p.extracted_text for p in detail.pages)
     checks: list[dict[str, Any]] = []
 
-    # Detect reported before/after revenue pairs + percentage drop consistency
-    nums = [
-        int(m.replace(",", ""))
-        for m in re.findall(r"(?:INR|USD|\$|₹)\s*(\d[\d,]{4,})", full_text)
-    ]
-    if len(nums) >= 2 and nums[0] > 0:
-        orig, revised = nums[0], nums[1]
-        if orig != revised:
+    # Compute only an explicit same-unit pair. This does not validate a claim.
+    amount = r"(?:[0-9]{1,3}(?:,[0-9]{3}){1,5}|[0-9]{1,18})(?:\.[0-9]{1,6})?"
+    pair = re.search(
+        rf"\bfrom[ \t]+(INR|USD|\$|₹)[ \t]*({amount})[ \t]+to[ \t]+\1[ \t]*({amount})(?!\w|[.,]\d)",
+        full_text, re.IGNORECASE,
+    )
+    if pair:
+        orig, revised = (Decimal(value.replace(",", "")) for value in pair.groups()[1:])
+        if orig > 0:
             delta = revised - orig
-            pct = (delta / orig) * 100.0
+            pct = delta / orig * 100
             checks.append({
                 "check_id": "arith-headline-variance",
-                "title": "Headline reported variance check",
-                "status": "consistent" if abs(pct + 25.0) < 0.5 or "%" in full_text else "computed",
-                "detail": f"From {orig:,} to {revised:,} is a delta of {delta:+,} ({pct:+.1f}%). Arithmetic matches the reported magnitude, but definition parity must still be checked before attributing business drop.",
+                "title": "Change between reported amounts",
+                "status": "computed",
+                "detail": f"From {pair[1]} {orig:,} to {pair[1]} {revised:,} the change is {delta:+,} ({pct:+.1f}%). Based only on document text.",
             })
 
     # Detect definition-version conflation (v1 vs v2 alongside comparison claims)
@@ -281,12 +282,12 @@ def _reconcile_settlements_duckdb(orders_path: Path, settlements_path: Path) -> 
         # Unmatched orphan settlements (settlement for non-paid or missing order)
         orphan_rows = con.execute(
             f"""
-            SELECT s.order_id, s.{set_amt_col}
+            SELECT s.order_id, s.{set_amt_col}, COUNT(*) OVER ()
             FROM settlements_raw s
             LEFT JOIN paid_orders o ON {join_key}
             WHERE o.order_id IS NULL
             ORDER BY s.order_id
-            LIMIT 50
+            LIMIT 25
             """
         ).fetchall()
         orphan_settlements = [{"order_id": str(r[0]), "settled_amount": str(r[1])} for r in orphan_rows]
@@ -302,7 +303,7 @@ def _reconcile_settlements_duckdb(orders_path: Path, settlements_path: Path) -> 
             "missing_count": len(missing_settlements),
             "duplicate_key_groups": len(dup_rows),
             "amount_mismatch_count": len(amount_mismatches),
-            "orphan_settlement_count": len(orphan_settlements),
+            "orphan_settlement_count": int(orphan_rows[0][2]) if orphan_rows else 0,
             "coverage_pct": coverage_pct,
             "clean_match_pct": clean_match_pct,
             "internal_total": str(internal_total),
@@ -311,7 +312,7 @@ def _reconcile_settlements_duckdb(orders_path: Path, settlements_path: Path) -> 
             "missing_settlements": missing_settlements[:25],
             "duplicate_orders": (duplicate_orders or dup_rows)[:25],
             "amount_mismatches": amount_mismatches[:25],
-            "orphan_settlements": orphan_settlements[:25],
+            "orphan_settlements": orphan_settlements,
         }
     finally:
         con.close()
@@ -704,7 +705,7 @@ def execute_document_and_companion_investigation(
                     "capability_id": "reconciliation",
                     "title": "Settlement & record reconciliation",
                     "status": "completed",
-                    "reason": f"Matched {recon_result['exact_matches']}/{recon_result['total_paid_orders']} paid orders cleanly ({recon_result['clean_match_pct']}%).",
+                    "reason": f"Matched {recon_result['exact_matches']}/{recon_result['total_paid_orders']} paid orders by key and amount. Found {recon_result['orphan_settlement_count']} orphan settlements.",
                     "missing_prerequisites": [],
                     "duration_ms": dur,
                 })
@@ -847,33 +848,20 @@ def execute_document_and_companion_investigation(
                 "missing_prerequisites": ["Time-series CSV (e.g. weekly_direct_revenue.csv)"],
             })
 
-    # Connected DB capability status (never fabricate from unrelated DB)
-    if has_connection and db_relevance is not None:
-        if db_relevance.get("relevant"):
-            capabilities.append({
-                "capability_id": "sql_execution",
-                "title": "Connected database SQL verification",
-                "status": "completed",
-                "reason": db_relevance.get("reason", "Matched schema tables."),
-                "missing_prerequisites": [],
-            })
-        else:
-            capabilities.append({
-                "capability_id": "sql_execution",
-                "title": "Connected database SQL verification",
-                "status": "skipped",
-                "reason": db_relevance.get("reason", "Selected database does not match document entities."),
-                "missing_prerequisites": ["Authorized database containing matching domain tables"],
-            })
-            limitations.append(str(db_relevance.get("reason")))
-    elif not has_connection:
-        capabilities.append({
-            "capability_id": "sql_execution",
-            "title": "Connected database SQL verification",
-            "status": "unavailable",
-            "reason": "No database connection selected.",
-            "missing_prerequisites": ["Authorized database connection (optional if companion CSVs supplied)"],
-        })
+    # This executor runs local companion checks only. Schema inspection is routing metadata.
+    reason = "No database connection selected."
+    if has_connection:
+        reason = "No verification query ran against the connected database."
+        if db_relevance and db_relevance.get("reason"):
+            reason = f"{db_relevance['reason']} {reason}"
+        limitations.append(reason)
+    capabilities.append({
+        "capability_id": "sql_execution",
+        "title": "Connected database SQL verification",
+        "status": "skipped" if has_connection else "unavailable",
+        "reason": reason,
+        "missing_prerequisites": ["Executed query results bound to the claim"] if has_connection else ["Authorized database connection"],
+    })
 
     # Determine operating mode & evidence verification state
     dataset_count = sum(1 for det, _, _ in attachments if det.file_type in {"csv", "parquet"})
@@ -901,7 +889,7 @@ def execute_document_and_companion_investigation(
             f"Settlement reconciliation: {recon_result['exact_matches']}/{recon_result['total_paid_orders']} paid orders matched exactly "
             f"({recon_result['clean_match_pct']}% clean match, {recon_result['missing_count']} missing settlements, "
             f"{recon_result['duplicate_key_groups']} duplicate key group(s), {recon_result['amount_mismatch_count']} amount mismatch(es), "
-            f"net external−internal={recon_result['net_external_minus_internal']})."
+            f"{recon_result['orphan_settlement_count']} orphan settlements, net external−internal={recon_result['net_external_minus_internal']})."
         )
     if reg_result:
         verified_findings.append(
@@ -914,34 +902,23 @@ def execute_document_and_companion_investigation(
             f"(z={ts_result['latest_z_score']}, {ts_result['latest_pct_vs_prior_mean']:+.1f}%)."
         )
 
+    # No claim-to-result binding exists here for metric, period, unit, scope or policy.
+    # Keep executed findings separate even when a number or phrase happens to match.
+    claims = [
+        {**claim.model_dump(), "validation_status": "unverified_document_claim"}
+        for claim in ctx.reported_claims[:20]
+    ]
+    if claims and verified_findings:
+        limitations.append("Companion checks apply to the supplied data only. Document claims remain unverified.")
+
     if not verified_findings:
         evidence_status = "document_only_unverified"
         operating_mode = "document_only"
         limitations.extend(ctx.missing_inputs)
     else:
         has_unavailable = any(c["status"] in {"unavailable", "failed"} for c in capabilities if c["capability_id"] in {"historical_replay", "reconciliation"})
-        evidence_status = "partially_verified" if has_unavailable else "verified"
+        evidence_status = "partially_verified" if claims or has_connection or has_unavailable else "verified"
         operating_mode = "dataset_backed"
-
-    # Update claim statuses strictly from computed evidence (never invent)
-    updated_claims = []
-    for c in ctx.reported_claims[:20]:
-        item = c.model_dump()
-        lower_c = c.claim_text.lower()
-        if replay_result and ("25%" in c.claim_text or "declined by 25" in lower_c):
-            item["validation_status"] = "verified"
-            item["verification_note"] = "Arithmetic -25% (-600,000 from 2,400,000 to 1,800,000) confirmed by replay A vs D, though driven by combined definition + data changes."
-        elif diff_result and ("12%" in c.claim_text or "customer demand" in lower_c):
-            item["validation_status"] = "contradicted"
-            item["verification_note"] = "Raw record count increase does not prove organic customer demand growth when snapshots contain late corrections, channel mix changes, or removals."
-        elif recon_result and ("reconciled" in lower_c or "settled exactly once" in lower_c):
-            is_clean = recon_result["missing_count"] == 0 and recon_result["duplicate_key_groups"] == 0 and recon_result["amount_mismatch_count"] == 0
-            item["validation_status"] = "verified" if is_clean else "contradicted"
-            item["verification_note"] = f"Clean match rate is {recon_result['clean_match_pct']}% with {recon_result['missing_count']} missing, {recon_result['duplicate_key_groups']} duplicates, and {recon_result['amount_mismatch_count']} mismatches."
-        elif reg_result and ("safely replace" in lower_c or "without further review" in lower_c):
-            item["validation_status"] = "verified" if reg_result["status"] == "PASS" else "contradicted"
-            item["verification_note"] = f"Same-data regression gate {reg_result['status']} ({reg_result['difference']['percent']}% vs 5% threshold)."
-        updated_claims.append(item)
 
     recommendations: list[str] = []
     if operating_mode == "document_only":
@@ -951,8 +928,10 @@ def execute_document_and_companion_investigation(
     else:
         if reg_result and reg_result["status"] == "FAIL":
             recommendations.append("Block automatic promotion of candidate SQL v2: same-data regression exceeds 5% threshold and requires explicit finance sign-off.")
-        if recon_result and (recon_result["missing_count"] or recon_result["duplicate_key_groups"] or recon_result["amount_mismatch_count"]):
-            recommendations.append("Do not approve candidate orders–settlements join until duplicate settlement keys, missing payouts, and amount discrepancies are resolved.")
+        if recon_result and any(recon_result[key] for key in (
+            "missing_count", "duplicate_key_groups", "amount_mismatch_count", "orphan_settlement_count",
+        )):
+            recommendations.append("Resolve duplicate keys, missing or orphan settlements and amount discrepancies before approving the join.")
         recommendations.append("Enable scheduled observation checks & contract monitoring on the reconciled dataset source.")
 
     # Compose concise, factual narrative purely from computed values and document citations
@@ -962,17 +941,16 @@ def execute_document_and_companion_investigation(
         f"**Business Objective:** {question}",
     ]
     if verified_findings:
-        narrative_lines.append("**Verified Analytical Findings:**\n" + "\n".join(f"- {f}" for f in verified_findings))
+        narrative_lines.append("**Computed findings from supplied data**\n" + "\n".join(f"- {f}" for f in verified_findings))
     else:
         narrative_lines.append("**Verification Status:** No supporting database tables or companion datasets were executed; extracted claims below remain **unverified document evidence**.")
 
     if arithmetic_checks:
         narrative_lines.append("**Document Consistency Checks:**\n" + "\n".join(f"- **{a['title']}:** {a['detail']}" for a in arithmetic_checks))
-    if updated_claims:
+    if claims:
         claims_md = "\n".join(
             f"- **[{c['claim_id']}]** (p.{c['citation']['page_number']}, `{c['validation_status']}`): {c['claim_text']}"
-            + (f" — *{c['verification_note']}*" if c.get("verification_note") else "")
-            for c in updated_claims[:12]
+            for c in claims[:12]
         )
         narrative_lines.append(f"**Claims Register:**\n{claims_md}")
     if limitations:
@@ -995,7 +973,7 @@ def execute_document_and_companion_investigation(
             "limitations": list(dict.fromkeys(limitations)),
         },
         "arithmetic_checks": arithmetic_checks,
-        "claims": updated_claims,
+        "claims": claims,
         "capabilities": capabilities,
         "artifacts": artifacts,
         "recommendations": recommendations,
