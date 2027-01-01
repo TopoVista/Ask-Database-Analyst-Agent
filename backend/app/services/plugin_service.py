@@ -547,7 +547,7 @@ class PluginService:
 
     async def _refresh_drive_search_token(
         self, conn: PluginConnection, creds: dict[str, Any], expected_credentials: str, *, force: bool = False
-    ) -> tuple[dict[str, Any], str]:
+    ) -> tuple[dict[str, Any], str, bool]:
         now = int(time.time())
         token = creds.get("access_token")
         expires_at = self._drive_token_expires_at(creds)
@@ -557,7 +557,7 @@ class PluginService:
         # expires_at already includes the callback's one-minute safety buffer.
         # Refresh slightly ahead of that conservative deadline when possible.
         if not force and usable and (expires_at > now + 30 or not can_refresh):
-            return creds, expected_credentials
+            return creds, expected_credentials, False
         if not can_refresh:
             await self._drive_reconnect_required(conn, expected_credentials)
         try:
@@ -586,8 +586,9 @@ class PluginService:
         try:
             data = response.json()
             new_token = data.get("access_token")
-            lifetime = int(data.get("expires_in", 3600))
-            if not isinstance(new_token, str) or not new_token or not 60 < lifetime <= 86_400:
+            lifetime = data.get("expires_in")
+            if (not isinstance(new_token, str) or not new_token
+                    or type(lifetime) is not int or not 60 < lifetime <= 86_400):
                 raise ValueError
         except (ValueError, TypeError, AttributeError, OverflowError):
             raise RuntimeError(_DRIVE_TEMPORARY_MESSAGE) from None
@@ -598,7 +599,7 @@ class PluginService:
             refreshed["granted_scopes"] = granted_scopes(data.get("scope"))
         encrypted = self.encryption.encrypt(json.dumps(refreshed))
         await self._drive_metadata_update(conn, expected_credentials, credentials_encrypted=encrypted)
-        return refreshed, encrypted
+        return refreshed, encrypted, True
 
     async def _search_drive_metadata(self, conn: PluginConnection, params: dict[str, Any]) -> PluginActionResponse:
         expected = conn.credentials_encrypted
@@ -608,15 +609,19 @@ class PluginService:
                 raise ValueError
         except (ValueError, TypeError, InvalidToken):
             await self._drive_reconnect_required(conn, expected)
-        creds, expected = await self._refresh_drive_search_token(conn, creds, expected)
+        creds, expected, renewed = await self._refresh_drive_search_token(conn, creds, expected)
         try:
             result = await self._run_drive_action(creds["access_token"], "search_files", params)
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code != 401:
                 raise RuntimeError(_DRIVE_TEMPORARY_MESSAGE) from None
+            # One refresh total per action. If the provider just rejected a
+            # freshly renewed token, another renewal cannot be assumed useful.
+            if renewed:
+                await self._drive_reconnect_required(conn, expected)
             # A valid-looking stored token can be revoked/rotated early. Only
             # this read-only metadata GET is safely retried, exactly once.
-            creds, expected = await self._refresh_drive_search_token(conn, creds, expected, force=True)
+            creds, expected, _ = await self._refresh_drive_search_token(conn, creds, expected, force=True)
             try:
                 result = await self._run_drive_action(creds["access_token"], "search_files", params)
             except httpx.HTTPStatusError as retry_error:
