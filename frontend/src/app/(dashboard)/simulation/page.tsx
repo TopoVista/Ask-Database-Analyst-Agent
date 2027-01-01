@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { listConnections } from "@/lib/api";
 import { workspaceReadMessage } from "@/lib/workspaceReadMessage.mjs";
-import { ownerBoundToken } from "@/lib/ownerBoundToken.mjs";
+import { ownerBoundToken, ownerBoundRead, verifiedConnectionKey } from "@/lib/ownerBoundToken.mjs";
 import { API_URL } from "@/lib/constants";
 import { consumeEventStream } from "@/lib/streaming";
 import { useChatStore } from "@/stores/chatStore";
@@ -18,10 +18,11 @@ import { Input } from "@/components/ui/input";
 export default function SimulationPage() {
   const auth = useAuth();
   const ownerId = auth.isLoaded ? auth.userId ?? null : null;
-  return <OwnerSimulation key={JSON.stringify([ownerId, auth.isLoaded])} ownerId={ownerId} isLoaded={auth.isLoaded} getToken={auth.getToken}/>;
+  const authSessionId = auth.isLoaded ? auth.sessionId ?? null : null;
+  return <OwnerSimulation key={JSON.stringify([ownerId, authSessionId, auth.isLoaded])} ownerId={ownerId} authSessionId={authSessionId} isLoaded={auth.isLoaded} getToken={auth.getToken}/>;
 }
 
-function OwnerSimulation({ ownerId, isLoaded, getToken }: { ownerId: string | null; isLoaded: boolean; getToken: () => Promise<string | null | undefined> }) {
+function OwnerSimulation({ ownerId, authSessionId, isLoaded, getToken }: { ownerId: string | null; authSessionId: string | null; isLoaded: boolean; getToken: () => Promise<string | null | undefined> }) {
   const mounted = useRef(false);
   useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const { activeConnectionId, sessionOwnerId } = useChatStore();
@@ -36,9 +37,9 @@ function OwnerSimulation({ ownerId, isLoaded, getToken }: { ownerId: string | nu
   const [error, setError] = useState<string | null>(null);
 
   const connectionsQuery = useQuery({
-    queryKey: ["connections", ownerId],
-    queryFn: async () => listConnections(await getToken()),
-    enabled: Boolean(ownerId),
+    queryKey: verifiedConnectionKey(ownerId, authSessionId),
+    queryFn: ({signal}) => ownerBoundRead(ownerId, () => mounted.current && useChatStore.getState().sessionOwnerId === ownerId, getToken, listConnections, signal, authSessionId),
+    enabled: scopeReady,
     retry: false,
   });
 
@@ -52,12 +53,15 @@ function OwnerSimulation({ ownerId, isLoaded, getToken }: { ownerId: string | nu
     : !verified ? "Checking…"
     : activeConnection?.name ?? "Not selected";
 
-  useEffect(() => {
+  const clearScenarioOutput = () => {
     requestRef.current?.abort();
     requestRef.current = null;
     setStreaming(false);
     setEvents([]);
     setError(null);
+  };
+  useEffect(() => {
+    clearScenarioOutput();
     return () => requestRef.current?.abort();
   }, [ownerId, activeConnectionId]);
 
@@ -68,14 +72,14 @@ function OwnerSimulation({ ownerId, isLoaded, getToken }: { ownerId: string | nu
     const controller = new AbortController();
     requestRef.current?.abort();
     requestRef.current = controller;
-    const current = () => mounted.current && !controller.signal.aborted
+    const current = () => mounted.current && requestRef.current === controller && !controller.signal.aborted
       && useChatStore.getState().sessionOwnerId === requestOwner
       && useChatStore.getState().activeConnectionId === connectionId;
     setStreaming(true);
     setError(null);
     setEvents([]);
     try {
-      const token = await ownerBoundToken(requestOwner, current, getToken);
+      const token = await ownerBoundToken(requestOwner, current, getToken, authSessionId);
       if (!token || !current()) return;
       const amount = Number(changeValue);
       if (!Number.isFinite(amount) || amount < 0 || amount > 900) {
@@ -100,7 +104,7 @@ function OwnerSimulation({ ownerId, isLoaded, getToken }: { ownerId: string | nu
         }),
       });
       if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
-      await consumeEventStream(response, (event) => { if (current()) setEvents((prev) => [...prev, event]); });
+      await consumeEventStream(response, (event) => { if (current()) setEvents((prev) => [...prev, event]); }, {signal:controller.signal});
     } catch (err) {
       if (current()) setError(err instanceof Error ? err.message : "Simulation failed");
     } finally {
@@ -127,12 +131,12 @@ function OwnerSimulation({ ownerId, isLoaded, getToken }: { ownerId: string | nu
         <CardContent className="space-y-6 pt-6">
           <div className="space-y-2">
             <label htmlFor="simulation-question" className="text-xs font-medium text-fg">Scenario question</label>
-            <Input id="simulation-question" value={question} onChange={(e) => setQuestion(e.target.value)} />
+            <Input id="simulation-question" value={question} onChange={(e) => { clearScenarioOutput(); setQuestion(e.target.value); }} />
           </div>
           <div className="grid gap-4 md:grid-cols-3">
-            <div className="space-y-2"><label htmlFor="simulation-variable" className="text-xs font-medium text-fg">Metric to change</label><Input id="simulation-variable" value={variable} onChange={(e) => setVariable(e.target.value)} placeholder="price, revenue, or profit" /><p className="text-xs text-muted-fg">Optional; use a column name when known.</p></div>
-            <div className="space-y-2"><label htmlFor="simulation-direction" className="text-xs font-medium text-fg">Direction</label><select id="simulation-direction" value={direction} onChange={(e) => setDirection(e.target.value as "increase" | "decrease")} className="h-11 w-full rounded-[6px] border border-border bg-panel-secondary px-4 text-sm text-fg outline-none transition focus:border-accent/60 focus:ring-2 focus:ring-accent/18"><option value="increase">Increase</option><option value="decrease">Decrease</option></select></div>
-            <div className="space-y-2"><label htmlFor="simulation-value" className="text-xs font-medium text-fg">Change (%)</label><Input id="simulation-value" type="number" min="0" max="900" value={changeValue} onChange={(e) => setChangeValue(e.target.value)} /><p className="text-xs text-muted-fg">Applied as a proportional estimate.</p></div>
+            <div className="space-y-2"><label htmlFor="simulation-variable" className="text-xs font-medium text-fg">Metric to change</label><Input id="simulation-variable" value={variable} onChange={(e) => { clearScenarioOutput(); setVariable(e.target.value); }} placeholder="price, revenue, or profit" /><p className="text-xs text-muted-fg">Optional; use a column name when known.</p></div>
+            <div className="space-y-2"><label htmlFor="simulation-direction" className="text-xs font-medium text-fg">Direction</label><select id="simulation-direction" value={direction} onChange={(e) => { clearScenarioOutput(); setDirection(e.target.value as "increase" | "decrease"); }} className="h-11 w-full rounded-[6px] border border-border bg-panel-secondary px-4 text-sm text-fg outline-none transition focus:border-accent/60 focus:ring-2 focus:ring-accent/18"><option value="increase">Increase</option><option value="decrease">Decrease</option></select></div>
+            <div className="space-y-2"><label htmlFor="simulation-value" className="text-xs font-medium text-fg">Change (%)</label><Input id="simulation-value" type="number" min="0" max="900" value={changeValue} onChange={(e) => { clearScenarioOutput(); setChangeValue(e.target.value); }} /><p className="text-xs text-muted-fg">Applied as a proportional estimate.</p></div>
           </div>
           <div className="flex flex-wrap items-center gap-3 rounded-[6px] border border-border bg-white/[0.018] px-4 py-3"><span className="text-sm text-fg/88">{humanize(variable || "selected metric")} will {direction} by {changeValue || "0"}%.</span><span className="text-xs text-muted-fg">Deterministic estimate</span></div>
           <Button onClick={runSimulation} disabled={streaming || !activeConnection || !question.trim()}>

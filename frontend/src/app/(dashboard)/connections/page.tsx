@@ -6,7 +6,7 @@ import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createConnection, deleteConnection, listConnections, testConnection } from "@/lib/api";
 import { workspaceReadMessage } from "@/lib/workspaceReadMessage.mjs";
-import { ownerBoundToken } from "@/lib/ownerBoundToken.mjs";
+import { ownerBoundToken, ownerBoundRead, verifiedConnectionKey } from "@/lib/ownerBoundToken.mjs";
 import { useChatStore } from "@/stores/chatStore";
 import { useConnectionStore } from "@/stores/connectionStore";
 import type { ConnectionCreate } from "@/types/api";
@@ -29,20 +29,21 @@ const INITIAL_FORM: ConnectionCreate = {
 export default function ConnectionsPage() {
   const auth = useAuth();
   const ownerId = auth.isLoaded ? auth.userId ?? null : null;
-  return <OwnerConnections key={JSON.stringify([ownerId, auth.isLoaded])} ownerId={ownerId} isLoaded={auth.isLoaded} getToken={auth.getToken}/>;
+  const authSessionId = auth.isLoaded ? auth.sessionId ?? null : null;
+  return <OwnerConnections key={JSON.stringify([ownerId, authSessionId, auth.isLoaded])} ownerId={ownerId} authSessionId={authSessionId} isLoaded={auth.isLoaded} getToken={auth.getToken}/>;
 }
 
-function OwnerConnections({ ownerId, isLoaded, getToken }: { ownerId: string | null; isLoaded: boolean; getToken: () => Promise<string | null | undefined> }) {
+function OwnerConnections({ ownerId, authSessionId, isLoaded, getToken }: { ownerId: string | null; authSessionId: string | null; isLoaded: boolean; getToken: () => Promise<string | null | undefined> }) {
   const mounted = useRef(false);
   useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const current = () => mounted.current && Boolean(ownerId) && useChatStore.getState().sessionOwnerId === ownerId;
-  const mutationToken = () => ownerBoundToken(ownerId, current, getToken);
+  const mutationToken = () => ownerBoundToken(ownerId, current, getToken, authSessionId);
   const [form, setForm] = useState<ConnectionCreate>(INITIAL_FORM);
   const [status, setStatus] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isTestingId, setIsTestingId] = useState<string | null>(null);
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
-  const connectionKey = ["connections", ownerId];
+  const connectionKey = verifiedConnectionKey(ownerId, authSessionId);
   const queryClient = useQueryClient();
   const { activeConnectionId, setActiveConnection } = useConnectionStore();
   const { activeConnectionId: chatActiveConnectionId, sessionOwnerId, setActiveConnection: setChatConnection } = useChatStore();
@@ -50,8 +51,8 @@ function OwnerConnections({ ownerId, isLoaded, getToken }: { ownerId: string | n
   const scopeReady = Boolean(ownerId && sessionOwnerId === ownerId);
   const tokenQuery = useQuery({
     queryKey: connectionKey,
-    queryFn: async () => listConnections(await getToken()),
-    enabled: Boolean(ownerId),
+    queryFn: ({signal}) => ownerBoundRead(ownerId, () => mounted.current && useChatStore.getState().sessionOwnerId === ownerId, getToken, listConnections, signal, authSessionId),
+    enabled: scopeReady,
     retry: false,
   });
 
@@ -77,7 +78,7 @@ function OwnerConnections({ ownerId, isLoaded, getToken }: { ownerId: string | n
       setActiveConnection(created.id);
       setChatConnection(created.id);
 
-      queryClient.invalidateQueries({ queryKey: connectionKey, refetchType: "none" }).catch((error) => {
+      queryClient.invalidateQueries({ queryKey: ["connections", ownerId], refetchType: "none" }).catch((error) => {
         console.error("Unable to refresh connections after save:", error);
       });
     } catch (error) {
@@ -110,7 +111,7 @@ function OwnerConnections({ ownerId, isLoaded, getToken }: { ownerId: string | n
       }
 
       setStatus("Connection removed.");
-      queryClient.invalidateQueries({ queryKey: connectionKey, refetchType: "none" }).catch((error) => {
+      queryClient.invalidateQueries({ queryKey: ["connections", ownerId], refetchType: "none" }).catch((error) => {
         console.error("Unable to refresh connections after delete:", error);
       });
       queryClient.removeQueries({ queryKey: ["schema", connectionId] });

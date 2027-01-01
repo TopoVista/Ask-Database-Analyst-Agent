@@ -39,3 +39,27 @@ test("owner action fence rejects account switch during token retrieval and wrong
   await assert.rejects(()=>ownerBoundToken("owner-b",()=>current==="owner-b",async()=>null),/session changed/);
   assert.equal(await ownerBoundToken("owner-b",()=>current==="owner-b",async()=>jwt("owner-b")),jwt("owner-b"));
 });
+
+test("owner-bound reads never send delayed foreign tokens or return stale responses to the cache",async()=>{
+  const {ownerBoundRead,verifiedConnectionKey}=await import("../src/lib/ownerBoundToken.mjs");
+  const jwt=(sub,sid)=>["header",Buffer.from(JSON.stringify({sub,sid})).toString("base64url"),"signature"].join(".");
+  let current="owner-a", resolveToken,resolveRead,calls=0,received;
+  const read=token=>{calls++;received=token;return Promise.resolve(["fixture"]);};
+  const pending=ownerBoundRead("owner-a",()=>current==="owner-a",()=>new Promise(resolve=>{resolveToken=resolve}),read,undefined,"old-session");
+  current="owner-b";resolveToken(jwt("owner-b","new-session"));
+  await assert.rejects(pending,e=>e.name==="AbortError");assert.equal(calls,0);
+  await assert.rejects(()=>ownerBoundRead("owner-b",()=>true,async()=>jwt("owner-a","old-session"),read,undefined,"new-session"),/session changed/);
+  await assert.rejects(()=>ownerBoundRead("owner-b",()=>true,async()=>jwt("owner-b","old-session"),read,undefined,"new-session"),/session changed/);
+  assert.equal(calls,0);
+  assert.deepEqual(await ownerBoundRead("owner-b",()=>true,async()=>jwt("owner-b","new-session"),read,undefined,"new-session"),["fixture"]);
+  assert.equal(received,jwt("owner-b","new-session"));assert.equal(calls,1);
+  let release;const networkStarted=new Promise(resolve=>{release=resolve});
+  const responsePending=ownerBoundRead("owner-b",()=>current==="owner-b",async()=>jwt("owner-b","new-session"),()=>{release();return new Promise(resolve=>{resolveRead=resolve});},undefined,"new-session");
+  await networkStarted;current="owner-a";resolveRead(["private fixture"]);
+  await assert.rejects(responsePending,e=>e.name==="AbortError");
+  const controller=new AbortController();controller.abort();
+  await assert.rejects(()=>ownerBoundRead("owner-a",()=>true,async()=>jwt("owner-a","old-session"),read,controller.signal,"old-session"),e=>e.name==="AbortError");
+  assert.equal(calls,1);
+  assert.notDeepEqual(verifiedConnectionKey("owner-a","old-session"),verifiedConnectionKey("owner-a","new-session"));
+  assert.notDeepEqual(verifiedConnectionKey("owner-a","old-session"),["connections","owner-a"]);
+});

@@ -108,3 +108,39 @@ test("connections loading and service failure never report an empty inventory",a
  await expect(page.getByText("No connections yet.",{exact:false})).toBeVisible();
  expect(reads).toBe(2);expect(mutations).toEqual([]);
 });
+
+test("simulation clears prior output on editing and ignores a delayed result without auto-run",async({page})=>{
+ const requested:string[]=[];let release!:()=>void,started!:()=>void,finished!:()=>void;
+ const pending=new Promise<void>(r=>{release=r;});
+ const secondStarted=new Promise<void>(r=>{started=r;});
+ const secondFinished=new Promise<void>(r=>{finished=r;});
+ await page.route("**/*",route=>new URL(route.request().url()).origin===new URL(process.env.PLAYWRIGHT_BASE_URL!).origin?route.fallback():route.abort());
+ await page.route("**/api/v1/**",async route=>{
+   const req=route.request(),path=new URL(req.url()).pathname;
+   if(path.endsWith("/connections"))return route.fulfill({json:[{id:"demo",name:"Synthetic active database",is_active:true}]});
+   if(path.endsWith("/simulate/what-if")&&req.method()==="POST"){
+     const body=req.postDataJSON();requested.push(body.question);
+     if(requested.length===2){started();await pending;}
+     try{await route.fulfill({contentType:"text/event-stream",body:"data: "+JSON.stringify({type:"done",data:requested.length===1?"synthetic first result":"late synthetic second result"})+"\n\n"});}catch{}
+     if(requested.length===2)finished();
+     return;
+   }
+   if(req.method()!=="GET")return route.abort();
+   return route.fulfill({json:[]});
+ });
+ await page.goto("/simulation");
+ const run=page.getByRole("button",{name:"Run simulation"});
+ await expect(run).toBeEnabled();
+ await run.click();
+ await expect(page.getByText("synthetic first result",{exact:true})).toBeVisible();
+ const question=page.getByLabel("Scenario question");
+ await question.fill("Synthetic second question");
+ await expect(page.getByText("synthetic first result",{exact:true})).toHaveCount(0);
+ expect(requested).toHaveLength(1);
+ await run.click();await secondStarted;
+ await page.getByLabel("Change (%)").fill("20");
+ release();await secondFinished;
+ await expect(page.getByRole("heading",{name:"Output",exact:true})).toHaveCount(0);
+ await expect(run).toBeEnabled();
+ expect(requested).toEqual(["What if we increase price by 10%?","Synthetic second question"]);
+});
