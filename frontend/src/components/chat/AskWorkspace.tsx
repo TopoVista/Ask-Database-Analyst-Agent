@@ -10,6 +10,7 @@ import {workspaceReadMessage} from "@/lib/workspaceReadMessage.mjs";
 import {setAskDraft} from "@/lib/askDraft";
 import {useChatStore} from "@/stores/chatStore";
 import {AskComposer} from "./AskComposer";
+import {MonthlyReviewDesk} from "./MonthlyReviewDesk";
 import {replayReady,type TaskId,type Choice} from "@/lib/askIntent.mjs";
 
 const EMPTY:Choice={source:"",oldVersion:"",newVersion:"",metric:"",oldDefinition:"",newDefinition:""};
@@ -29,6 +30,7 @@ function OwnerAsk({ownerId,initialTask,getToken,isCurrent}:{ownerId:string;initi
  const active=()=>mounted.current&&isCurrent();
  const request=async<T,>(fn:(token:string|null)=>Promise<T>)=>{if(!active())throw Error("Account changed.");const token=await getToken();if(!active())throw Error("Account changed.");const value=await fn(token);if(!active())throw Error("Account changed.");return value;};
  const [task,setTask]=useState<TaskId|null>(initialTask??null),[choice,setChoice]=useState<Choice>(EMPTY),[checkId,setCheckId]=useState(""),[question,setQuestion]=useState(""),[watchConfirmed,setWatchConfirmed]=useState(false);
+ const [monthlyOpen,setMonthlyOpen]=useState(false);
  const needsEvidence=task==="replay"||task==="watch";
  const workspace=useQuery({queryKey:["ask-workspace",ownerId],queryFn:()=>request(getReplayWorkspace),enabled:needsEvidence,retry:false,refetchOnWindowFocus:true});
  const eligible=workspace.isSuccess&&!workspace.isFetching?workspace.data:undefined;
@@ -38,7 +40,7 @@ function OwnerAsk({ownerId,initialTask,getToken,isCurrent}:{ownerId:string;initi
  const check=watchOptions?.find(x=>x.schedule_id===checkId);
  const watchValid=task!=="watch"||Boolean(watchConfirmed&&check?.latest_substantive?.dataset_version_id===choice.newVersion&&check?.definition_id===choice.newDefinition&&check?.latest_ready_version_id===choice.newVersion&&check?.source_id===choice.source);
  const submission=useMutation({mutationFn:()=>request(token=>{if(!eligible||!watchValid||!replayReady(options,choice))throw Error("Verify exact evidence selections before launching.");return submitReplay({workspace_id:eligible.workspace_id,old_version_id:choice.oldVersion,new_version_id:choice.newVersion,old_definition_id:choice.oldDefinition,new_definition_id:choice.newDefinition},token)}),onSuccess:r=>{if(active())router.push("/replay?replay="+encodeURIComponent(r.replay_id)+"&guided=1");}});
- function chooseTask(next:TaskId|null,text=""){setQuestion(text);setTask(next);setChoice(EMPTY);setCheckId("");setWatchConfirmed(false);submission.reset()}
+ function chooseTask(next:TaskId|null,text=""){setMonthlyOpen(false);setQuestion(text);setTask(next);setChoice(EMPTY);setCheckId("");setWatchConfirmed(false);submission.reset()}
  function chooseField<K extends keyof Choice>(key:K,value:Choice[K]){setChoice(old=>({...old,[key]:value,...(key==="source"?{oldVersion:"",newVersion:""}:key==="metric"?{oldDefinition:"",newDefinition:""}:{})}));submission.reset()}
  function selectWatch(id:string){setCheckId(id);setChoice(EMPTY);setWatchConfirmed(false);submission.reset()}
  function followCheck(entry:DailyMetricEntry){const observation=entry.latest_substantive;if(!eligible||!options||!observation||observation.result===null||entry.latest_ready_version_id!==observation.dataset_version_id)return;const version=options.dataset_versions.find(v=>v.id===observation.dataset_version_id&&v.source_id===entry.source_id);const definition=options.metric_definitions.find(d=>d.id===entry.definition_id);if(!version||!definition)return;setChoice({...EMPTY,source:version.source_id,newVersion:version.id,metric:definition.metric_id,newDefinition:definition.id});setWatchConfirmed(true);}
@@ -46,7 +48,7 @@ function OwnerAsk({ownerId,initialTask,getToken,isCurrent}:{ownerId:string;initi
  const definitions=options?.metric_definitions.filter(d=>d.metric_id===choice.metric)??[];
  return <div className="ask-page"><AskComposer initialTask={initialTask} onChoose={chooseTask} disabled={submission.isPending}/>
  {task&&<section className="ask-next" aria-label="Required evidence">
-  <div className="ask-next-head"><h2>{needsEvidence?"Choose the evidence":"Continue in the appropriate workspace"}</h2>{eligible&&<span className="ask-scope"><ShieldCheck size={15}/>Authorized workspace</span>}</div>
+  <div className="ask-next-head"><h2>{needsEvidence?"Choose the evidence":task==="monthly"?"Choose the evidence for this comparison":"Continue in the appropriate workspace"}</h2>{eligible&&<span className="ask-scope"><ShieldCheck size={15}/>Authorized workspace</span>}</div>
   {needsEvidence&&!eligible&&(workspace.isError&&!workspace.isFetching?<><p role="alert">{workspaceReadMessage(workspace.error)}</p><button className="ask-secondary" onClick={()=>workspace.refetch()}>Retry workspace read</button></>:<p role="status">Connecting to your workspace. The service may be starting; private evidence remains hidden until verified.</p>)}
   {task==="watch"&&eligible&&(!watchOptions?(watches.isError&&!watches.isFetching?<><p role="alert">{workspaceReadMessage(watches.error,"Saved checks")}</p><button className="ask-secondary" onClick={()=>watches.refetch()}>Retry saved checks</button></>:<p role="status">Checking saved checks. Results are not yet known.</p>):watchOptions.length===0?<><p>No saved checks are available. Configure a check before investigating an alert.</p><Link className="ask-primary" href="/observations">Set up a saved check <ArrowRight size={15}/></Link></>:<>
    <Field label="Which saved check?" hint="Select the actual observation rather than guessing from your question." value={checkId} disabled={submission.isPending} onChange={selectWatch}>{watchOptions.map(entry=><option key={entry.schedule_id} value={entry.schedule_id}>{entry.metric_name} / {entry.source_name} / v{entry.definition_version}</option>)}</Field>
@@ -64,8 +66,10 @@ function OwnerAsk({ownerId,initialTask,getToken,isCurrent}:{ownerId:string;initi
   </>)}
   {task==="diff"&&<><p>Choose two immutable snapshots and, when available, stable record keys. This task requires a dedicated comparison; no rows are queried yet.</p><Link className="ask-primary" href="/dataset-diff">Choose snapshots <ArrowRight size={15}/></Link></>}
   {task==="contract"&&<><p>Choose an existing data contract and verify its recorded evaluation. Unknown outcomes are never treated as passes.</p><Link className="ask-primary" href="/contracts">Choose contract <ArrowRight size={15}/></Link></>}
+  {task==="monthly"&&<><p>Use database monthly values or transaction totals with an uploaded target CSV. Choose the exact period, measure and unit; optionally select one Drive text document for context. This review does not answer arbitrary questions or infer causation.</p><button type="button" className="ask-primary" aria-expanded={monthlyOpen} aria-controls="ask-monthly-review" onClick={()=>setMonthlyOpen(open=>!open)}>{monthlyOpen?"Close and clear evidence setup":"Choose monthly evidence"} <ArrowRight size={15} aria-hidden="true"/></button></>}
   {task==="analysis"&&<><p>Open the existing conversational analyst to choose your connected database or attach a document. Your question becomes an editable draft without automatically running or putting it in a URL.</p><button className="ask-primary" onClick={()=>{if(!active())return;useChatStore.getState().newSession();setAskDraft(ownerId,question);router.push("/dashboard")}}>Open conversational analyst <ArrowRight size={15}/></button></>}
  </section>}
+ {task==="monthly"&&<div id="ask-monthly-review" className="mt-4 min-w-0">{monthlyOpen&&<MonthlyReviewDesk ownerId={ownerId} getToken={getToken} isScopeCurrent={active}/>}</div>}
  <footer className="ask-foot"><Link href="/investigations">Reopen a retained investigation <ArrowRight size={14}/></Link><Link href="/observations">Review saved checks <ArrowRight size={14}/></Link></footer>
  </div>
 }
