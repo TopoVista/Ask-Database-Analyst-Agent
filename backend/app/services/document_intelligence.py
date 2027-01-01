@@ -788,13 +788,14 @@ class DocumentIntelligenceService:
         user_question: str | None,
         has_connection: bool,
         has_datasets: bool,
+        local_only: bool = False,
     ) -> DocumentAnalysisResult:
         """Prefer the configured private worker, with a bounded local fallback."""
         from app.config import get_settings
         from app.services.worker_client import DocumentWorkerClient, WorkerUnavailableError
 
         settings = get_settings()
-        if settings.rag_worker_url:
+        if settings.rag_worker_url and not local_only:
             try:
                 return await DocumentWorkerClient(settings.rag_worker_url).analyze(
                     document_id=document_id,
@@ -836,6 +837,7 @@ class DocumentIntelligenceService:
         user_question: str | None = None,
         has_connection: bool = False,
         has_datasets: bool = False,
+        local_only: bool = False,
     ) -> tuple[Document, DocumentDetailRead]:
         doc_id = uuid4()
         analysis = await self._analyze_document(
@@ -845,6 +847,7 @@ class DocumentIntelligenceService:
             user_question=user_question,
             has_connection=has_connection,
             has_datasets=has_datasets,
+            local_only=local_only,
         )
         safe_name = analysis.filename
         file_type = analysis.file_type
