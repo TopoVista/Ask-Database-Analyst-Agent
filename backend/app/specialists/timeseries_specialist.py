@@ -7,6 +7,7 @@ from typing import Any
 
 from app.core.registry import skill
 from app.specialists.monthly_business_review import monthly_business_review
+from app.specialists.monthly_actual_forecast import monthly_actual_forecast
 
 
 def _mean(values: list[float]) -> float:
@@ -148,6 +149,14 @@ class TimeSeriesSpecialist:
         """Review supplied monthly actuals against targets without filling gaps."""
         return monthly_business_review(rows, targets, period_column, actual_column, target_column,
                                        start_month, end_month, target_period_column)
+
+    @skill("monthly_actual_forecast")
+    async def monthly_actual_forecast(
+        self, rows: list[dict[str, Any]], metric: str, unit: str, scope: str,
+        as_of_utc: str, horizon: int = 1,
+    ) -> dict[str, Any]:
+        """Review a measured monthly series with an explicit as-of date and evidence."""
+        return await monthly_actual_forecast(rows, metric, unit, scope, as_of_utc, horizon, self.forecast)
 
     @skill("moving_average")
     async def moving_average(self, values: list[float], window: int = 3) -> dict[str, Any]:
