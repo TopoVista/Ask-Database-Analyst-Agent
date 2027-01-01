@@ -1,26 +1,34 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { LockKeyhole } from "lucide-react";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { useQuery } from "@tanstack/react-query";
 import { WorkspaceReadError } from "@/lib/workspaceRead.mjs";
 import { workspaceReadMessage } from "@/lib/workspaceReadMessage.mjs";
 import { listConnections } from "@/lib/api";
+import { ownerBoundRead, verifiedConnectionKey } from "@/lib/ownerBoundToken.mjs";
 import { useChatStore } from "@/stores/chatStore";
 import { useConnectionStore } from "@/stores/connectionStore";
 import { cn } from "@/lib/utils";
 
 export function ConnectionSelector() {
-  const { getToken, isLoaded, userId } = useAuth();
-  const ownerId = isLoaded ? userId ?? null : null;
+  const auth = useAuth();
+  const ownerId = auth.isLoaded ? auth.userId ?? null : null;
+  const authSessionId = auth.isLoaded ? auth.sessionId ?? null : null;
+  return <OwnerConnectionSelector key={JSON.stringify([ownerId, authSessionId, auth.isLoaded])} ownerId={ownerId} authSessionId={authSessionId} isLoaded={auth.isLoaded} getToken={auth.getToken}/>;
+}
+
+function OwnerConnectionSelector({ ownerId, authSessionId, isLoaded, getToken }: { ownerId: string | null; authSessionId: string | null; isLoaded: boolean; getToken: () => Promise<string | null | undefined> }) {
+  const mounted = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const { activeConnectionId, pinnedConnectionId, sessionOwnerId, setActiveConnection } = useChatStore();
   const { setConnections, setActiveConnection: setMirrorConnection } = useConnectionStore();
 
   const read = useQuery({
-    queryKey: ["connections", ownerId],
-    queryFn: async () => listConnections(await getToken()),
-    enabled: Boolean(ownerId),
+    queryKey: verifiedConnectionKey(ownerId, authSessionId),
+    queryFn: ({signal}) => ownerBoundRead(ownerId, () => mounted.current && useChatStore.getState().sessionOwnerId === ownerId, getToken, listConnections, signal, authSessionId),
+    enabled: Boolean(ownerId && sessionOwnerId === ownerId),
     retry: false,
   });
 
