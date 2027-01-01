@@ -52,7 +52,10 @@ def _reject_volatile_expressions(query) -> None:
             raise ValueError("Metric SQL may not use volatile or session-dependent expressions.")
 
 
-def validate_metric_sql(sql: str, allowed_tables: set[str] | None = None) -> str:
+def validate_metric_sql(
+    sql: str, allowed_tables: set[str] | None = None, *, for_replay: bool = False
+) -> str:
+    """Validate read-only SQL. Local replay also rejects known volatile expressions."""
     import sqlglot
     from sqlglot import exp
     cleaned = sql.strip().rstrip(";").strip()
@@ -71,5 +74,6 @@ def validate_metric_sql(sql: str, allowed_tables: set[str] | None = None) -> str
     allowed = {name.lower() for name in (allowed_tables or {"source_data"})}
     if tables - allowed:
         raise ValueError("Metric SQL references a table that was not explicitly authorized.")
-    _reject_volatile_expressions(statements[0])
+    if for_replay:
+        _reject_volatile_expressions(statements[0])
     return cleaned

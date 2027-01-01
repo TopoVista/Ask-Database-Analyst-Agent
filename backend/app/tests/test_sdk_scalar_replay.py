@@ -9,8 +9,10 @@ from metrictrace_sdk.local_replay import (
     LocalReplayError,
     execute_local_scalar,
     execute_local_scalar_in_process,
+    run_local_four_way,
     run_local_four_way_in_process,
 )
+from metrictrace_sdk.regression import check_sql_regression
 
 
 @pytest.fixture
@@ -80,32 +82,72 @@ def test_bounded_numeric_aggregates(amounts):
         "txid_current()", "version()",
     ],
 )
-def test_refuses_known_volatile_expressions_statically(expression):
+def test_replay_refuses_known_volatile_expressions_statically(expression):
     with pytest.raises(ValueError, match="volatile"):
-        validate_metric_sql(f"SELECT COUNT({expression}) FROM source_data")
+        validate_metric_sql(f"SELECT COUNT({expression}) FROM source_data", for_replay=True)
 
 
-def test_volatile_predicate_rejected_before_worker_start(amounts, monkeypatch):
-    def unexpected_worker(*args):
-        pytest.fail("Static validation must precede worker setup")
-
-    monkeypatch.setattr("metrictrace_sdk.local_replay.mp.get_context", unexpected_worker)
-    with pytest.raises(LocalReplayError, match="volatile"):
-        execute_local_scalar(amounts, "SELECT SUM(amount) FROM source_data WHERE random() > 0.5")
-
-
-def test_sampling_requires_an_explicit_seed():
-    with pytest.raises(ValueError, match="volatile"):
-        validate_metric_sql("SELECT COUNT(*) FROM source_data USING SAMPLE 10%")
-    sql = "SELECT COUNT(*) FROM source_data USING SAMPLE 1 ROWS (reservoir, 42)"
+@pytest.mark.parametrize(
+    "predicate",
+    [
+        "DATE '2024-01-01' >= CURRENT_DATE - INTERVAL '7 days'",
+        "TIMESTAMP '2024-01-01' < now()",
+        "DATE '2024-01-01' < DATE 'today'",
+        "random() > 0.5",
+    ],
+)
+def test_only_replay_rejects_volatile_predicates(amounts, monkeypatch, predicate):
+    sql = f"SELECT SUM(amount) FROM source_data WHERE {predicate}"
     assert validate_metric_sql(sql) == sql
+
+    def unexpected_execution(*args, **kwargs):
+        pytest.fail("Replay must reject the query before worker or DuckDB setup")
+
+    monkeypatch.setattr("metrictrace_sdk.local_replay.mp.get_context", unexpected_execution)
+    monkeypatch.setattr("duckdb.connect", unexpected_execution)
+    with pytest.raises(LocalReplayError, match="volatile"):
+        execute_local_scalar(amounts, sql, for_replay=True)
+    with pytest.raises(LocalReplayError, match="volatile"):
+        execute_local_scalar_in_process(amounts, sql, for_replay=True)
+    for replay in (run_local_four_way, run_local_four_way_in_process):
+        with pytest.raises(LocalReplayError, match="volatile"):
+            replay(amounts, amounts, sql, sql)
+
+
+def test_non_replay_scalars_and_regression_still_accept_relative_dates(amounts):
+    sql = "SELECT SUM(amount) FROM source_data WHERE CURRENT_DATE IS NOT NULL"
+    assert execute_local_scalar_in_process(amounts, sql) == Decimal("7")
+    report = check_sql_regression(
+        amounts, "SELECT SUM(amount) FROM source_data", sql, max_absolute_difference="0"
+    )
+    assert report["status"] == "PASS"
+    assert report["baseline"]["value"] == report["candidate"]["value"] == "7"
+
+
+@pytest.mark.parametrize("for_replay", [False, True])
+def test_shared_guards_apply_in_both_modes(for_replay):
+    with pytest.raises(ValueError, match="read-only"):
+        validate_metric_sql("SELECT 1; SELECT 2", for_replay=for_replay)
+    with pytest.raises(ValueError, match="explicitly authorized"):
+        validate_metric_sql("SELECT COUNT(*) FROM other", for_replay=for_replay)
+    with pytest.raises(ValueError, match="external files"):
+        validate_metric_sql("SELECT * FROM read_csv_auto('amounts.csv')", for_replay=for_replay)
+
+
+def test_replay_sampling_requires_an_explicit_seed():
+    unseeded = "SELECT COUNT(*) FROM source_data USING SAMPLE 10%"
+    assert validate_metric_sql(unseeded) == unseeded
+    with pytest.raises(ValueError, match="volatile"):
+        validate_metric_sql(unseeded, for_replay=True)
+    sql = "SELECT COUNT(*) FROM source_data USING SAMPLE 1 ROWS (reservoir, 42)"
+    assert validate_metric_sql(sql, for_replay=True) == sql
 
 
 def test_static_checks_distinguish_identifiers_literals_and_explicit_dates():
     sql = """SELECT SUM(random) AS today, COUNT("localtimestamp"), MAX(source_data.user),
                     age(DATE '2024-02-01', DATE '2024-01-01')
              FROM source_data WHERE status <> 'now()' /* current_date */"""
-    assert validate_metric_sql(sql) == sql
+    assert validate_metric_sql(sql, for_replay=True) == sql
 
 
 _PAID = """SELECT SUM(CAST(CAST(amount_inr AS DECIMAL(12, 2)) * 100 AS BIGINT))

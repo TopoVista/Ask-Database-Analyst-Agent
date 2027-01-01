@@ -96,10 +96,12 @@ async function sha(text) {
  const digest=await globalThis.crypto.subtle.digest("SHA-256",encoder.encode(text));
  return [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
 }
-export async function compareKpi(input,origin="user_supplied") {
+export async function compareKpi(input,origin="user_supplied",mode="definition_change") {
  checkDates(input);
  const oldDef=definition(input.oldDefinition), newDef=definition(input.newDefinition);
- if(oldDef.key===newDef.key)throw Error("Choose two different supported definitions for a definition-change review.");
+ if(!["definition_change","data_only"].includes(mode))throw Error("Choose a supported review mode.");
+ if(mode==="definition_change"&&oldDef.key===newDef.key)throw Error("Choose two different supported definitions for a definition-change review.");
+ if(mode==="data_only"&&oldDef.key!==newDef.key)throw Error("A data-only correction requires the same supported definition for both snapshots.");
  if(!["synthetic","edited_example","user_supplied"].includes(origin))throw Error("Unknown input origin.");
  let oldRows,newRows;
  try{oldRows=parseSnapshot(input.oldCsv)}catch(e){throw Error("Original snapshot: "+e.message)}
@@ -127,7 +129,7 @@ export async function compareKpi(input,origin="user_supplied") {
   sha(JSON.stringify({schema:"metrictrace-paid-revenue/v1",key:newDef.key,rule:newDef.rule}))
  ]);
  return {
-  schema:"metrictrace-local-kpi-review/1",input_origin:origin,report_date:input.reportDate,currency:"INR",unit:"paise; symmetric attribution may contain half a paise",
+  schema:"metrictrace-local-kpi-review/1",...(mode==="data_only"?{review_mode:mode}:{}),input_origin:origin,report_date:input.reportDate,currency:"INR",unit:"paise; symmetric attribution may contain half a paise",
   scope:"Same report day asserted by operator; paid revenue only, supplied snapshots; arithmetic, not causal inference or verified financial statements.",
   snapshots:{old:{captured_date:input.oldDate,hash_sha256:oldHash,row_count:oldRows.length,submitted_csv_text:input.oldCsv},new:{captured_date:input.newDate,hash_sha256:newHash,row_count:newRows.length,submitted_csv_text:input.newCsv}},
   definitions:{old:{...oldDef,hash_sha256:oldDefinitionHash},new:{...newDef,hash_sha256:newDefinitionHash}},

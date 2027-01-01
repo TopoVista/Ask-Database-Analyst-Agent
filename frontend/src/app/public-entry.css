@@ -16,6 +16,12 @@
 .editorial-entry .ask-composer textarea{min-height:86px;height:86px;font-size:16px;line-height:1.5;max-height:190px;padding:4px}
 .editorial-entry .ask-composer-foot{padding-top:8px;font-size:12px;line-height:1.5}
 .editorial-entry .ask-send{height:44px;width:44px;border-radius:6px}
+.editorial-entry .ask-send.entry-match-action{display:inline-flex;align-items:center;justify-content:center;width:auto;min-width:0;min-height:44px;height:auto;flex:0 0 auto;padding:10px 12px;font-size:13px;font-weight:600;line-height:1.4;white-space:nowrap}
+.editorial-entry .ask-send.entry-match-complete:not(:disabled){background:transparent;border:1px solid var(--border-strong);color:var(--fg-secondary)}
+.editorial-entry .ask-send.entry-match-complete:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.editorial-entry .ask-inline-action .ask-secondary:hover{border-color:var(--accent);color:var(--accent)}
+.editorial-entry .entry-handoff-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:12px}
+.editorial-entry .entry-handoff-actions :is(.ask-primary,.ask-secondary){margin:0}
 .editorial-entry .ask-suggestions{margin-top:20px}
 .editorial-entry .ask-suggestions button{min-height:44px;padding-block:9px;font-size:14px}
 .editorial-entry .ask-suggestions button:first-of-type{border-top:1px solid var(--border)}

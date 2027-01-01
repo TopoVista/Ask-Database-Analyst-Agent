@@ -76,25 +76,33 @@ def _child(
     parameters: dict[str, object] | None,
     limits: LocalReplayLimits,
     output,
+    for_replay: bool,
 ) -> None:
     try:
-        output.put({"ok": True, "value": _execute_scalar(datasets, sql, parameters, limits)})
+        value = _execute_scalar(datasets, sql, parameters, limits, for_replay=for_replay)
+        output.put({"ok": True, "value": value})
     except Exception as exc:
         output.put({"ok": False, "error": str(exc)[:512]})
+
+
+def _validate_scalar_sql(sql: str, paths: Mapping[str, Path], *, for_replay: bool) -> str:
+    try:
+        return validate_metric_sql(sql, allowed_tables=set(paths), for_replay=for_replay)
+    except ValueError as exc:
+        raise LocalReplayError(str(exc)) from exc
 
 
 def _execute_scalar(
     datasets: str | Mapping[str, str], sql: str, parameters: dict[str, object] | None, limits: LocalReplayLimits,
     allowed_roots: tuple[str, ...] = (),
+    *,
+    for_replay: bool = False,
 ) -> str:
     """Shared DuckDB body; callers choose process isolation appropriate to their host."""
     import duckdb
 
     paths = normalize_datasets(datasets, limits, allowed_roots)
-    try:
-        query = validate_metric_sql(sql, allowed_tables=set(paths))
-    except ValueError as exc:
-        raise LocalReplayError(str(exc)) from exc
+    query = _validate_scalar_sql(sql, paths, for_replay=for_replay)
     connection = duckdb.connect(":memory:")
     try:
         connection.execute(f"SET memory_limit = '{limits.memory_limit}'")
@@ -127,17 +135,16 @@ def execute_local_scalar(
     limits: LocalReplayLimits = LocalReplayLimits(),
     parameters: dict[str, object] | None = None,
     allowed_roots: tuple[str, ...] = (),
+    *,
+    for_replay: bool = False,
 ) -> Decimal:
     paths = normalize_datasets(datasets, limits, allowed_roots)
-    try:
-        validate_metric_sql(sql, allowed_tables=set(paths))
-    except ValueError as exc:
-        raise LocalReplayError(str(exc)) from exc
+    _validate_scalar_sql(sql, paths, for_replay=for_replay)
     context = mp.get_context("spawn")
     output = context.Queue(maxsize=1)
     process = context.Process(
         target=_child,
-        args=({name: str(path) for name, path in paths.items()}, sql, parameters, limits, output),
+        args=({name: str(path) for name, path in paths.items()}, sql, parameters, limits, output, for_replay),
     )
     process.start()
     process.join(limits.timeout_seconds)
@@ -167,19 +174,10 @@ def run_local_four_way(
     allowed_roots: tuple[str, ...] = (),
 ) -> dict:
     """Run all four actual cells; no missing or failed value is interpreted as zero."""
-    a = execute_local_scalar(old_datasets, old_sql, limits, parameters, allowed_roots)
-    b = execute_local_scalar(old_datasets, new_sql, limits, parameters, allowed_roots)
-    c = execute_local_scalar(new_datasets, old_sql, limits, parameters, allowed_roots)
-    d = execute_local_scalar(new_datasets, new_sql, limits, parameters, allowed_roots)
-    return {
-        "cells": {
-            "old_data_old_definition": str(a),
-            "old_data_new_definition": str(b),
-            "new_data_old_definition": str(c),
-            "new_data_new_definition": str(d),
-        },
-        "attribution": four_way_attribution(a, b, c, d),
-    }
+    return _run_four_way(
+        execute_local_scalar, old_datasets, new_datasets, old_sql, new_sql,
+        limits, parameters, allowed_roots,
+    )
 
 
 def run_local_four_way_in_process(
@@ -188,10 +186,20 @@ def run_local_four_way_in_process(
     allowed_roots: tuple[str, ...] = (),
 ) -> dict:
     """Shared calculation for a clean worker subprocess; not a public in-process sandbox."""
-    a = execute_local_scalar_in_process(old_datasets, old_sql, limits, parameters, allowed_roots)
-    b = execute_local_scalar_in_process(old_datasets, new_sql, limits, parameters, allowed_roots)
-    c = execute_local_scalar_in_process(new_datasets, old_sql, limits, parameters, allowed_roots)
-    d = execute_local_scalar_in_process(new_datasets, new_sql, limits, parameters, allowed_roots)
+    return _run_four_way(
+        execute_local_scalar_in_process, old_datasets, new_datasets, old_sql, new_sql,
+        limits, parameters, allowed_roots,
+    )
+
+
+def _run_four_way(execute, old_datasets, new_datasets, old_sql, new_sql, limits, parameters, allowed_roots):
+    def cell(datasets, sql):
+        return execute(datasets, sql, limits, parameters, allowed_roots, for_replay=True)
+
+    a = cell(old_datasets, old_sql)
+    b = cell(old_datasets, new_sql)
+    c = cell(new_datasets, old_sql)
+    d = cell(new_datasets, new_sql)
     return {
         "cells": {
             "old_data_old_definition": str(a), "old_data_new_definition": str(b),
@@ -207,10 +215,13 @@ def execute_local_scalar_in_process(
     limits: LocalReplayLimits = LocalReplayLimits(),
     parameters: dict[str, object] | None = None,
     allowed_roots: tuple[str, ...] = (),
+    *,
+    for_replay: bool = False,
 ) -> Decimal:
     """Execute one authorized scalar in a dedicated worker-owned process."""
     try:
-        return Decimal(_execute_scalar(datasets, sql, parameters, limits, allowed_roots))
+        value = _execute_scalar(datasets, sql, parameters, limits, allowed_roots, for_replay=for_replay)
+        return Decimal(value)
     except InvalidOperation as exc:
         raise LocalReplayError("Metric SQL did not return a decimal-compatible scalar.") from exc
 

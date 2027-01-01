@@ -1,4 +1,5 @@
 export type DefinitionKey="all_paid"|"exclude_marketplace"|"direct_paid"|"marketplace_paid";
+export type ReviewMode="definition_change"|"data_only";
 export type InputOrigin="synthetic"|"edited_example"|"user_supplied";
 export type ReviewInput={reportDate:string;oldDate:string;newDate:string;oldDefinition:DefinitionKey;newDefinition:DefinitionKey;oldCsv:string;newCsv:string};
 export type CellKey="A"|"B"|"C"|"D";
@@ -9,10 +10,10 @@ export type Cell={letter:CellKey;snapshot:"old"|"new";definition:"old"|"new";tot
 export type Segment={segment:string|null;label:string;cells_paise:Record<CellKey,string>;attribution:Attribution};
 export type Snapshot={captured_date:string;hash_sha256:string;row_count:number;submitted_csv_text:string};
 export type Definition={key:DefinitionKey;label:string;rule:string;hash_sha256:string};
-export type ReviewResult={schema:string;input_origin:InputOrigin;report_date:string;currency:string;unit:string;scope:string;snapshots:Record<"old"|"new",Snapshot>;definitions:Record<"old"|"new",Definition>;cells:Record<CellKey,Cell>;attribution:Attribution;segments:Segment[];segment_remainder_paise:Record<CellKey,string>;effect_residual_half_paise:Record<EffectKey,string>;reconciles:true};
+export type ReviewResult={schema:string;review_mode?:"data_only";input_origin:InputOrigin;report_date:string;currency:string;unit:string;scope:string;snapshots:Record<"old"|"new",Snapshot>;definitions:Record<"old"|"new",Definition>;cells:Record<CellKey,Cell>;attribution:Attribution;segments:Segment[];segment_remainder_paise:Record<CellKey,string>;effect_residual_half_paise:Record<EffectKey,string>;reconciles:true};
 export const HEADER:string, MAX_BYTES:number, MAX_ROWS:number, MAX_SEGMENTS:number;
 export const DEFINITIONS:Record<DefinitionKey,{label:string;rule:string}>;
 export const EXAMPLE:Readonly<ReviewInput>;
-export function compareKpi(input:ReviewInput,origin?:InputOrigin):Promise<ReviewResult>;
+export function compareKpi(input:ReviewInput,origin?:InputOrigin,mode?:ReviewMode):Promise<ReviewResult>;
 export function formatINR(v:string):string;
 export function parseSnapshot(csv:string):Omit<EvidenceRow,"included"|"reason">[];

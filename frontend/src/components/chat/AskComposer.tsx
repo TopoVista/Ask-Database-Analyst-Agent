@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import {ArrowUp, ArrowRight} from "lucide-react";
 import {TASKS,matchTask,type TaskId} from "@/lib/askIntent.mjs";
 
-export function AskComposer({initialTask,onChoose,disabled=false,action}:{initialTask?:TaskId;onChoose:(task:TaskId|null,question?:string)=>void;disabled?:boolean;action?:React.ReactNode}){
+export function AskComposer({initialTask,onChoose,disabled=false,action,showSubmitLabel=false}:{initialTask?:TaskId;onChoose:(task:TaskId|null,question?:string)=>void;disabled?:boolean;action?:React.ReactNode;showSubmitLabel?:boolean}){
  const [question,setQuestion]=useState("");
  const [matches,setMatches]=useState<TaskId[]>(initialTask?[initialTask]:[]);
  const [selected,setSelected]=useState<TaskId|null>(initialTask??null);
@@ -19,7 +19,7 @@ export function AskComposer({initialTask,onChoose,disabled=false,action}:{initia
    <form className="ask-composer" onSubmit={e=>{e.preventDefault();submit()}}>
     <label className="sr-only" htmlFor="business-question">Your business question</label>
     <textarea id="business-question" value={question} onChange={e=>{setQuestion(e.target.value);setSubmitted(false);setSelected(null);setMatches([]);onChoose(null)}} maxLength={1000} rows={3} placeholder="Why did our reported revenue fall last week?" disabled={disabled}/>
-    <div className="ask-composer-foot"><span>Local task matching. Evidence runs only on confirmation.</span><button className="ask-send" type="submit" aria-label="Match question to task" disabled={disabled||!question.trim()}><ArrowUp size={20} aria-hidden="true"/></button></div>
+    <div className="ask-composer-foot"><span>Local task matching. Evidence runs only on confirmation.</span><button className={"ask-send"+(showSubmitLabel?" entry-match-action"+(submitted?" entry-match-complete":""):"")} type="submit" aria-label="Match question to task" disabled={disabled||!question.trim()}>{showSubmitLabel?<span>Match question</span>:<ArrowUp size={20} aria-hidden="true"/>}</button></div>
    </form>
    {!submitted?<div className="ask-suggestions"><p>Or start with a task</p>{TASKS.slice(0,3).map(task=><button type="button" disabled={disabled} key={task.id} onClick={()=>{setQuestion(task.prompt);setMatches([task.id]);choose(task.id,task.prompt)}}><span>{task.label}</span><ArrowRight size={15} aria-hidden="true"/></button>)}</div>:
    <div className="ask-response" aria-live="polite" ref={outcomeRef} tabIndex={-1}>
