@@ -122,10 +122,12 @@ function SpecialistWorkbench({ownerId, getToken, isCurrent}: {ownerId:string; ge
     setInvoking(false); setResult(null); setExecutionMode(null); setError(null);
   };
   const selectSpecialist = (id:string) => {
+    if (id === selectedId) return;
     invalidate();
     setSelectedId(id); setSkill(specialists.find(item => item.id === id)?.skills[0] ?? ""); setValues({});
   };
   const selectSkill = (next:string) => {
+    if (next === skill) return;
     invalidate(); setSkill(next); setValues({});
   };
   const changeValue = (name:string, value:string) => {
@@ -183,6 +185,10 @@ function SkillForm({ inputs, values, onChange, onUpload: suppliedUpload }: { inp
     if (!file) return;
     const version = ++uploadVersion.current;
     const current = () => mounted.current && version === uploadVersion.current;
+    // Choosing replacement evidence invalidates the previous answer immediately,
+    // including while the local file is still being read or if validation fails.
+    onChange(name, "");
+    setUploadStatus(null);
     if (file.size > DIRECT_CSV_MAX_BYTES) {
       setUploadStatus({ name, tone: "error", message: "Choose a CSV file smaller than 1 MB, or paste a smaller sample." });
       return;

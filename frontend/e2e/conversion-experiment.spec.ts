@@ -83,7 +83,8 @@ test("editing specialist inputs clears results and rejects stale in-flight respo
   await run.click();
   await expect(page.getByText(/CURRENT_SECOND_RESULT/)).toBeVisible();
   const firstResponse=page.waitForResponse(response=>response.url().endsWith("/specialists/timeseries/invoke"));
-  release(); await firstResponse;
+  release(); await (await firstResponse).finished();
+  await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
   await expect(page.getByText(/CURRENT_SECOND_RESULT/)).toBeVisible();
   await expect(page.getByText(/STALE_FIRST_RESULT/)).toHaveCount(0);
   await values.fill("");
@@ -92,4 +93,48 @@ test("editing specialist inputs clears results and rejects stale in-flight respo
   await expect(page.getByText("Executed locally",{exact:true})).toHaveCount(0);
   await page.getByRole("button",{name:"Trend",exact:true}).click();
   await expect(page.getByText(/STALE_FIRST_RESULT|CURRENT_SECOND_RESULT/)).toHaveCount(0);
+});
+
+
+test("replacement CSV invalidates the old answer immediately and only the latest file wins",async({page})=>{
+  await page.addInitScript(()=>{
+    const original=File.prototype.text;
+    const pending=new Map<string,()=>void>();
+    Object.defineProperty(window,"releaseFixtureCsv",{value:(name:string)=>{const resume=pending.get(name);if(!resume)throw Error("Fixture read not started: "+name);pending.delete(name);resume();}});
+    File.prototype.text=function(){
+      if(!["first.csv","second.csv"].includes(this.name))return original.call(this);
+      return new Promise<string>(resolve=>pending.set(this.name,()=>resolve(this.name==="first.csv"?"amount\n111":"amount\n222")));
+    };
+  });
+  const sample={id:"fixture",name:"CSV Specialist",description:"Synthetic CSV test.",capabilities:["iqr_detect"],skills:["iqr_detect"],available:true,direct_invocation:true,execution_preference:"local",skill_inputs:{iqr_detect:[{name:"data",kind:"rows",required:true,default:null},{name:"column",kind:"text",required:true,default:null}]}};
+  await page.route("**/api/v1/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith("/specialists"))return route.fulfill({json:{specialists:[sample],count:1}});
+    if(path.endsWith("/specialists/fixture/invoke"))return route.fulfill({json:{result:{marker:"OLD_CSV_RESULT"},execution_mode:"local"}});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/specialists");
+  await page.getByRole("button",{name:/CSV Specialist/}).click();
+  const data=page.getByRole("textbox",{name:/Data/});
+  await data.fill("amount\n10");
+  await page.getByRole("textbox",{name:/Column/}).fill("amount");
+  const run=page.getByRole("button",{name:"Run Iqr Detect"});
+  await run.click();
+  await expect(page.getByText(/OLD_CSV_RESULT/)).toBeVisible();
+  const file=page.locator('input[type="file"]');
+  await file.setInputFiles({name:"first.csv",mimeType:"text/csv",buffer:Buffer.from("amount\n111")});
+  await expect(page.getByText(/OLD_CSV_RESULT/)).toHaveCount(0);
+  await expect(data).toHaveValue("");
+  await expect(run).toBeDisabled();
+  // Reselecting the current skill or specialist is a genuine no-op.
+  await page.getByRole("button",{name:"Iqr Detect",exact:true}).click();
+  await page.getByRole("button",{name:/CSV Specialist/}).click();
+  await expect(page.getByRole("textbox",{name:/Column/})).toHaveValue("amount");
+  await file.setInputFiles({name:"second.csv",mimeType:"text/csv",buffer:Buffer.from("amount\n222")});
+  await page.evaluate(async()=>{(window as unknown as {releaseFixtureCsv:(name:string)=>void}).releaseFixtureCsv("first.csv");await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));});
+  await expect(data).toHaveValue("");
+  await page.evaluate(()=>{(window as unknown as {releaseFixtureCsv:(name:string)=>void}).releaseFixtureCsv("second.csv")});
+  await expect(data).toHaveValue("amount\n222");
+  await expect(run).toBeEnabled();
+  await expect(page.getByText(/OLD_CSV_RESULT/)).toHaveCount(0);
 });
