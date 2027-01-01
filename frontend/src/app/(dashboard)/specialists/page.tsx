@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Brain, CheckCircle2, Database, Loader2, MessageSquareText, Play, Wrench } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
@@ -91,6 +91,18 @@ function isDashboard(value: unknown): value is DashboardResult {
 
 export default function SpecialistsPage() {
   const { getToken, isLoaded, userId } = useAuth();
+  const owner = isLoaded ? userId ?? null : null;
+  const ownerRef = useRef(owner);
+  ownerRef.current = owner;
+  if (!owner) return <div className="mx-auto max-w-[1440px] px-4 py-7 text-sm text-muted-fg" role="status">Sign in to use the specialist workbench.</div>;
+  return <SpecialistWorkbench key={owner} ownerId={owner} getToken={getToken} isCurrent={() => ownerRef.current === owner}/>;
+}
+
+function SpecialistWorkbench({ownerId, getToken, isCurrent}: {ownerId:string; getToken:()=>Promise<string|null>; isCurrent:()=>boolean}) {
+  const requestVersion = useRef(0);
+  const mounted = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; requestVersion.current++; }; }, []);
+  const active = (version:number) => mounted.current && isCurrent() && requestVersion.current === version;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [skill, setSkill] = useState("");
   const [values, setValues] = useState<Values>({});
@@ -98,26 +110,44 @@ export default function SpecialistsPage() {
   const [executionMode, setExecutionMode] = useState<"isolated_worker" | "local" | "local_fallback" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [invoking, setInvoking] = useState(false);
-  const query = useQuery({ queryKey: ["specialists"], queryFn: async () => listSpecialists(await getToken()), enabled: isLoaded && Boolean(userId), retry: 1 });
+  const query = useQuery({ queryKey: ["specialists", ownerId], queryFn: async () => listSpecialists(await getToken()), retry: 1 });
   const specialists = query.data?.specialists ?? [];
   const selected = specialists.find((item) => item.id === selectedId) ?? null;
   const inputs = selected?.skill_inputs?.[skill] ?? FALLBACK_INPUTS[skill] ?? [];
 
-  useEffect(() => {
-    const first = selected?.skills[0] ?? "";
-    setSkill(first); setValues({}); setResult(null); setExecutionMode(null); setError(null);
-  }, [selectedId, selected?.skills]);
-
+  // Results belong to exactly one input revision and one signed-in workbench.
+  // Editing an input immediately clears the prior output and invalidates any in-flight response.
+  const invalidate = () => {
+    requestVersion.current++;
+    setInvoking(false); setResult(null); setExecutionMode(null); setError(null);
+  };
+  const selectSpecialist = (id:string) => {
+    if (id === selectedId) return;
+    invalidate();
+    setSelectedId(id); setSkill(specialists.find(item => item.id === id)?.skills[0] ?? ""); setValues({});
+  };
+  const selectSkill = (next:string) => {
+    if (next === skill) return;
+    invalidate(); setSkill(next); setValues({});
+  };
+  const changeValue = (name:string, value:string) => {
+    invalidate(); setValues(current => ({...current,[name]:value}));
+  };
   const invoke = async () => {
-    if (!selected || !skill) return;
+    if (!selected || !skill || invoking || !mounted.current || !isCurrent()) return;
+    const version = ++requestVersion.current;
     setInvoking(true); setError(null); setResult(null); setExecutionMode(null);
     try {
-      const response = await invokeSpecialist(selected.id, skill, valuesToParams(inputs, values), await getToken());
+      const params = valuesToParams(inputs, values);
+      const token = await getToken();
+      if (!active(version)) return;
+      const response = await invokeSpecialist(selected.id, skill, params, token);
+      if (!active(version)) return;
       setResult(response.result);
       setExecutionMode(response.execution_mode ?? "local");
     }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "Invocation failed"); }
-    finally { setInvoking(false); }
+    catch (reason) { if (active(version)) setError(reason instanceof Error ? reason.message : "Invocation failed"); }
+    finally { if (active(version)) setInvoking(false); }
   };
 
   const dashboard = isDashboard(result) ? result : null;
@@ -125,7 +155,7 @@ export default function SpecialistsPage() {
   return <div className="mx-auto max-w-[1440px] space-y-8 px-4 py-7 md:px-6 lg:px-8">
     <Card><CardHeader className="border-b border-border pb-6"><div className="flex flex-col gap-7 lg:flex-row lg:items-end lg:justify-between"><div className="max-w-2xl"><Badge className="border-accent/20 bg-accent/10 text-accent">Specialist Agents</Badge><CardTitle className="mt-4 text-3xl">Specialist workbench</CardTitle><CardDescription className="mt-3 text-base text-fg/72">Choose an analytical skill, fill in its guided inputs, and inspect the result without writing JSON.</CardDescription></div><div className="grid gap-3 sm:grid-cols-3"><Metric label="Total" value={String(specialists.length)} icon={Brain}/><Metric label="Selected" value={selected?.name ?? "None"} icon={Wrench}/><Metric label="Status" value={invoking ? "Running" : "Ready"} icon={Play}/></div></div></CardHeader></Card>
     <SpecialistUseGuide />
-    <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]"><SpecialistList specialists={specialists} selectedId={selectedId} loading={query.isLoading} error={query.error instanceof Error ? query.error.message : null} onSelect={setSelectedId}/><Card className="min-w-0"><CardHeader className="border-b border-border pb-6"><CardTitle>{selected?.name ?? "Specialist details"}</CardTitle><CardDescription className="mt-2">{selected?.description ?? "Select a specialist to view its skills."}</CardDescription></CardHeader><CardContent className="space-y-6 pt-6">{selected ? <><div className="flex flex-wrap gap-2">{selected.capabilities.map((item) => <Badge key={item} className="border-border bg-panel-secondary text-fg-secondary">{item}</Badge>)}</div>{selected.direct_invocation && selected.skills.length ? <><div className="space-y-3"><p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-fg">Choose a skill</p><div className="flex flex-wrap gap-2">{selected.skills.map((item) => <Button key={item} variant={skill === item ? "secondary" : "outline"} size="sm" onClick={() => { setSkill(item); setValues({}); setResult(null); }}>{humanize(item)}</Button>)}</div></div><div className="rounded-[6px] border border-border bg-white/[0.018] p-5"><div className="mb-5"><p className="text-sm font-semibold text-fg">Input details</p><p className="mt-1 text-sm text-muted-fg">Required fields are marked with an asterisk. Tables use a simple CSV format.</p></div><SkillForm inputs={inputs} values={values} onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}/><div className="mt-6 flex flex-wrap items-center gap-3"><Button onClick={invoke} disabled={invoking || !selected.available || requiredMissing}>{invoking ? <Loader2 className="h-4 w-4 animate-spin"/> : <Play className="h-4 w-4"/>}Run {humanize(skill)}</Button>{dashboard && <a className="text-sm font-medium text-accent underline underline-offset-4" href="#specialist-dashboard-result">View dashboard ↓</a>}{requiredMissing && <span className="text-xs text-muted-fg">Complete the required fields to run this skill.</span>}</div></div></> : <p className="rounded-[6px] border border-border bg-panel-secondary px-3 py-2 text-sm text-muted-fg">This specialist runs automatically as part of the analysis workflow.</p>}{error && <p className="rounded-[6px] border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-400">{error}</p>}{result !== null && !dashboard && <><ExecutionModeBadge mode={executionMode}/>{skill === "conversion_experiment_review" ? <ConversionExperimentResult value={result}/> : <Result value={result}/> }</>}</> : <Empty>Select a specialist.</Empty>}</CardContent></Card></div>
+    <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]"><SpecialistList specialists={specialists} selectedId={selectedId} loading={query.isLoading} error={query.error instanceof Error ? query.error.message : null} onSelect={selectSpecialist}/><Card className="min-w-0"><CardHeader className="border-b border-border pb-6"><CardTitle>{selected?.name ?? "Specialist details"}</CardTitle><CardDescription className="mt-2">{selected?.description ?? "Select a specialist to view its skills."}</CardDescription></CardHeader><CardContent className="space-y-6 pt-6">{selected ? <><div className="flex flex-wrap gap-2">{selected.capabilities.map((item) => <Badge key={item} className="border-border bg-panel-secondary text-fg-secondary">{item}</Badge>)}</div>{selected.direct_invocation && selected.skills.length ? <><div className="space-y-3"><p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-fg">Choose a skill</p><div className="flex flex-wrap gap-2">{selected.skills.map((item) => <Button key={item} variant={skill === item ? "secondary" : "outline"} size="sm" onClick={() => selectSkill(item)}>{humanize(item)}</Button>)}</div></div><div className="rounded-[6px] border border-border bg-white/[0.018] p-5"><div className="mb-5"><p className="text-sm font-semibold text-fg">Input details</p><p className="mt-1 text-sm text-muted-fg">Required fields are marked with an asterisk. Tables use a simple CSV format.</p></div><SkillForm key={selected.id+":"+skill} inputs={inputs} values={values} onChange={changeValue}/><div className="mt-6 flex flex-wrap items-center gap-3"><Button onClick={invoke} disabled={invoking || !selected.available || requiredMissing}>{invoking ? <Loader2 className="h-4 w-4 animate-spin"/> : <Play className="h-4 w-4"/>}Run {humanize(skill)}</Button>{dashboard && <a className="text-sm font-medium text-accent underline underline-offset-4" href="#specialist-dashboard-result">View dashboard ↓</a>}{requiredMissing && <span className="text-xs text-muted-fg">Complete the required fields to run this skill.</span>}</div></div></> : <p className="rounded-[6px] border border-border bg-panel-secondary px-3 py-2 text-sm text-muted-fg">This specialist runs automatically as part of the analysis workflow.</p>}{error && <p className="rounded-[6px] border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-400">{error}</p>}{result !== null && !dashboard && <><ExecutionModeBadge mode={executionMode}/>{skill === "conversion_experiment_review" ? <ConversionExperimentResult value={result}/> : <Result value={result}/> }</>}</> : <Empty>Select a specialist.</Empty>}</CardContent></Card></div>
     {dashboard && (
       <section id="specialist-dashboard-result" aria-label="Specialist dashboard result" className="min-w-0 scroll-mt-6 space-y-3">
         <ExecutionModeBadge mode={executionMode}/>
@@ -145,10 +175,20 @@ function SpecialistUseGuide() {
 }
 
 function SkillForm({ inputs, values, onChange, onUpload: suppliedUpload }: { inputs: SpecialistInput[]; values: Values; onChange: (name: string, value: string) => void; onUpload?: (name: string, file?: File) => void | Promise<void> }) {
+  const uploadVersion = useRef(0);
+  const mounted = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; uploadVersion.current++; }; }, []);
+  const edit = (name:string, value:string) => { uploadVersion.current++; setUploadStatus(null); onChange(name, value); };
   const [uploadStatus, setUploadStatus] = useState<{ name: string; tone: "error" | "success"; message: string } | null>(null);
   if (!inputs.length) return null;
   const handleUpload = async (name: string, file?: File) => {
     if (!file) return;
+    const version = ++uploadVersion.current;
+    const current = () => mounted.current && version === uploadVersion.current;
+    // Choosing replacement evidence invalidates the previous answer immediately,
+    // including while the local file is still being read or if validation fails.
+    onChange(name, "");
+    setUploadStatus(null);
     if (file.size > DIRECT_CSV_MAX_BYTES) {
       setUploadStatus({ name, tone: "error", message: "Choose a CSV file smaller than 1 MB, or paste a smaller sample." });
       return;
@@ -159,10 +199,11 @@ function SkillForm({ inputs, values, onChange, onUpload: suppliedUpload }: { inp
     }
     try {
       if (suppliedUpload) await suppliedUpload(name, file);
-      else onChange(name, (await file.text()).replace(/^\uFEFF/, ""));
+      else { const value = (await file.text()).replace(/^\uFEFF/, ""); if (!current()) return; onChange(name, value); }
+      if (!current()) return;
       setUploadStatus({ name, tone: "success", message: `${file.name} loaded locally. Review or edit the CSV before running.` });
     } catch {
-      setUploadStatus({ name, tone: "error", message: "The CSV could not be read in this browser. Paste its contents instead." });
+      if (current()) setUploadStatus({ name, tone: "error", message: "The CSV could not be read in this browser. Paste its contents instead." });
     }
   };
   return <div className="grid gap-4 md:grid-cols-2">{inputs.map((input) => {
@@ -171,7 +212,7 @@ function SkillForm({ inputs, values, onChange, onUpload: suppliedUpload }: { inp
     const list = input.kind === "list";
     if (input.kind === "object") return <p key={input.name} className="md:col-span-2 text-xs text-muted-fg">{humanize(input.name)} is optional and is produced by the preceding specialist result.</p>;
     const label = input.name === "query_results" ? "Data rows" : humanize(input.name);
-    return <label key={input.name} className={csv || input.name === "text" || list ? "space-y-2 md:col-span-2" : "space-y-2"}><span className="text-xs font-medium text-fg">{label}{input.required ? " *" : ""}</span>{input.kind === "boolean" ? <select value={value || "false"} onChange={(event) => onChange(input.name, event.target.value)} className="h-11 w-full rounded-[6px] border border-border bg-panel-secondary px-4 text-sm text-fg"><option value="false">No</option><option value="true">Yes</option></select> : csv || input.name === "text" || list ? <Textarea className="resize-none" value={value} onChange={(event) => onChange(input.name, event.target.value)} placeholder={csv ? "region,revenue\nNorth,420\nSouth,280" : list ? "One value per line or comma-separated" : `Enter ${label.toLowerCase()}`} /> : <Input type={input.kind === "number" ? "number" : "text"} value={value} onChange={(event) => onChange(input.name, event.target.value)} />}{csv && <><span className="block text-xs text-muted-fg">Paste CSV: the first row is column names. This becomes the data table for the specialist.</span><span className="flex flex-wrap items-center gap-3"><span className="inline-flex cursor-pointer rounded-[6px] border border-border bg-panel-secondary px-3 py-2 text-xs font-medium text-fg transition hover:-translate-y-0.5 hover:border-accent/50 hover:bg-accent/10">Choose CSV file<input className="sr-only" type="file" accept=".csv,text/csv" onChange={(event) => { const file = event.target.files?.[0]; event.currentTarget.value = ""; void handleUpload(input.name, file); }}/></span><span className="text-xs text-muted-fg">Read only in your browser; it is not uploaded or stored.</span></span>{uploadStatus?.name === input.name && <span role={uploadStatus.tone === "error" ? "alert" : "status"} aria-live="polite" className={`block text-xs ${uploadStatus.tone === "error" ? "text-danger" : "text-success"}`}>{uploadStatus.message}</span>}</>}</label>;
+    return <label key={input.name} className={csv || input.name === "text" || list ? "space-y-2 md:col-span-2" : "space-y-2"}><span className="text-xs font-medium text-fg">{label}{input.required ? " *" : ""}</span>{input.kind === "boolean" ? <select value={value || "false"} onChange={(event) => edit(input.name, event.target.value)} className="h-11 w-full rounded-[6px] border border-border bg-panel-secondary px-4 text-sm text-fg"><option value="false">No</option><option value="true">Yes</option></select> : csv || input.name === "text" || list ? <Textarea className="resize-none" value={value} onChange={(event) => edit(input.name, event.target.value)} placeholder={csv ? "region,revenue\nNorth,420\nSouth,280" : list ? "One value per line or comma-separated" : `Enter ${label.toLowerCase()}`} /> : <Input type={input.kind === "number" ? "number" : "text"} value={value} onChange={(event) => edit(input.name, event.target.value)} />}{csv && <><span className="block text-xs text-muted-fg">Paste CSV: the first row is column names. This becomes the data table for the specialist.</span><span className="flex flex-wrap items-center gap-3"><span className="inline-flex cursor-pointer rounded-[6px] border border-border bg-panel-secondary px-3 py-2 text-xs font-medium text-fg transition hover:-translate-y-0.5 hover:border-accent/50 hover:bg-accent/10">Choose CSV file<input className="sr-only" type="file" accept=".csv,text/csv" onChange={(event) => { const file = event.target.files?.[0]; event.currentTarget.value = ""; void handleUpload(input.name, file); }}/></span><span className="text-xs text-muted-fg">Read only in your browser; it is not uploaded or stored.</span></span>{uploadStatus?.name === input.name && <span role={uploadStatus.tone === "error" ? "alert" : "status"} aria-live="polite" className={`block text-xs ${uploadStatus.tone === "error" ? "text-danger" : "text-success"}`}>{uploadStatus.message}</span>}</>}</label>;
   })}</div>;
 }
 
