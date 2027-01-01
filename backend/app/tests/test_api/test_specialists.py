@@ -160,3 +160,164 @@ async def test_conversion_experiment_is_discoverable_and_explicit(client):
     params["variant_successes"] = 1001
     response = await client.post(route+"/invoke", json=body)
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("specialist", "skill", "params"), [
+    ("time_series_forecaster", "forecast", {"values": [2, 4, 6, 8], "horizon": 2}),
+    ("nlp_text_analyst", "sentiment", {"text": "This product is excellent."}),
+    ("anomaly_advanced", "iqr_detect", {"data": [{"value": n} for n in [1, 2, 3, 4, 100]], "column": "value"}),
+])
+async def test_direct_worker_budget_and_local_fallback_parity(client, monkeypatch, specialist, skill, params):
+    from app.services.worker_client import WorkerUnavailableError
+
+    route = f"/api/v1/specialists/{specialist}/invoke"
+    body = {"skill": skill, "params": params}
+    monkeypatch.setattr("app.services.worker_client.specialist_worker_url", lambda _: "")
+    baseline = await client.post(route, json=body)
+    assert baseline.status_code == 200
+    assert baseline.json()["execution_mode"] == "local"
+
+    monkeypatch.setattr("app.services.worker_client.specialist_worker_url", lambda _: "https://worker.example.test")
+
+    async def unavailable(self, specialist_id, invocation_skill, invocation_params, *, timeout_seconds=None, cooldown_scope="shared"):
+        assert (specialist_id, invocation_skill, invocation_params) == (specialist, skill, params)
+        assert timeout_seconds == 3.0 and cooldown_scope == "direct-short"
+        raise WorkerUnavailableError("synthetic timeout")
+
+    monkeypatch.setattr("app.services.worker_client.SpecialistWorkerClient.invoke", unavailable)
+    fallback = await client.post(route, json=body)
+    assert fallback.status_code == 200
+    assert fallback.json()["execution_mode"] == "local_fallback"
+    assert fallback.json()["result"] == baseline.json()["result"]
+
+
+@pytest.mark.asyncio
+async def test_direct_worker_preserves_fast_remote_result(client, monkeypatch):
+    monkeypatch.setattr("app.services.worker_client.specialist_worker_url", lambda _: "https://worker.example.test")
+
+    async def available(self, specialist_id, skill, params, *, timeout_seconds=None, cooldown_scope="shared"):
+        assert (specialist_id, skill, params, timeout_seconds, cooldown_scope) == (
+            "nlp_text_analyst", "sentiment", {"text": "Synthetic input."}, 3.0, "direct-short"
+        )
+        return {"label": "remote fixture"}
+
+    monkeypatch.setattr("app.services.worker_client.SpecialistWorkerClient.invoke", available)
+    response = await client.post(
+        "/api/v1/specialists/nlp_text_analyst/invoke",
+        json={"skill": "sentiment", "params": {"text": "Synthetic input."}},
+    )
+    assert response.status_code == 200
+    assert response.json()["execution_mode"] == "isolated_worker"
+    assert response.json()["result"] == {"label": "remote fixture"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stall_phase", ["health", "execute"])
+async def test_direct_worker_budget_actually_bounds_slow_worker(client, monkeypatch, stall_phase):
+    import asyncio
+    from app.config import get_settings
+    from app.services.worker_client import reset_worker_cooldowns
+    from app.workers.contract import WORKER_CONTRACT_VERSION
+
+    monkeypatch.setenv("WORKER_SHARED_TOKEN", "synthetic-token")
+    monkeypatch.setenv("WORKER_TIMEOUT_SECONDS", "20")
+    get_settings.cache_clear()
+    reset_worker_cooldowns()
+    observed = []
+
+    class HealthResponse:
+        status_code = 200
+
+        def json(self):
+            return {
+                "status": "ok",
+                "worker_contract": WORKER_CONTRACT_VERSION,
+                "worker_kind": "specialist",
+                "specialists": ["nlp_text_analyst"],
+            }
+
+    class StubWorkerHTTP:
+        def __init__(self, **kwargs):
+            assert kwargs["timeout"].read == 3.0
+            assert kwargs["timeout"].connect == 3.0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return None
+
+        async def get(self, *_, **__):
+            observed.append("health")
+            if stall_phase == "health":
+                await asyncio.Event().wait()
+            return HealthResponse()
+
+        async def post(self, *_, **__):
+            observed.append("execute")
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr("app.services.worker_client.specialist_worker_url", lambda _: "https://worker.example.test")
+    monkeypatch.setattr("app.services.worker_client.httpx.AsyncClient", StubWorkerHTTP)
+    try:
+        # The stalled worker has no response; without the new cap the route
+        # would exceed this watchdog while waiting for the 20s global timeout.
+        response = await asyncio.wait_for(
+            client.post(
+                "/api/v1/specialists/nlp_text_analyst/invoke",
+                json={"skill": "sentiment", "params": {"text": "Excellent service."}},
+            ),
+            timeout=8.0,
+        )
+        assert response.status_code == 200
+        assert response.json()["execution_mode"] == "local_fallback"
+        assert observed == (["health"] if stall_phase == "health" else ["health", "execute"])
+    finally:
+        reset_worker_cooldowns()
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("horizon", [0, -1, 251, 1_000_000, 1.5, "2", True, None])
+async def test_direct_forecast_rejects_unbounded_horizon_before_dispatch(client, monkeypatch, horizon):
+    monkeypatch.setattr("app.services.worker_client.specialist_worker_url", lambda _: "https://worker.example.test")
+    async def unexpected(*args, **kwargs):
+        pytest.fail("Unsafe horizon must not reach a worker")
+    monkeypatch.setattr("app.services.worker_client.SpecialistWorkerClient.invoke", unexpected)
+    response = await client.post(
+        "/api/v1/specialists/time_series_forecaster/invoke",
+        json={"skill": "forecast", "params": {"values": [2, 4, 6], "horizon": horizon}},
+    )
+    assert response.status_code == 422
+    assert "Forecast horizon" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_larger_valid_direct_forecast_retains_normal_worker_budget(client, monkeypatch):
+    monkeypatch.setattr("app.services.worker_client.specialist_worker_url", lambda _: "https://worker.example.test")
+    async def available(self, specialist_id, skill, params, **kwargs):
+        assert kwargs == {}
+        return {"fixture": "normal worker budget"}
+    monkeypatch.setattr("app.services.worker_client.SpecialistWorkerClient.invoke", available)
+    response = await client.post(
+        "/api/v1/specialists/time_series_forecaster/invoke",
+        json={"skill": "forecast", "params": {"values": [2, 4, 6], "horizon": 250}},
+    )
+    assert response.status_code == 200
+    assert response.json()["execution_mode"] == "isolated_worker"
+
+
+def test_fast_direct_budget_excludes_expensive_or_non_numeric_inputs():
+    from app.api.v1.specialists import _fast_direct_worker_options
+    for identity, params in [
+        (("time_series_forecaster", "forecast"), {"values": [1] * 251, "horizon": 5}),
+        (("time_series_forecaster", "forecast"), {"values": [True, 2], "horizon": 5}),
+        (("time_series_forecaster", "forecast"), {"values": [1, 2], "horizon": 101}),
+        (("time_series_forecaster", "forecast"), {"values": [10**500, 2], "horizon": 1}),
+        (("nlp_text_analyst", "sentiment"), {"text": "a" * 16_385}),
+        (("nlp_text_analyst", "summarize"), {"text": "short"}),
+        (("anomaly_advanced", "iqr_detect"), {"data": [{"field": "3"}], "column": "field"}),
+        (("anomaly_advanced", "iqr_detect"), {"data": [{"field": 3, "nested": [1]}], "column": "field"}),
+    ]:
+        assert _fast_direct_worker_options(*identity, params) == {}

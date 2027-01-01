@@ -20,7 +20,7 @@ class WorkerUnavailableError(RuntimeError):
     """A configured worker could not safely complete a request."""
 
 
-_unavailable_until: dict[str, float] = {}
+_unavailable_until: dict[tuple[str, str], float] = {}
 
 
 def reset_worker_cooldowns() -> None:
@@ -50,10 +50,12 @@ class _WorkerClient:
         timeout_seconds: float | None = None,
         expected_kind: str,
         expected_specialist: str | None = None,
+        cooldown_scope: str = "shared",
     ) -> dict[str, Any]:
         if not self.settings.worker_shared_token:
             raise WorkerUnavailableError("Worker routing is enabled but WORKER_SHARED_TOKEN is not configured.")
-        retry_after = _unavailable_until.get(self.base_url, 0.0)
+        cooldown_key = (self.base_url, cooldown_scope)
+        retry_after = _unavailable_until.get(cooldown_key, 0.0)
         if retry_after > time.monotonic():
             raise WorkerUnavailableError("The worker is temporarily unavailable; using the bounded local fallback.")
         headers = {"X-Worker-Token": self.settings.worker_shared_token}
@@ -86,12 +88,12 @@ class _WorkerClient:
                     if result.get("worker_contract") != WORKER_CONTRACT_VERSION:
                         raise WorkerUnavailableError("Worker response contract changed or is incompatible.")
         except WorkerUnavailableError:
-            self._mark_unavailable()
+            self._mark_unavailable(cooldown_scope)
             raise
         except (httpx.HTTPError, TimeoutError) as exc:
-            self._mark_unavailable()
+            self._mark_unavailable(cooldown_scope)
             raise WorkerUnavailableError("The worker service is unavailable. Please retry shortly.") from exc
-        _unavailable_until.pop(self.base_url, None)
+        _unavailable_until.pop(cooldown_key, None)
         return result
 
     @staticmethod
@@ -106,8 +108,8 @@ class _WorkerClient:
             raise WorkerUnavailableError("The worker returned an invalid response.")
         return result
 
-    def _mark_unavailable(self) -> None:
-        _unavailable_until[self.base_url] = time.monotonic() + self.settings.worker_unavailable_cooldown_seconds
+    def _mark_unavailable(self, cooldown_scope: str = "shared") -> None:
+        _unavailable_until[(self.base_url, cooldown_scope)] = time.monotonic() + self.settings.worker_unavailable_cooldown_seconds
 
 
 class SpecialistWorkerClient(_WorkerClient):
@@ -118,6 +120,7 @@ class SpecialistWorkerClient(_WorkerClient):
         params: dict[str, Any],
         *,
         timeout_seconds: float | None = None,
+        cooldown_scope: str = "shared",
     ) -> Any:
         result = await self._post(
             f"/v1/specialists/{specialist_id}/invoke",
@@ -125,10 +128,11 @@ class SpecialistWorkerClient(_WorkerClient):
             timeout_seconds=timeout_seconds,
             expected_kind="specialist",
             expected_specialist=specialist_id,
+            cooldown_scope=cooldown_scope,
         )
         if (result.get("specialist_id") != specialist_id or result.get("skill") != skill
                 or not isinstance(result.get("result"), (dict, list))):
-            self._mark_unavailable()
+            self._mark_unavailable(cooldown_scope)
             raise WorkerUnavailableError("Worker response did not match the requested specialist and skill.")
         return result["result"]
 

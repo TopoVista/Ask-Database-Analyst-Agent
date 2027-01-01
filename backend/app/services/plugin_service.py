@@ -9,7 +9,7 @@ from uuid import UUID
 
 import httpx
 from cryptography.fernet import InvalidToken
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -25,6 +25,8 @@ from app.services.drive_text_source import (
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo"
+_DRIVE_RECONNECT_MESSAGE = "Google Drive authorization expired or was rejected. Reconnect Google Drive and try again."
+_DRIVE_TEMPORARY_MESSAGE = "Google Drive metadata is temporarily unavailable. Try again shortly."
 
 PLUGIN_CATALOG: dict[str, dict[str, Any]] = {
     "gmail": {
@@ -122,13 +124,25 @@ class PluginService:
             conn = by_id.get(plugin_id)
             oauth_configured = google_ready if meta["auth_type"] == "oauth2" else True
             capabilities = list(meta["capabilities"])
+            connection_status = conn.status if conn else "disconnected"
             if plugin_id == "gdrive":
                 # Legacy rows recorded requested scopes, not provider grants.
                 # Do not advertise content reading until a proven grant exists.
                 try:
-                    content_granted = bool(conn and conn.status == "connected" and conn.auth_type == "oauth2" and
-                        has_drive_content_grant(json.loads(self.encryption.decrypt(conn.credentials_encrypted))))
+                    content_granted = False
+                    if conn and connection_status == "connected":
+                        if conn.auth_type != "oauth2":
+                            raise ValueError
+                        drive_creds = json.loads(self.encryption.decrypt(conn.credentials_encrypted))
+                        access = drive_creds.get("access_token")
+                        refresh = drive_creds.get("refresh_token")
+                        usable = self._drive_token_expires_at(drive_creds) > int(time.time()) and isinstance(access, str) and bool(access)
+                        can_refresh = isinstance(refresh, str) and bool(refresh) and google_ready
+                        if not usable and not can_refresh:
+                            connection_status = "reconnect_required"
+                        content_granted = connection_status == "connected" and has_drive_content_grant(drive_creds)
                 except (ValueError, TypeError, AttributeError, InvalidToken):
+                    connection_status = "reconnect_required"
                     content_granted = False
                 if not content_granted:
                     capabilities.remove("read_text_file")
@@ -140,14 +154,14 @@ class PluginService:
                     category=meta["category"],
                     auth_type=meta["auth_type"],
                     oauth_configured=oauth_configured,
-                    connected=bool(conn and conn.status == "connected"),
-                    status=conn.status if conn else "disconnected",
+                    connected=connection_status == "connected",
+                    status=connection_status,
                     account_label=conn.account_label if conn else None,
                     capabilities=capabilities,
                     setup_hint=(
                         "Limited Google MCP mode. List upcoming events only; reauthorize if permission is unverified."
                         if plugin_id == "gcalendar" and getattr(self.settings, "google_calendar_mcp_enabled", False)
-                        else meta["setup_hint"]
+                        else (_DRIVE_RECONNECT_MESSAGE if plugin_id == "gdrive" and connection_status == "reconnect_required" else meta["setup_hint"])
                     ),
                     token_label=meta.get("token_label", "API Token"),
                     supports_webhook=bool(meta.get("supports_webhook", False)),
@@ -317,8 +331,15 @@ class PluginService:
                 f"Explicit confirmation is required before '{plugin_id}.{action}' can change external state."
             )
         conn = await self._get_connection(user_id, plugin_id)
+        if conn and plugin_id == "gdrive" and conn.status == "reconnect_required":
+            raise PermissionError(_DRIVE_RECONNECT_MESSAGE)
         if not conn or conn.status != "connected":
             raise ValueError(f"Plugin '{plugin_id}' is not connected.")
+
+        if (plugin_id, action) == ("gdrive", "search_files"):
+            # Metadata search is the sole safe retry target. Never retry a
+            # content read, a write, or an arbitrary plugin action here.
+            return await self._search_drive_metadata(conn, params)
 
         creds = json.loads(self.encryption.decrypt(conn.credentials_encrypted))
         if selection is not None and (conn.auth_type != "oauth2" or not has_drive_content_grant(creds)):
@@ -491,6 +512,128 @@ class PluginService:
                 conn.credentials_encrypted = self.encryption.encrypt(json.dumps(creds))
                 await self.db.commit()
         return creds
+
+    @staticmethod
+    def _drive_token_expires_at(creds: dict[str, Any]) -> int:
+        try:
+            return int(creds.get("expires_at", 0))
+        except (TypeError, ValueError, OverflowError):
+            return 0
+
+    async def _drive_metadata_update(
+        self, conn: PluginConnection, expected_credentials: str, **changes: Any
+    ) -> None:
+        # Do not overwrite a concurrent OAuth callback or disconnect with a
+        # stale token refresh/failure. Never persist provider response bodies.
+        result = await self.db.execute(
+            update(PluginConnection)
+            .where(
+                PluginConnection.id == conn.id,
+                PluginConnection.user_id == conn.user_id,
+                PluginConnection.plugin_id == "gdrive",
+                PluginConnection.status == "connected",
+                PluginConnection.credentials_encrypted == expected_credentials,
+            )
+            .values(**changes, updated_at=datetime.now(timezone.utc))
+            .execution_options(synchronize_session=False)
+        )
+        await self.db.commit()
+        if result.rowcount != 1:
+            raise RuntimeError("Google Drive authorization changed. Retry the metadata search.")
+
+    async def _drive_reconnect_required(self, conn: PluginConnection, expected_credentials: str) -> None:
+        await self._drive_metadata_update(conn, expected_credentials, status="reconnect_required")
+        raise PermissionError(_DRIVE_RECONNECT_MESSAGE)
+
+    async def _refresh_drive_search_token(
+        self, conn: PluginConnection, creds: dict[str, Any], expected_credentials: str, *, force: bool = False
+    ) -> tuple[dict[str, Any], str, bool]:
+        now = int(time.time())
+        token = creds.get("access_token")
+        expires_at = self._drive_token_expires_at(creds)
+        usable = isinstance(token, str) and bool(token) and expires_at > now
+        refresh_token = creds.get("refresh_token")
+        can_refresh = isinstance(refresh_token, str) and bool(refresh_token) and self._is_google_oauth_configured()
+        # expires_at already includes the callback's one-minute safety buffer.
+        # Refresh slightly ahead of that conservative deadline when possible.
+        if not force and usable and (expires_at > now + 30 or not can_refresh):
+            return creds, expected_credentials, False
+        if not can_refresh:
+            await self._drive_reconnect_required(conn, expected_credentials)
+        try:
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+                response = await client.post(
+                    GOOGLE_TOKEN_URL,
+                    data={
+                        "client_id": self.settings.google_client_id,
+                        "client_secret": self.settings.google_client_secret,
+                        "refresh_token": refresh_token,
+                        "grant_type": "refresh_token",
+                    },
+                )
+        except httpx.HTTPError:
+            raise RuntimeError(_DRIVE_TEMPORARY_MESSAGE) from None
+        if response.status_code != 200:
+            try:
+                body = response.json()
+            except ValueError:
+                body = None
+            if response.status_code == 400 and isinstance(body, dict) and body.get("error") == "invalid_grant":
+                await self._drive_reconnect_required(conn, expected_credentials)
+            # Other refresh failures (configuration, rate limit, outage)
+            # are not proof that a user's OAuth grant was revoked.
+            raise RuntimeError(_DRIVE_TEMPORARY_MESSAGE)
+        try:
+            data = response.json()
+            new_token = data.get("access_token")
+            lifetime = data.get("expires_in")
+            if (not isinstance(new_token, str) or not new_token
+                    or type(lifetime) is not int or not 60 < lifetime <= 86_400):
+                raise ValueError
+        except (ValueError, TypeError, AttributeError, OverflowError):
+            raise RuntimeError(_DRIVE_TEMPORARY_MESSAGE) from None
+        refreshed = {**creds, "access_token": new_token, "expires_at": int(time.time()) + lifetime - 60}
+        if isinstance(data.get("refresh_token"), str) and data["refresh_token"]:
+            refreshed["refresh_token"] = data["refresh_token"]
+        if "scope" in data:
+            refreshed["granted_scopes"] = granted_scopes(data.get("scope"))
+        encrypted = self.encryption.encrypt(json.dumps(refreshed))
+        await self._drive_metadata_update(conn, expected_credentials, credentials_encrypted=encrypted)
+        return refreshed, encrypted, True
+
+    async def _search_drive_metadata(self, conn: PluginConnection, params: dict[str, Any]) -> PluginActionResponse:
+        expected = conn.credentials_encrypted
+        try:
+            creds = json.loads(self.encryption.decrypt(expected))
+            if not isinstance(creds, dict) or conn.auth_type != "oauth2":
+                raise ValueError
+        except (ValueError, TypeError, InvalidToken):
+            await self._drive_reconnect_required(conn, expected)
+        creds, expected, renewed = await self._refresh_drive_search_token(conn, creds, expected)
+        try:
+            result = await self._run_drive_action(creds["access_token"], "search_files", params)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 401:
+                raise RuntimeError(_DRIVE_TEMPORARY_MESSAGE) from None
+            # One refresh total per action. If the provider just rejected a
+            # freshly renewed token, another renewal cannot be assumed useful.
+            if renewed:
+                await self._drive_reconnect_required(conn, expected)
+            # A valid-looking stored token can be revoked/rotated early. Only
+            # this read-only metadata GET is safely retried, exactly once.
+            creds, expected, _ = await self._refresh_drive_search_token(conn, creds, expected, force=True)
+            try:
+                result = await self._run_drive_action(creds["access_token"], "search_files", params)
+            except httpx.HTTPStatusError as retry_error:
+                if retry_error.response.status_code == 401:
+                    await self._drive_reconnect_required(conn, expected)
+                raise RuntimeError(_DRIVE_TEMPORARY_MESSAGE) from None
+            except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+                raise RuntimeError(_DRIVE_TEMPORARY_MESSAGE) from None
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+            raise RuntimeError(_DRIVE_TEMPORARY_MESSAGE) from None
+        await self._drive_metadata_update(conn, expected, last_used_at=datetime.now(timezone.utc))
+        return result
 
     async def _verify_slack_token(self, token: str) -> str | None:
         try:

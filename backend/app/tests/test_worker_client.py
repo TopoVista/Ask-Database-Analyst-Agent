@@ -272,3 +272,46 @@ async def test_document_worker_receipt_is_bound_to_submitted_bytes(monkeypatch, 
             assert result.content_hash==digest
     finally:
         get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_direct_short_timeout_does_not_poison_healthy_shared_worker(monkeypatch):
+    """A worker just slower than the direct budget is healthy for chat."""
+    monkeypatch.setenv("WORKER_SHARED_TOKEN", "worker-test-token")
+    monkeypatch.setenv("WORKER_TIMEOUT_SECONDS", "20")
+    get_settings.cache_clear()
+    requests = []
+
+    class Client:
+        def __init__(self, **kwargs):
+            self.timeout = kwargs["timeout"].read
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def get(self, *args, **kwargs):
+            requests.append(("health", self.timeout))
+            return _HealthResponse("specialist")
+        async def post(self, *args, **kwargs):
+            requests.append(("execute", self.timeout))
+            await asyncio.sleep(3.2)
+            payload = {
+                "worker_contract": WORKER_CONTRACT_VERSION,
+                "specialist_id": "nlp_text_analyst",
+                "skill": "sentiment",
+                "result": {"ok": True},
+            }
+            return type("Response", (), {"status_code": 200, "json": lambda self: payload})()
+
+    monkeypatch.setattr("app.services.worker_client.httpx.AsyncClient", Client)
+    args = ("nlp_text_analyst", "sentiment", {"text": "synthetic"})
+    try:
+        worker = SpecialistWorkerClient("https://worker.example.test")
+        with pytest.raises(WorkerUnavailableError):
+            await worker.invoke(*args, timeout_seconds=3.0, cooldown_scope="direct-short")
+        # Short-budget cooldown skips only another direct-short probe.
+        with pytest.raises(WorkerUnavailableError, match="temporarily unavailable"):
+            await worker.invoke(*args, timeout_seconds=3.0, cooldown_scope="direct-short")
+        result = await worker.invoke(*args, timeout_seconds=20.0)
+        assert result == {"ok": True}
+        assert requests == [("health", 3.0), ("execute", 3.0), ("health", 20.0), ("execute", 20.0)]
+    finally:
+        get_settings.cache_clear()
