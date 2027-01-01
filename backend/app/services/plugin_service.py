@@ -130,10 +130,14 @@ class PluginService:
                 # Do not advertise content reading until a proven grant exists.
                 try:
                     content_granted = False
-                    if conn and connection_status == "connected" and conn.auth_type == "oauth2":
+                    if conn and connection_status == "connected":
+                        if conn.auth_type != "oauth2":
+                            raise ValueError
                         drive_creds = json.loads(self.encryption.decrypt(conn.credentials_encrypted))
-                        usable = self._drive_token_expires_at(drive_creds) > int(time.time()) and bool(drive_creds.get("access_token"))
-                        can_refresh = bool(drive_creds.get("refresh_token")) and google_ready
+                        access = drive_creds.get("access_token")
+                        refresh = drive_creds.get("refresh_token")
+                        usable = self._drive_token_expires_at(drive_creds) > int(time.time()) and isinstance(access, str) and bool(access)
+                        can_refresh = isinstance(refresh, str) and bool(refresh) and google_ready
                         if not usable and not can_refresh:
                             connection_status = "reconnect_required"
                         content_granted = connection_status == "connected" and has_drive_content_grant(drive_creds)
