@@ -12,6 +12,13 @@ test("bounded local intent matching",()=>{
  assert.deepEqual(matchTask("What should I do?"),[]);
  assert.deepEqual(matchTask("Delete the dataset"),[]);
  assert.deepEqual(matchTask("DROP TABLE orders"),[]);
+ assert.deepEqual(matchTask("Compare monthly actuals against budget CSV and a Google Drive document"),["monthly"]);
+ assert.deepEqual(matchTask("Why did revenue fall below monthly targets?"),["monthly"]);
+ assert.deepEqual(matchTask("Compare 2026-01 sales against budget from database"),["monthly"]);
+ assert.deepEqual(matchTask("Replay monthly revenue vs budget definitions"),["replay","monthly"]);
+ assert.deepEqual(matchTask("Analyze this CSV and Google Drive document"),["analysis"]);
+ assert.deepEqual(matchTask("Delete monthly actuals and targets"),[]);
+ assert.equal(knownTask("monthly"),true);
  assert.equal(knownTask("/external"),false);
 });
 test("exact compatible source+metric selections required",()=>{
