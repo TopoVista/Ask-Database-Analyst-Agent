@@ -188,7 +188,8 @@ async def test_malformed_refresh_cannot_replace_or_extend_expired_credentials(cl
 
 
 @pytest.mark.asyncio
-async def test_stale_metadata_failure_cannot_mark_reconnected_grant_unavailable(client, monkeypatch):
+@pytest.mark.parametrize("stale_change", ["invalidate", "replace"])
+async def test_stale_metadata_update_cannot_overwrite_reconnected_grant(client, monkeypatch, stale_change):
     from app.services.plugin_service import PluginService
 
     await seed_drive(client, monkeypatch, expires_at=0)
@@ -202,6 +203,43 @@ async def test_stale_metadata_failure_cannot_mark_reconnected_grant_unavailable(
         conn.credentials_encrypted = EncryptionService().encrypt(json.dumps(reconnected))
         await db.commit()
         with pytest.raises(RuntimeError, match="authorization changed"):
-            await PluginService(db)._drive_metadata_update(conn, old_ciphertext, status="reconnect_required")
+            changes = (
+                {"status": "reconnect_required"} if stale_change == "invalidate"
+                else {"credentials_encrypted": EncryptionService().encrypt(json.dumps({"access_token": "stale-refresh"}))}
+            )
+            await PluginService(db)._drive_metadata_update(conn, old_ciphertext, **changes)
     status, creds, _ = await stored_drive()
     assert status == "connected" and creds["access_token"] == "synthetic-reconnected"
+
+
+@pytest.mark.asyncio
+async def test_proactively_refreshed_token_401_does_not_refresh_or_retry_again(client, monkeypatch):
+    await seed_drive(client, monkeypatch, expires_at=0)
+    events = provider(monkeypatch, metadata_statuses=[401])
+    response = await search(client)
+    assert response.status_code == 409, response.text
+    assert "Reconnect Google Drive" in response.json()["detail"]
+    assert events == [("refresh", "POST"), ("metadata", "Bearer synthetic-new")]
+    status, creds, used = await stored_drive()
+    assert status == "reconnect_required" and used is None
+    assert creds["access_token"] == "synthetic-new"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expiry_field", [
+    {}, {"expires_in": None}, {"expires_in": False}, {"expires_in": 0},
+    {"expires_in": 60}, {"expires_in": 86401}, {"expires_in": 3600.0},
+    {"expires_in": "3600"},
+])
+async def test_provider_must_return_valid_token_lifetime_before_metadata(client, monkeypatch, expiry_field):
+    await seed_drive(client, monkeypatch, expires_at=0)
+    events = provider(monkeypatch, metadata_statuses=[], refresh_payload={
+        "access_token": "synthetic-new", **expiry_field,
+    })
+    response = await search(client)
+    assert response.status_code == 502
+    assert "synthetic-new" not in response.text and "https://" not in response.text
+    assert events == [("refresh", "POST")]
+    status, creds, used = await stored_drive()
+    assert status == "connected" and creds["expires_at"] == 0
+    assert creds["access_token"] == "synthetic-old" and used is None
