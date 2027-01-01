@@ -167,7 +167,7 @@ export default function InvestigationsPage() {
               <p className="mt-3 text-sm font-medium text-fg">No investigations yet</p>
               <p className="mt-1 text-xs text-muted-fg">
                 Create an investigation above or upload a document in the{" "}
-                <Link href="/dashboard" className="text-accent underline underline-offset-2">
+                <Link href="/ask" className="text-accent underline underline-offset-2">
                   Investigation workspace
                 </Link>
                 .

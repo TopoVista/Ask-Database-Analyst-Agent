@@ -28,7 +28,7 @@ function UserAvatar() {
 const PAGE_META: Record<string, { label: string; section: string }> = {
   "/ask": { label: "Ask", section: "Workspace" },
   "/planner": { label: "Order planner", section: "Operations" },
-  "/dashboard": { label: "SQL and document analyst", section: "Expert tools" },
+  "/dashboard": { label: "Ask", section: "Workspace" },
   "/system-health": { label: "System Health", section: "Tools" },
   "/observations": { label: "Daily metric workspace", section: "Metric assurance" },
   "/investigations": { label: "Investigations", section: "Investigate" },
@@ -121,14 +121,14 @@ export function Header() {
               <span className="mt-scope hidden sm:inline">{meta.section}</span>
               <span className="hidden text-[12px] text-border-strong sm:inline">/</span>
               <h2 className="truncate text-[15px] font-semibold leading-tight text-fg">
-                {pathname === "/dashboard" ? <><span className="sm:hidden">Chat</span><span className="hidden sm:inline">{meta.label}</span></> : meta.label}
+                {meta.label}
               </h2>
             </div>
           </div>
 
           {/* Right: connection context + user menu */}
           <div className="flex min-w-0 shrink items-center gap-2">
-            {pathname !== "/planner" && pathname !== "/ask" && <ConnectionSelector />}
+            {pathname !== "/planner" && <ConnectionSelector />}
             <div className="flex h-8 w-8 items-center justify-center rounded-[4px] border border-border bg-panel">
               <UserAvatar />
             </div>

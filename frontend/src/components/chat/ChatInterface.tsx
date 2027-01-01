@@ -30,6 +30,8 @@ import { formatDate } from "@/lib/utils";
 import { classifyDriveChatIntent } from "@/lib/driveChat";
 import { DatasetAnalysisDesk } from "./DatasetAnalysisDesk";
 import { MonthlyReviewDesk } from "./MonthlyReviewDesk";
+import { AskWorkspace } from "./AskWorkspace";
+import type { TaskId } from "@/lib/askIntent.mjs";
 
 const STARTER_WORKFLOWS = [
   {
@@ -64,7 +66,12 @@ const STARTER_WORKFLOWS = [
   },
 ];
 
-export function ChatInterface() {
+export function ChatInterface({ initialTask }: { initialTask?: TaskId } = {}) {
+  const { isLoaded, userId } = useAuth();
+  if (!isLoaded || !userId) return <div className="ask-page"><section className="ask-intro" aria-labelledby="ask-gate-heading"><p className="ask-wordmark">MetricTrace / Investigator</p><h1 id="ask-gate-heading">Continue your investigation</h1><p className="ask-lead">Sign in to select authorized evidence and retain an investigation.</p><div className="ask-gate"><div><h2>Sign in to your workspace</h2><p>Private data remains unavailable until your session is authorized. After sign-in, paste your copied question into Ask or enter it again. No anonymous question is saved.</p><Link className="ask-primary" href="/sign-in">Sign in <ArrowRight size={15}/></Link><Link className="ask-secondary" href="/kpi-review">Try local example</Link></div></div></section></div>;
+  return <OwnerChat key={userId} initialTask={initialTask}/>;
+}
+function OwnerChat({ initialTask }: { initialTask?: TaskId }) {
   const router = useRouter();
   const { messages: storedMessages, addMessage, activeConnectionId, currentSessionId, sessionOwnerId, activeProjectId } = useChatStore();
   const { getToken, isLoaded, userId } = useAuth();
@@ -82,7 +89,8 @@ export function ChatInterface() {
   const [attachModalOpen, setAttachModalOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [promptValue, setPromptValue] = useState("");
-  useEffect(()=>{if(ownerId&&sessionScopeReady){const draft=consumeAskDraft(ownerId);if(draft!==null)setPromptValue(draft)}},[ownerId,sessionScopeReady]);
+  const composerRef = useRef<HTMLElement>(null);
+  const [guidedBusy, setGuidedBusy] = useState(false);
   const [attachments, setAttachments] = useState<File[]>([]);
   const [mode, setMode] = useState<InvestigationMode>("auto");
   const [datasetBusy, setDatasetBusy] = useState(false);
@@ -100,9 +108,13 @@ export function ChatInterface() {
     setRunKind(null);
     setRunScope(null);
     setInspectorOpen(false);
+    setAttachModalOpen(false);
     setMonthlyOpen(false);
     setAttachments([]);
+    setMode("auto");
+    setPromptValue("");
   }, [ownerId, currentSessionId]);
+  useEffect(()=>{if(ownerId&&sessionScopeReady){const draft=consumeAskDraft(ownerId);if(draft!==null)setPromptValue(draft)}},[ownerId,sessionScopeReady]);
 
   const recentInvestigations = useQuery({
     queryKey: ["investigations", "recent", ownerId],
@@ -238,7 +250,7 @@ export function ChatInterface() {
   const monthlyDesk = sessionScopeReady && !activeProjectId && ownerId && (
     <details open={monthlyOpen} onToggle={event=>setMonthlyOpen(event.currentTarget.open)} className="rounded-[6px] border border-border px-4 py-3 text-sm">
       <summary className="cursor-pointer font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">Compare monthly actuals and targets</summary>
-      {monthlyOpen && <div className="mt-3"><MonthlyReviewDesk key={scope} ownerId={ownerId} getToken={getToken} isScopeCurrent={datasetScopeCurrent} disabled={isStreaming || datasetBusy} /></div>}
+      {monthlyOpen && <div className="mt-3"><MonthlyReviewDesk key={scope} ownerId={ownerId} getToken={getToken} isScopeCurrent={datasetScopeCurrent} disabled={isStreaming || datasetBusy || guidedBusy} /></div>}
     </details>
   );
   const datasetDesk = sessionScopeReady && !activeProjectId && ownerId && <DatasetAnalysisDesk
@@ -246,7 +258,7 @@ export function ChatInterface() {
                 ownerId={ownerId}
                 getToken={getToken}
                 isScopeCurrent={datasetScopeCurrent}
-                disabled={isStreaming}
+                disabled={isStreaming || guidedBusy}
                 onBusyChange={setDatasetBusy}
                 onTranscript={(question, answer, result) => {
                   if (!datasetScopeCurrent()) return;
@@ -258,6 +270,15 @@ export function ChatInterface() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {sessionScopeReady && (!isEmpty || activeProjectId) && (
+        <div className="no-print flex shrink-0 justify-end border-b border-border px-4 py-2 md:px-6">
+          <button type="button" disabled={isStreaming || datasetBusy || guidedBusy}
+            className="min-h-10 rounded-[4px] border border-border bg-panel px-3 text-sm font-medium text-fg-secondary hover:border-border-strong hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+            onClick={()=>{setPromptValue("");setAttachments([]);useChatStore.getState().newSession();}}>
+            New investigation
+          </button>
+        </div>
+      )}
       {isEmpty ? (
         /* Restrained investigation launcher: heading + prominent composer + compact workflows */
         <div
@@ -274,12 +295,12 @@ export function ChatInterface() {
               </p>
             </header>
 
-            <section aria-label="Investigation composer" className="mt-compose-zone">
+            <section ref={composerRef} aria-label="Investigation composer" className="mt-compose-zone">
               <QueryInput
                 value={promptValue}
                 onChange={setPromptValue}
                 onSubmit={handleSubmit}
-                disabled={isStreaming || datasetBusy || !sessionScopeReady}
+                disabled={isStreaming || datasetBusy || guidedBusy || !sessionScopeReady}
                 hasConnection={Boolean(activeConnectionId)}
                 attachments={attachments}
                 onAddAttachments={activeProjectId ? undefined : handleAddAttachments}
@@ -294,6 +315,7 @@ export function ChatInterface() {
               />
 
               {activeProjectId && <p className="text-sm text-muted-fg">Saved project · Database-only conversation. For files and other sources, start a standalone investigation.</p>}
+              {sessionScopeReady && !activeProjectId && <AskWorkspace key={scope} initialTask={initialTask} question={promptValue} disabled={isStreaming || datasetBusy} isScopeCurrent={datasetScopeCurrent} onBusyChange={setGuidedBusy} onOpenMonthly={()=>setMonthlyOpen(true)} onFocusComposer={()=>composerRef.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus()} />}
               {monthlyDesk}
               {!activeProjectId && datasetDesk}
 

@@ -96,8 +96,7 @@ test("completion after leaving the chat does not attach stale evidence",async ({
   await page.getByRole("navigation",{name:"Primary navigation"}).getByRole("link",{name:"Datasets",exact:true}).click();
   await expect(page).toHaveURL(/\/datasets$/);
   release();
-  await page.getByRole("navigation",{name:"Primary navigation"}).getByText("Expert tools",{exact:true}).click();
-  await page.getByRole("navigation",{name:"Primary navigation"}).getByRole("link",{name:"SQL and document analyst",exact:true}).click();
+  await page.getByRole("navigation",{name:"Primary navigation"}).getByRole("link",{name:"Ask",exact:true}).click();
   await expect(page.getByRole("heading",{name:"What would you like to investigate?"})).toBeVisible();
   await expect(page.getByText("STALE_SECRET_FIXTURE",{exact:true})).toHaveCount(0);
 });

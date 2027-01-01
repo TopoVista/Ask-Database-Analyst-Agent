@@ -10,7 +10,6 @@ import {
   FileCheck2, FileSearch, Network, Siren, Activity, CalendarClock, ChevronLeft, ChevronRight, ChevronDown,
 } from "lucide-react";
 import { useState } from "react";
-import { useChatStore } from "@/stores/chatStore";
 
 /* ─── Nav data ────────────────────────────────────────────────────── */
 
@@ -39,7 +38,7 @@ export const NAV_GROUPS: NavGroup[] = [
     tagline: "Business investigations & history",
     defaultOpen: true,
     items: [
-      { href: "/ask", label: "Ask", icon: LayoutDashboard, color: "accent", tagline: "Start with a question", what: "Choose the evidence needed to investigate a business question.", example: "Why did revenue change?" },
+      { href: "/ask", label: "Ask", icon: LayoutDashboard, color: "accent", tagline: "Start with a question", what: "Ask questions of selected data or documents, or choose a guided evidence workflow.", example: "Why did revenue change?" },
       {
         href: "/observations",
         label: "Daily metric workspace",
@@ -60,15 +59,6 @@ export const NAV_GROUPS: NavGroup[] = [
         example: "Check whether a queued snapshot is progressing",
       },
 
-      {
-        href: "/dashboard",
-        label: "New investigation",
-        icon: LayoutDashboard,
-        color: "accent",
-        tagline: "Ask a question or attach files",
-        what: "Launch a multimodal business investigation from documents, datasets, or a connected database.",
-        example: "\"Why did revenue drop in October?\"",
-      },
       {
         href: "/investigations",
         label: "Investigations",
@@ -270,7 +260,7 @@ export const NAV_GROUPS: NavGroup[] = [
 const PRIMARY_PATHS = ["/ask", "/investigations", "/observations", "/history", "/connections", "/sources", "/datasets"] as const;
 
 function isCurrent(pathname: string, href: string) {
-  return pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
+  return pathname === href || (href === "/ask" && pathname === "/dashboard") || pathname.startsWith(href + "/");
 }
 
 const ALL_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
@@ -281,11 +271,11 @@ function NavigationLink({ item, pathname, compact, onNavigate }: { item: NavItem
   const active = isCurrent(pathname, item.href);
   const Icon = item.icon;
   return (
-    <Link href={item.href} onClick={() => { if (item.href === "/dashboard") useChatStore.getState().newSession(); onNavigate?.(); }} aria-current={active ? "page" : undefined}
+    <Link href={item.href} onClick={(event) => { if (item.href === "/ask" && active) event.preventDefault(); onNavigate?.(); }} aria-current={active ? "page" : undefined}
       title={item.label} aria-label={compact ? item.label : undefined}
       className={cn("mt-nav-link", active && "mt-nav-current", compact && "mt-nav-compact")}>
       <Icon className="h-4 w-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-      {!compact && <span className="truncate">{item.href === "/dashboard" ? "SQL and document analyst" : item.label}</span>}
+      {!compact && <span className="truncate">{item.label}</span>}
     </Link>
   );
 }

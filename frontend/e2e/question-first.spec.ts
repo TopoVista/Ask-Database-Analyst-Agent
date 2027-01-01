@@ -31,11 +31,11 @@ for(const width of [390,1440])test("question-first scoped replay at "+width,asyn
  await page.screenshot({path:info.outputPath("public-question.png"),fullPage:true});
  // Both viewports reuse the same completed, verified seed; no repeated writes to demo state.
  await page.goto("/ask");
- await expect(page.getByLabel("Your business question")).toBeEnabled();
- await page.getByLabel("Your business question").fill("Why did revenue change after the alert?");
+ await expect(page.getByLabel("Investigation prompt")).toBeEnabled();
+ await page.getByLabel("Investigation prompt").fill("Why did revenue change after the alert?");
  await page.getByRole("button",{name:"Match question to task"}).click();
  await expect(page.getByRole("heading",{name:"Which kind of evidence do you mean?"})).toBeVisible();
- await page.getByRole("button",{name:"Explain a metric change"}).click();
+ await page.getByRole("region",{name:"Guided evidence workflows"}).getByRole("button",{name:"Explain a metric change",exact:true}).click();
  await expect(page.getByLabel("Which data source?",{exact:false})).toBeVisible();
  await expect(page.getByLabel("Original data version",{exact:false})).toHaveCount(0);
  await page.getByLabel("Which data source?",{exact:false}).selectOption({label:"Monday revenue fixture"});
@@ -59,7 +59,7 @@ for(const width of [390,1440])test("question-first scoped replay at "+width,asyn
 test("unverified workspace refuses evidence selection",async({page})=>{
  await page.route("**/api/v1/metrictrace/replay-workspace",route=>route.fulfill({status:403,json:{detail:"Unavailable"}}));
  await page.goto("/ask");
- await page.getByLabel("Your business question").fill("Why did revenue fall?");
+ await page.getByLabel("Investigation prompt").fill("Why did revenue fall?");
  await page.getByRole("button",{name:"Match question to task"}).click();
  await expect(page.getByRole("region",{name:"Required evidence"}).getByRole("alert")).toContainText("access denied (403)");
  await expect(page.getByLabel("Which data source?",{exact:false})).toHaveCount(0);

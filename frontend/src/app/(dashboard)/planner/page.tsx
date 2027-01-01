@@ -64,7 +64,7 @@ function Planner(){
   <div className="flex flex-wrap items-center gap-3"><button className={primary} onClick={run} disabled={!csv.start||!csv.orders.trim()||!csv.stock.trim()||!csv.lanes.trim()||running}>{running?"Computing plan…":"Build fulfillment plan"}</button>{running&&<button className={secondary} onClick={()=>{stop();setRunning(false);setError("Planning cancelled.")}}>Cancel</button>}<p role="status" className="text-sm text-[#52665e]">{running?"Computing locally; no partial result will be published.":result?"Plan computed and checked against inputs.":"No plan generated yet."}</p></div>
   {error&&<p role="alert" className="mt-4 border-l-4 border-[#a34831] bg-[#f3dfd7] p-3 text-sm text-[#8c3425]">{error}</p>}
   {result&&<ResultView result={result} synthetic={synthetic} exceptions={exceptions} setExceptions={setExceptions} headingRef={resultHeading}/>}
-  <footer className="mt-10 flex flex-wrap gap-3 border-t border-[#b8bcb1] py-4 text-xs text-[#52665e]"><span>Planning recommendations only. Verify with current inventory before using any exported plan.</span><Link className="underline" href="/dashboard">Legacy analysis workspace</Link></footer>
+  <footer className="mt-10 flex flex-wrap gap-3 border-t border-[#b8bcb1] py-4 text-xs text-[#52665e]"><span>Planning recommendations only. Verify with current inventory before using any exported plan.</span><Link className="underline" href="/ask">Ask workspace</Link></footer>
  </div></section>
 }
 function ResultView({result,synthetic,exceptions,setExceptions,headingRef}:{result:Result;synthetic:boolean;exceptions:boolean;setExceptions:(v:boolean)=>void;headingRef:React.RefObject<HTMLHeadingElement>}){

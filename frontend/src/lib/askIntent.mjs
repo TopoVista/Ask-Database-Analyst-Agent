@@ -3,7 +3,7 @@ export const TASKS = [
  {id:"replay", label:"Explain a metric change", prompt:"Why did revenue change compared with the previous period?", description:"Compare exact versions of data and metric definitions."},
  {id:"watch", label:"Investigate a saved check", prompt:"Investigate my latest revenue alert.", description:"Start from a recorded metric observation."},
  {id:"diff", label:"Compare two datasets", prompt:"Compare two dataset snapshots and find changed records.", description:"Use the existing immutable dataset comparison."},
- {id:"analysis", label:"Ask about connected data", prompt:"Show revenue by region in my connected database.", description:"Use the existing SQL and document analyst."},
+ {id:"analysis", label:"Ask about connected data", prompt:"Show revenue by region in my connected database.", description:"Investigate selected database or attached document evidence from this Ask workspace."},
  {id:"monthly", label:"Review actuals against targets", prompt:"Compare monthly actuals with my budget CSV and add a Google Drive context document.", description:"Compare database actuals and CSV targets using exact monthly periods. Add one selected Drive document for dated context, not proof of causality."},
  {id:"contract", label:"Check a data contract", prompt:"Check a data contract for missing or invalid records.", description:"Review defined checks and their retained outcomes."},
 ];

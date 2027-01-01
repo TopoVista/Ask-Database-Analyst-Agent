@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
 test.use({ browserName:"chromium", launchOptions:process.env.CHROME_BIN ? {executablePath:process.env.CHROME_BIN} : {} });
 const sse=(events:unknown[])=>events.map(x=>"data: "+JSON.stringify(x)+"\n\n").join("");
-for (const width of [1440,390]) {
-  test("document report renders structured evidence and defaults technical detail closed at "+width, async ({page})=>{
+for (const {width,entry} of [{width:1440,entry:"ask"},{width:390,entry:"ask"},{width:1440,entry:"dashboard"},{width:390,entry:"dashboard"}]) {
+  test("document report renders structured evidence and defaults technical detail closed via "+entry+" at "+width, async ({page})=>{
     await page.setViewportSize({width,height:900});
     const errors:string[]=[];
     page.on("pageerror",error=>errors.push(error.message));
@@ -21,7 +21,7 @@ for (const width of [1440,390]) {
       ])});
       return route.fulfill({json:path.endsWith("/datasets")?{datasets:[],total:0}:[]});
     });
-    await page.goto("/dashboard");
+    await page.goto("/"+entry);
     await expect(page.getByRole("combobox",{name:"Active database connection"})).toHaveValue("synthetic-connection");
     const prompt=page.getByRole("textbox",{name:"Investigation prompt"});
     const start=page.getByRole("button",{name:"Start investigation"});
@@ -49,6 +49,6 @@ for (const width of [1440,390]) {
     await expect(page.getByText("This workspace could not be displayed",{exact:true})).toHaveCount(0);
     expect(errors).toEqual([]);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:`test-results/business-first-${width}.png`,fullPage:false});
+    await page.screenshot({path:`test-results/business-first-${entry}-${width}.png`,fullPage:false});
   });
 }
