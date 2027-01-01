@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FlaskConical, Loader2, Play } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { listConnections } from "@/lib/api";
+import { workspaceReadMessage } from "@/lib/workspaceReadMessage.mjs";
 import { API_URL } from "@/lib/constants";
 import { consumeEventStream } from "@/lib/streaming";
 import { useChatStore } from "@/stores/chatStore";
@@ -15,7 +16,10 @@ import { Input } from "@/components/ui/input";
 
 export default function SimulationPage() {
   const { getToken, isLoaded, userId } = useAuth();
-  const { activeConnectionId } = useChatStore();
+  const ownerId = isLoaded ? userId ?? null : null;
+  const { activeConnectionId, sessionOwnerId } = useChatStore();
+  const scopeReady = Boolean(ownerId && sessionOwnerId === ownerId);
+  const requestRef = useRef<AbortController | null>(null);
   const [question, setQuestion] = useState("What if we increase price by 10%?");
   const [variable, setVariable] = useState("price");
   const [changeValue, setChangeValue] = useState("10");
@@ -25,22 +29,47 @@ export default function SimulationPage() {
   const [error, setError] = useState<string | null>(null);
 
   const connectionsQuery = useQuery({
-    queryKey: ["connections"],
+    queryKey: ["connections", ownerId],
     queryFn: async () => listConnections(await getToken()),
-    enabled: isLoaded && Boolean(userId),
+    enabled: Boolean(ownerId),
     retry: false,
   });
 
-  const connections = connectionsQuery.data ?? [];
-  const activeConnection = connections.find((c) => c.id === activeConnectionId);
+  const verified = scopeReady && connectionsQuery.isSuccess && !connectionsQuery.isFetching;
+  const connections = verified ? connectionsQuery.data ?? [] : [];
+  const activeConnection = connections.find((c) => c.is_active && c.id === activeConnectionId);
+  const connectionLabel = !isLoaded || (ownerId && !scopeReady) || (scopeReady && connectionsQuery.isFetching)
+    ? "Checking…"
+    : !ownerId ? "Sign in required"
+    : connectionsQuery.isError ? "Unavailable"
+    : !verified ? "Checking…"
+    : activeConnection?.name ?? "Not selected";
+
+  useEffect(() => {
+    requestRef.current?.abort();
+    requestRef.current = null;
+    setStreaming(false);
+    setEvents([]);
+    setError(null);
+    return () => requestRef.current?.abort();
+  }, [ownerId, activeConnectionId]);
 
   const runSimulation = async () => {
-    if (!activeConnectionId) return;
+    if (!ownerId || !activeConnection || !scopeReady) return;
+    const requestOwner = ownerId;
+    const connectionId = activeConnection.id;
+    const controller = new AbortController();
+    requestRef.current?.abort();
+    requestRef.current = controller;
+    const current = () => !controller.signal.aborted
+      && useChatStore.getState().sessionOwnerId === requestOwner
+      && useChatStore.getState().activeConnectionId === connectionId;
     setStreaming(true);
     setError(null);
     setEvents([]);
     try {
       const token = await getToken();
+      if (!current()) return;
       const amount = Number(changeValue);
       if (!Number.isFinite(amount) || amount < 0 || amount > 900) {
         setError("Enter a percentage between 0 and 900.");
@@ -54,20 +83,21 @@ export default function SimulationPage() {
       };
       const response = await fetch(`${API_URL}/api/v1/simulate/what-if`, {
         method: "POST",
+        signal: controller.signal,
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
           question,
           parameters,
-          connection_id: activeConnectionId,
+          connection_id: connectionId,
           session_id: null,
         }),
       });
       if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
-      await consumeEventStream(response, (event) => setEvents((prev) => [...prev, event]));
+      await consumeEventStream(response, (event) => { if (current()) setEvents((prev) => [...prev, event]); });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Simulation failed");
+      if (current()) setError(err instanceof Error ? err.message : "Simulation failed");
     } finally {
-      setStreaming(false);
+      if (current()) setStreaming(false);
     }
   };
 
@@ -81,7 +111,7 @@ export default function SimulationPage() {
         </CardHeader>
       </Card>
       <div className="grid gap-3 sm:grid-cols-3">
-        <SimMetric label="Connection" value={activeConnection?.name ?? "None"} icon={FlaskConical} />
+        <SimMetric label="Connection" value={connectionLabel} icon={FlaskConical} />
         <SimMetric label="Status" value={streaming ? "Running" : "Ready"} icon={Play} />
         <SimMetric label="Events" value={String(events.length)} icon={FlaskConical} />
       </div>
@@ -98,15 +128,23 @@ export default function SimulationPage() {
             <div className="space-y-2"><label htmlFor="simulation-value" className="text-xs font-medium text-fg">Change (%)</label><Input id="simulation-value" type="number" min="0" max="900" value={changeValue} onChange={(e) => setChangeValue(e.target.value)} /><p className="text-xs text-muted-fg">Applied as a proportional estimate.</p></div>
           </div>
           <div className="flex flex-wrap items-center gap-3 rounded-[6px] border border-border bg-white/[0.018] px-4 py-3"><span className="text-sm text-fg/88">{humanize(variable || "selected metric")} will {direction} by {changeValue || "0"}%.</span><span className="text-xs text-muted-fg">Deterministic estimate</span></div>
-          <Button onClick={runSimulation} disabled={streaming || !activeConnectionId || !question.trim()}>
+          <Button onClick={runSimulation} disabled={streaming || !activeConnection || !question.trim()}>
             {streaming ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
             {streaming ? "Running..." : "Run simulation"}
           </Button>
-          {!activeConnectionId && <p className="text-xs text-muted-fg">Connect a database first.</p>}
+          {scopeReady && connectionsQuery.isError && !connectionsQuery.isFetching ? (
+            <div role="alert" className="space-y-2 text-sm text-muted-fg"><p>{workspaceReadMessage(connectionsQuery.error, "Connections")}</p><Button variant="secondary" onClick={() => void connectionsQuery.refetch()}>Retry connections</Button></div>
+          ) : !verified ? (
+            <p role="status" className="text-xs text-muted-fg">{isLoaded && !ownerId ? "Sign in to use a database." : "Checking your authorized connections…"}</p>
+          ) : !activeConnection ? (
+            <p role="status" className="text-xs text-muted-fg">{connections.some(c => c.is_active) ? "Choose an active database from the workspace selector before running." : "No active database is available. Connect a database first."}</p>
+          ) : (
+            <p className="text-xs text-muted-fg">Uses the verified workspace database selected above. Runs only after you confirm.</p>
+          )}
           {error && <div className="rounded-[6px] border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-400">{error}</div>}
         </CardContent>
       </Card>
-      {events.length > 0 && (
+      {verified && activeConnection && events.length > 0 && (
         <Card>
           <CardHeader><CardTitle>Output</CardTitle><CardDescription>Streaming events</CardDescription></CardHeader>
           <CardContent className="space-y-3">

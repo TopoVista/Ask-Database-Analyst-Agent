@@ -1,4 +1,5 @@
 import {test,expect} from "@playwright/test";
+test.use({browserName:"chromium",launchOptions:process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN}:{}});
 // Existing explicit dev auth fixture; no live backend, provider or mutation.
 test.skip(process.env.METRICTRACE_MOCK_WORKSPACE_AVAILABILITY !== "1", "Requires explicit local synthetic frontend auth fixture");
 for (const routePath of ["/ask?intent=replay","/replay","/sources"]) {
@@ -56,4 +57,54 @@ test("source navigation shows unknown instead of perpetual loading",async({page}
  await page.getByRole("button",{name:/Sources: service unavailable.*Retry sources/}).click();
  await expect(page.getByText("No active database",{exact:true})).toBeVisible();
  expect(reads).toBe(2);
+});
+
+for(const width of [390,1440])test(`simulation uses verified owner shared connection at ${width}`,async({page})=>{
+ await page.setViewportSize({width,height:900});
+ let reads=0;const mutations:string[]=[];
+ let release!:()=>void;const wait=new Promise<void>(resolve=>{release=resolve;});
+ await page.route("**/*",route=>new URL(route.request().url()).origin===new URL(process.env.PLAYWRIGHT_BASE_URL!).origin?route.fallback():route.abort());
+ await page.route("**/api/v1/**",async route=>{
+   const request=route.request();
+   if(request.method()!=="GET"){mutations.push(request.method());return route.abort();}
+   if(new URL(request.url()).pathname.endsWith("/connections")){
+     reads++;await wait;
+     return route.fulfill({json:[{id:"demo",name:"Synthetic active database",is_active:true},{id:"disabled",name:"Inactive database",is_active:false}]});
+   }
+   return route.fulfill({json:[]});
+ });
+ await page.goto("/simulation");
+ await expect(page.getByRole("button",{name:"Run simulation"})).toBeDisabled();
+ await expect(page.getByText("Checking your authorized connections…")).toBeVisible();
+ release();
+ await expect(page.getByRole("combobox",{name:"Active database connection"})).toHaveValue("demo");
+ await expect(page.getByRole("main").getByText("Synthetic active database",{exact:true})).toBeVisible();
+ await expect(page.getByRole("button",{name:"Run simulation"})).toBeEnabled();
+ expect(reads).toBe(1);expect(mutations).toEqual([]);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:`test-results/simulation-verified-${width}.png`});
+});
+
+test("connections loading and service failure never report an empty inventory",async({page})=>{
+ let reads=0; const mutations:string[]=[];
+ let release!:()=>void;const wait=new Promise<void>(resolve=>{release=resolve;});
+ await page.route("**/*",route=>new URL(route.request().url()).origin===new URL(process.env.PLAYWRIGHT_BASE_URL!).origin?route.fallback():route.abort());
+ await page.route("**/api/v1/**",async route=>{
+   const request=route.request();
+   if(request.method()!=="GET"){mutations.push(request.method());return route.abort();}
+   if(new URL(request.url()).pathname.endsWith("/connections")){
+     reads++;if(reads===1){await wait;return route.fulfill({status:503,json:{detail:"fixture unavailable"}});}
+     return route.fulfill({json:[]});
+   }
+   return route.fulfill({json:[]});
+ });
+ await page.goto("/connections");
+ await expect(page.getByText("Checking your authorized connections…")).toBeVisible();
+ await expect(page.getByText("No connections yet.",{exact:false})).toHaveCount(0);
+ release();
+ await expect(page.getByRole("alert").filter({hasText:"service unavailable (HTTP 503)"})).toBeVisible();
+ await expect(page.getByText("No connections yet.",{exact:false})).toHaveCount(0);
+ await page.getByRole("button",{name:"Retry connections",exact:true}).click();
+ await expect(page.getByText("No connections yet.",{exact:false})).toBeVisible();
+ expect(reads).toBe(2);expect(mutations).toEqual([]);
 });

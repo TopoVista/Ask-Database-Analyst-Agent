@@ -5,6 +5,7 @@ import { CheckCircle2, Database, ShieldCheck, Trash2, Wifi } from "lucide-react"
 import { useOptionalAuth as useAuth } from "@/hooks/useOptionalAuth";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createConnection, deleteConnection, listConnections, testConnection } from "@/lib/api";
+import { workspaceReadMessage } from "@/lib/workspaceReadMessage.mjs";
 import { useChatStore } from "@/stores/chatStore";
 import { useConnectionStore } from "@/stores/connectionStore";
 import type { ConnectionCreate } from "@/types/api";
@@ -31,14 +32,17 @@ export default function ConnectionsPage() {
   const [isTestingId, setIsTestingId] = useState<string | null>(null);
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
   const { getToken, isLoaded, userId } = useAuth();
+  const ownerId = isLoaded ? userId ?? null : null;
+  const connectionKey = ["connections", ownerId];
   const queryClient = useQueryClient();
   const { activeConnectionId, setActiveConnection } = useConnectionStore();
-  const { activeConnectionId: chatActiveConnectionId, setActiveConnection: setChatConnection } = useChatStore();
+  const { activeConnectionId: chatActiveConnectionId, sessionOwnerId, setActiveConnection: setChatConnection } = useChatStore();
 
+  const scopeReady = Boolean(ownerId && sessionOwnerId === ownerId);
   const tokenQuery = useQuery({
-    queryKey: ["connections"],
+    queryKey: connectionKey,
     queryFn: async () => listConnections(await getToken()),
-    enabled: isLoaded && Boolean(userId),
+    enabled: Boolean(ownerId),
     retry: false,
   });
 
@@ -46,13 +50,14 @@ export default function ConnectionsPage() {
     setStatus(null);
     setIsSaving(true);
     try {
-      if (!isLoaded || !userId) {
+      if (!scopeReady) {
         throw new Error("Sign in again to save a connection.");
       }
       const token = await getToken();
       const created = await createConnection(form, token);
+      if (useChatStore.getState().sessionOwnerId !== ownerId) return;
       queryClient.setQueryData(
-        ["connections"],
+        connectionKey,
         (existing: Array<(typeof created)> | undefined = []) => [created, ...existing.filter((item) => item.id !== created.id)]
       );
 
@@ -61,7 +66,7 @@ export default function ConnectionsPage() {
       setActiveConnection(created.id);
       setChatConnection(created.id);
 
-      queryClient.invalidateQueries({ queryKey: ["connections"], refetchType: "none" }).catch((error) => {
+      queryClient.invalidateQueries({ queryKey: connectionKey, refetchType: "none" }).catch((error) => {
         console.error("Unable to refresh connections after save:", error);
       });
     } catch (error) {
@@ -75,14 +80,15 @@ export default function ConnectionsPage() {
     setStatus(null);
     setIsDeletingId(connectionId);
     try {
-      if (!isLoaded || !userId) {
+      if (!scopeReady) {
         throw new Error("Sign in again to manage connections.");
       }
       const token = await getToken();
       await deleteConnection(connectionId, token);
+      if (useChatStore.getState().sessionOwnerId !== ownerId) return;
       const remainingConnections = (tokenQuery.data ?? []).filter((connection) => connection.id !== connectionId);
       const nextActiveId = remainingConnections[0]?.id ?? null;
-      queryClient.setQueryData(["connections"], remainingConnections);
+      queryClient.setQueryData(connectionKey, remainingConnections);
 
       if (activeConnectionId === connectionId) {
         setActiveConnection(nextActiveId);
@@ -92,7 +98,7 @@ export default function ConnectionsPage() {
       }
 
       setStatus("Connection removed.");
-      queryClient.invalidateQueries({ queryKey: ["connections"], refetchType: "none" }).catch((error) => {
+      queryClient.invalidateQueries({ queryKey: connectionKey, refetchType: "none" }).catch((error) => {
         console.error("Unable to refresh connections after delete:", error);
       });
       queryClient.removeQueries({ queryKey: ["schema", connectionId] });
@@ -103,7 +109,9 @@ export default function ConnectionsPage() {
     }
   };
 
-  const savedCount = tokenQuery.data?.length ?? 0;
+  const verified = scopeReady && tokenQuery.isSuccess && !tokenQuery.isFetching;
+  const connections = verified ? tokenQuery.data ?? [] : [];
+  const savedCount = verified ? String(connections.length) : "Unknown";
 
   return (
     <div className="space-y-6 px-4 py-6 md:px-6 lg:px-8">
@@ -118,7 +126,7 @@ export default function ConnectionsPage() {
               </CardDescription>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
-              <MetricPill label="Saved" value={String(savedCount)} icon={Database} />
+              <MetricPill label="Saved" value={savedCount} icon={Database} />
               <MetricPill label="Validation" value="Preflight" icon={ShieldCheck} />
               <MetricPill label="Context" value="Shared" icon={Wifi} />
             </div>
@@ -173,7 +181,7 @@ export default function ConnectionsPage() {
             <div className="flex flex-wrap items-center gap-3">
               <Button
                 onClick={submit}
-                disabled={isSaving || !form.name || !form.host || !form.database_name || !form.username || !form.password}
+                disabled={!scopeReady || isSaving || !form.name || !form.host || !form.database_name || !form.username || !form.password}
               >
                 {isSaving ? "Verifying..." : "Save connection"}
               </Button>
@@ -188,8 +196,16 @@ export default function ConnectionsPage() {
             <CardDescription>Choose the active data source, verify connectivity, or remove credentials you no longer need.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            {tokenQuery.data?.length ? (
-              tokenQuery.data.map((connection) => (
+            {scopeReady && tokenQuery.isError && !tokenQuery.isFetching ? (
+              <div role="alert" className="space-y-3 rounded-[24px] border border-dashed border-border bg-panel-secondary px-4 py-6 text-sm text-muted-fg">
+                <p>{workspaceReadMessage(tokenQuery.error, "Connections")}</p><Button variant="secondary" onClick={() => void tokenQuery.refetch()}>Retry connections</Button>
+              </div>
+            ) : !verified ? (
+              <div role="status" className="rounded-[24px] border border-dashed border-border bg-panel-secondary px-4 py-10 text-center text-sm text-muted-fg">
+                {isLoaded && !ownerId ? "Sign in to view your saved connections." : "Checking your authorized connections…"}
+              </div>
+            ) : connections.length ? (
+              connections.map((connection) => (
                 <div
                   key={connection.id}
                   className="rounded-[24px] border border-border bg-panel-secondary p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
@@ -201,7 +217,7 @@ export default function ConnectionsPage() {
                         <Badge className={connection.is_active ? "border-success/20 bg-success/10 text-success" : ""}>
                           {connection.db_type}
                         </Badge>
-                        {chatActiveConnectionId === connection.id ? (
+                        {connection.is_active && chatActiveConnectionId === connection.id ? (
                           <Badge className="border-accent/20 bg-accent/10 text-accent">Active</Badge>
                         ) : null}
                       </div>
@@ -220,12 +236,12 @@ export default function ConnectionsPage() {
                         onClick={async () => {
                           setIsTestingId(connection.id);
                           try {
-                            if (!isLoaded || !userId) {
+                            if (!scopeReady) {
                               throw new Error("Sign in again to test connections.");
                             }
                             const token = await getToken();
                             const result = await testConnection(connection.id, token);
-                            setStatus(result.message);
+                            if (useChatStore.getState().sessionOwnerId === ownerId) setStatus(result.message);
                           } catch (error) {
                             setStatus(error instanceof Error ? error.message : "Unable to test the connection.");
                           } finally {
