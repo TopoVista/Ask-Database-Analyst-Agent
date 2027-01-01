@@ -131,3 +131,32 @@ for(const fixture of collaboratorBank.cases){
   });
  }else throw Error(`Unclassified synthetic fixture ${id}`);
 }
+
+test("explicit data-only mode uses the same definition and exact zero rule/interaction effects",async()=>{
+ const oldCsv=csv(row("A","North","direct","paid","100"),row("B","South","partner","paid","80"));
+ const newCsv=csv(row("A","North","direct","paid","100"),row("B","South","partner","paid","120"));
+ const input={...EXAMPLE,oldCsv,newCsv,oldDefinition:"all_paid",newDefinition:"all_paid"};
+ const result=await compareKpi(input,"synthetic","data_only");
+ assert.deepEqual(Object.values(result.cells).map(c=>c.total_paise),["18000","18000","22000","22000"]);
+ assert.deepEqual(result.attribution,{data_effect:"4000",definition_effect:"0",interaction_effect:"0",total_change:"4000",data_contribution:"4000",definition_contribution:"0",reconciles:true});
+ assert.equal(result.definitions.old.hash_sha256,result.definitions.new.hash_sha256);
+ assert.equal(result.review_mode,"data_only");
+ assert.match(result.scope,/Same report day asserted by operator/);
+ assert.match(result.scope,/not causal inference or verified financial statements/);
+ assert.equal(Object.hasOwn(result,"verified"),false);
+ assert.equal(Object.hasOwn(result,"receipt_id"),false);
+ for(const segment of result.segments){assert.equal(segment.attribution.definition_effect,"0");assert.equal(segment.attribution.interaction_effect,"0");}
+ assert.ok(Object.values(result.segment_remainder_paise).every(v=>v==="0"));
+ assert.ok(Object.values(result.effect_residual_half_paise).every(v=>v==="0"));
+ await assert.rejects(compareKpi(input),/two different supported definitions/);
+ await assert.rejects(compareKpi(EXAMPLE,"synthetic","data_only"),/same supported definition/);
+ await assert.rejects(compareKpi(input,"synthetic","unknown"),/supported review mode/);
+ for(const patch of [{newCsv:""},{reportDate:"2026-02-30"},{newDate:EXAMPLE.oldDate},{oldDate:"2026-12-20"},{oldDefinition:"unknown"},{newCsv:csv(row("A","N","direct","paid","1"),row("A","N","direct","paid","2"))}])
+  await assert.rejects(compareKpi({...input,...patch},"synthetic","data_only"));
+});
+test("data-only mode accepts unchanged total and negative corrections but not missing input",async()=>{
+ const input={...EXAMPLE,oldDefinition:"all_paid",newDefinition:"all_paid",oldCsv:csv(row("A","North","direct","paid","2.00")),newCsv:csv(row("A","North","direct","paid","1.99"))};
+ const r=await compareKpi(input,"user_supplied","data_only");assert.equal(r.attribution.total_change,"-1");
+ const z=await compareKpi({...input,newCsv:input.oldCsv},"user_supplied","data_only");assert.equal(z.attribution.total_change,"0");
+ await assert.rejects(compareKpi({...input,newCsv:HEADER},"user_supplied","data_only"),/no missing history may be treated as zero/);
+});
