@@ -42,6 +42,7 @@ for(const width of [1440,390]){
   for(const label of ["Randomized Assignment","Independent Unique Units","Fixed Horizon Single Outcome","Complete Comparable Measurement"]){
     await page.getByLabel(new RegExp(label,"i")).selectOption("true");
   }
+  await expect(result).toHaveCount(0);
   await run.click();
   await expect(result.getByRole("heading",{name:"Practical improvement supported"})).toBeVisible();
   await expect(result.getByText("+4.90 to +11.10 pp",{exact:true})).toBeVisible();
@@ -52,3 +53,88 @@ for(const width of [1440,390]){
   await page.screenshot({path:`test-results/experiment-${width}.png`,fullPage:false});
  });
 }
+
+
+test("editing specialist inputs clears results and rejects stale in-flight responses", async ({page}) => {
+  const forecast={id:"timeseries",name:"Time-Series Forecaster",description:"Synthetic forecast.",capabilities:["forecast"],skills:["forecast","trend"],available:true,direct_invocation:true,execution_preference:"local",skill_inputs:{forecast:[{name:"values",kind:"list",required:true,default:null}],trend:[{name:"values",kind:"list",required:true,default:null}]}};
+  let started!:()=>void;
+  const firstStarted=new Promise<void>(resolve=>{started=resolve});
+  let release!:()=>void;
+  const releaseFirst=new Promise<void>(resolve=>{release=resolve});
+  let runs=0;
+  await page.route("**/api/v1/**",async route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith("/specialists"))return route.fulfill({json:{specialists:[forecast],count:1}});
+    if(path.endsWith("/specialists/timeseries/invoke")){
+      const count=++runs;
+      if(count===1){started();await releaseFirst;}
+      return route.fulfill({json:{result:{marker:count===1?"STALE_FIRST_RESULT":"CURRENT_SECOND_RESULT"},execution_mode:"local"}});
+    }
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/specialists");
+  await page.getByRole("button",{name:/Time-Series Forecaster/}).click();
+  const values=page.getByRole("textbox",{name:/Values/});
+  const run=page.getByRole("button",{name:"Run Forecast"});
+  await values.fill("10,20,30");
+  await run.click(); await firstStarted;
+  await values.fill("20,40,60");
+  await expect(run).toBeEnabled();
+  await run.click();
+  await expect(page.getByText(/CURRENT_SECOND_RESULT/)).toBeVisible();
+  const firstResponse=page.waitForResponse(response=>response.url().endsWith("/specialists/timeseries/invoke"));
+  release(); await (await firstResponse).finished();
+  await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  await expect(page.getByText(/CURRENT_SECOND_RESULT/)).toBeVisible();
+  await expect(page.getByText(/STALE_FIRST_RESULT/)).toHaveCount(0);
+  await values.fill("");
+  await expect(run).toBeDisabled();
+  await expect(page.getByText(/CURRENT_SECOND_RESULT/)).toHaveCount(0);
+  await expect(page.getByText("Executed locally",{exact:true})).toHaveCount(0);
+  await page.getByRole("button",{name:"Trend",exact:true}).click();
+  await expect(page.getByText(/STALE_FIRST_RESULT|CURRENT_SECOND_RESULT/)).toHaveCount(0);
+});
+
+
+test("replacement CSV invalidates the old answer immediately and only the latest file wins",async({page})=>{
+  await page.addInitScript(()=>{
+    const original=File.prototype.text;
+    const pending=new Map<string,()=>void>();
+    Object.defineProperty(window,"releaseFixtureCsv",{value:(name:string)=>{const resume=pending.get(name);if(!resume)throw Error("Fixture read not started: "+name);pending.delete(name);resume();}});
+    File.prototype.text=function(){
+      if(!["first.csv","second.csv"].includes(this.name))return original.call(this);
+      return new Promise<string>(resolve=>pending.set(this.name,()=>resolve(this.name==="first.csv"?"amount\n111":"amount\n222")));
+    };
+  });
+  const sample={id:"fixture",name:"CSV Specialist",description:"Synthetic CSV test.",capabilities:["iqr_detect"],skills:["iqr_detect"],available:true,direct_invocation:true,execution_preference:"local",skill_inputs:{iqr_detect:[{name:"data",kind:"rows",required:true,default:null},{name:"column",kind:"text",required:true,default:null}]}};
+  await page.route("**/api/v1/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith("/specialists"))return route.fulfill({json:{specialists:[sample],count:1}});
+    if(path.endsWith("/specialists/fixture/invoke"))return route.fulfill({json:{result:{marker:"OLD_CSV_RESULT"},execution_mode:"local"}});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/specialists");
+  await page.getByRole("button",{name:/CSV Specialist/}).click();
+  const data=page.getByRole("textbox",{name:/Data/});
+  await data.fill("amount\n10");
+  await page.getByRole("textbox",{name:/Column/}).fill("amount");
+  const run=page.getByRole("button",{name:"Run Iqr Detect"});
+  await run.click();
+  await expect(page.getByText(/OLD_CSV_RESULT/)).toBeVisible();
+  const file=page.locator('input[type="file"]');
+  await file.setInputFiles({name:"first.csv",mimeType:"text/csv",buffer:Buffer.from("amount\n111")});
+  await expect(page.getByText(/OLD_CSV_RESULT/)).toHaveCount(0);
+  await expect(data).toHaveValue("");
+  await expect(run).toBeDisabled();
+  // Reselecting the current skill or specialist is a genuine no-op.
+  await page.getByRole("button",{name:"Iqr Detect",exact:true}).click();
+  await page.getByRole("button",{name:/CSV Specialist/}).click();
+  await expect(page.getByRole("textbox",{name:/Column/})).toHaveValue("amount");
+  await file.setInputFiles({name:"second.csv",mimeType:"text/csv",buffer:Buffer.from("amount\n222")});
+  await page.evaluate(async()=>{(window as unknown as {releaseFixtureCsv:(name:string)=>void}).releaseFixtureCsv("first.csv");await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));});
+  await expect(data).toHaveValue("");
+  await page.evaluate(()=>{(window as unknown as {releaseFixtureCsv:(name:string)=>void}).releaseFixtureCsv("second.csv")});
+  await expect(data).toHaveValue("amount\n222");
+  await expect(run).toBeEnabled();
+  await expect(page.getByText(/OLD_CSV_RESULT/)).toHaveCount(0);
+});
