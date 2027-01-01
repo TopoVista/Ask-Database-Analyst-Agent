@@ -167,7 +167,7 @@ for (const width of [320,390,1440]) {
     await expect(page.getByRole("region",{name:"Monthly actual forecast scope"})).toContainText("caller assertions, not independently verified");
     const data=page.getByRole("textbox",{name:/Rows/});
     await data.fill(csv.replace(",true,UTC",",1,UTC"));
-    for(const [label,value] of [["Metric","Revenue"],["Unit","USD"],["Scope","All orders"],["As-of UTC date","2025-07-01"]])await page.getByLabel(new RegExp(label,"i")).fill(value);
+    for(const [label,value] of [["Metric","Revenue"],["Unit","USD"],["Scope","All orders"],["As-of UTC date","2025-07-01"]])await page.getByRole("textbox",{name:new RegExp("^"+label,"i")}).fill(value);
     await page.getByLabel(/Forecast horizon/).fill("2");
     const run=page.getByRole("button",{name:"Run Monthly Actual Forecast"});
     await run.click(); await expect(page.getByText("Each monthly CSV row must explicitly use closed=true.")).toBeVisible();expect(calls).toBe(0);
