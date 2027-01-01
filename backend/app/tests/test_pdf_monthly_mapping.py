@@ -75,6 +75,20 @@ async def test_exact_receipt_and_missing_actual(monkeypatch):
         await api.confirm(None,owner,api.ConfirmInput(**confirm))
     assert rejected.value.status_code==409 and len(calls)==1
 
+    p2=await api.preview(None,owner,api.ScopeInput(**scope))
+    request2={**request,"receipt":p2["receipt"],"run_id":p2["run_id"]}
+    q2=await api.prepare(None,owner,api.ReceiptInput(**request2))
+    async def stale_after_read(url,**kwargs):
+        nonlocal candidate
+        outcome=await actual(url,**kwargs)
+        candidate=extract_monthly_targets(scope["document_id"],scope["content_hash"],
+            [SourcePage(1,HEADER.replace("100","700"),"pypdf_text")])
+        return outcome
+    monkeypatch.setattr(api,"read_monthly_actuals",stale_after_read)
+    with pytest.raises(HTTPException) as changed:
+        await api.confirm(None,owner,api.ConfirmInput(**{**request2,"receipt":q2["receipt"],"confirm_comparable":True}))
+    assert changed.value.status_code==409 and len(calls)==2
+
 
 @pytest.mark.asyncio
 async def test_real_pdf_upload_no_worker_or_pipeline(client,monkeypatch):
@@ -139,7 +153,10 @@ async def test_real_pdf_upload_no_worker_or_pipeline(client,monkeypatch):
     monkeypatch.delenv("RAG_WORKER_URL")
     get_settings.cache_clear()
     # CSV-only matching natural-language questions remain in existing document path.
+    async def legacy_schema(self,url):
+        return {"tables": {}}
+    monkeypatch.setattr(SchemaInspector,"get_schema",legacy_schema)
     csv=await client.post("/api/v1/documents/analyze",data=data,
-        files={"file":("targets.csv",b"month,target\\n2028-01,100", "text/csv")})
+        files={"file":("targets.csv",b"month,target\n2028-01,100", "text/csv")})
     assert csv.status_code==200 and "pdf.monthly_mapping" not in csv.text
     get_settings.cache_clear()
