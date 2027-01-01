@@ -168,9 +168,10 @@ async def analyze_pdf(
             detail="At least one document or dataset file is required.",
         )
 
-    monthly_intent = bool(question and pdf_monthly_api.is_monthly_review_question(question))
-    if monthly_intent and (len(uploads) != 1 or not (uploads[0].filename or "").lower().endswith(".pdf")
-                           or not (connection_id or "").strip() or old_sql or new_sql):
+    monthly_intent = bool(question and (connection_id or "").strip()
+                          and any((u.filename or "").lower().endswith(".pdf") for u in uploads)
+                          and pdf_monthly_api.is_monthly_review_question(question))
+    if monthly_intent and (len(uploads) != 1 or old_sql or new_sql):
         raise HTTPException(422, "PDF monthly comparisons require one PDF, one selected database and no companion or SQL attachments. No data was read.")
     user = await ensure_user(db, current_user)
     try:
