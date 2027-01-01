@@ -30,6 +30,7 @@ from app.services.monthly_document_review import MAX_CSV_BYTES, MonthlyReviewInp
 from app.services.drive_text_source import validate_selection
 from app.services.monthly_drive_context import build_monthly_drive_context
 from app.services.plugin_service import PluginService
+from app.services import pdf_monthly_api
 from app.services.user_service import ensure_user
 from app.services.query_session_service import SessionAccessError, existing_session_for_source_boundary
 from app.services.query_session_service import SessionAccessError, get_or_create_query_session
@@ -167,6 +168,10 @@ async def analyze_pdf(
             detail="At least one document or dataset file is required.",
         )
 
+    monthly_intent = bool(question and pdf_monthly_api.is_monthly_review_question(question))
+    if monthly_intent and (len(uploads) != 1 or not (uploads[0].filename or "").lower().endswith(".pdf")
+                           or not (connection_id or "").strip() or old_sql or new_sql):
+        raise HTTPException(422, "PDF monthly comparisons require one PDF, one selected database and no companion or SQL attachments. No data was read.")
     user = await ensure_user(db, current_user)
     try:
         existing = await existing_session_for_source_boundary(db, user.id, session_id)
@@ -213,6 +218,7 @@ async def analyze_pdf(
                 user_question=question,
                 has_connection=bool(connection_string),
                 has_datasets=has_tabular_files or len(uploads) > 1,
+                local_only=monthly_intent,
             )
         except DocumentValidationError as exc:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
@@ -256,7 +262,12 @@ async def analyze_pdf(
             else f"Analyze {primary_detail.filename}"
         )
     )
-    pipeline = AgentPipeline()
+    monthly_proposal = None
+    if monthly_intent:
+        monthly_proposal = await pdf_monthly_api.preview(db, user, pdf_monthly_api.ScopeInput(
+            workspace_id=workspace.id, session_id=session_uuid, connection_id=connection_uuid,
+            document_id=UUID(primary_detail.id), content_hash=primary_detail.content_hash,
+        ))
     sessionmaker = get_sessionmaker()
 
     async def event_generator():
@@ -285,6 +296,22 @@ async def analyze_pdf(
             for det, _, explicit_r in ingested
         ])
         yield _sse("context.ready", primary_detail.business_context.model_dump())
+
+        if monthly_proposal is not None:
+            ready = monthly_proposal["state"] == "ready_for_mapping"
+            message = ("PDF target evidence extracted. Confirm the actual table, date and measure before reading actuals."
+                       if ready else "PDF target evidence needs clarification. No database actuals were read.")
+            yield _sse("pdf_context", {
+                "document_id": primary_detail.id, "filename": primary_detail.filename,
+                "question": active_question, "operating_mode": "pdf_monthly_mapping",
+                "page_count": primary_detail.page_count, "claim_count": 0,
+            })
+            yield _sse("pdf.monthly_mapping", monthly_proposal)
+            yield _sse("insight_token", {"token": message})
+            yield _sse("done", {"execution_time_ms": 0, "final_insight": message,
+                               "operating_mode": "pdf_monthly_mapping", "document_id": primary_detail.id,
+                               "artifacts": [], "capabilities": []})
+            return
 
         db_relevance: dict | None = None
         if connection_string:
@@ -358,6 +385,7 @@ async def analyze_pdf(
             return
 
         # Connected relevant DB without separate companion datasets: stream AgentPipeline
+        pipeline = AgentPipeline()
         yield _sse("stage", {"stage": "EXECUTING", "message": "Running SQL investigation pipeline against matching connected database…"})
         final_data = None
         error_message = None
@@ -512,6 +540,24 @@ async def monthly_review_document(
         raise HTTPException(status_code=504, detail="Monthly database review timed out. Try a smaller indexed period.") from exc
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Monthly database review could not be completed; verify the selected schema and connection.") from exc
+
+
+@router.post("/monthly-mapping/preview")
+async def preview_pdf_monthly_mapping(request: pdf_monthly_api.ScopeInput,
+    current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
+    return await pdf_monthly_api.preview(db, await ensure_user(db, current_user), request)
+
+
+@router.post("/monthly-mapping/prepare")
+async def prepare_pdf_monthly_mapping(request: pdf_monthly_api.ReceiptInput,
+    current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
+    return await pdf_monthly_api.prepare(db, await ensure_user(db, current_user), request)
+
+
+@router.post("/monthly-mapping/confirm")
+async def confirm_pdf_monthly_mapping(request: pdf_monthly_api.ConfirmInput,
+    current_user: AuthenticatedUser = Depends(get_current_user), db=Depends(get_db)):
+    return await pdf_monthly_api.confirm(db, await ensure_user(db, current_user), request)
 
 
 @router.get("/{document_id}", response_model=DocumentDetailRead)
