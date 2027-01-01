@@ -13,6 +13,7 @@ from app.api.v1 import (
     queries,
     schema,
     sessions,
+    settlement_review,
     simulate,
     specialists,
     version,
@@ -30,6 +31,7 @@ api_router.include_router(metrictrace.router, prefix="/v1")
 api_router.include_router(plugins.router, prefix="/v1")
 api_router.include_router(queries.router, prefix="/v1")
 api_router.include_router(sessions.router, prefix="/v1")
+api_router.include_router(settlement_review.router, prefix="/v1")
 api_router.include_router(schema.router, prefix="/v1")
 api_router.include_router(simulate.router, prefix="/v1")
 api_router.include_router(specialists.router, prefix="/v1")
