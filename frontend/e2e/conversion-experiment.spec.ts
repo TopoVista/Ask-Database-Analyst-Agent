@@ -42,6 +42,7 @@ for(const width of [1440,390]){
   for(const label of ["Randomized Assignment","Independent Unique Units","Fixed Horizon Single Outcome","Complete Comparable Measurement"]){
     await page.getByLabel(new RegExp(label,"i")).selectOption("true");
   }
+  await expect(result).toHaveCount(0);
   await run.click();
   await expect(result.getByRole("heading",{name:"Practical improvement supported"})).toBeVisible();
   await expect(result.getByText("+4.90 to +11.10 pp",{exact:true})).toBeVisible();
@@ -52,3 +53,43 @@ for(const width of [1440,390]){
   await page.screenshot({path:`test-results/experiment-${width}.png`,fullPage:false});
  });
 }
+
+
+test("editing specialist inputs clears results and rejects stale in-flight responses", async ({page}) => {
+  const forecast={id:"timeseries",name:"Time-Series Forecaster",description:"Synthetic forecast.",capabilities:["forecast"],skills:["forecast","trend"],available:true,direct_invocation:true,execution_preference:"local",skill_inputs:{forecast:[{name:"values",kind:"list",required:true,default:null}],trend:[{name:"values",kind:"list",required:true,default:null}]}};
+  let started!:()=>void;
+  const firstStarted=new Promise<void>(resolve=>{started=resolve});
+  let release!:()=>void;
+  const releaseFirst=new Promise<void>(resolve=>{release=resolve});
+  let runs=0;
+  await page.route("**/api/v1/**",async route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith("/specialists"))return route.fulfill({json:{specialists:[forecast],count:1}});
+    if(path.endsWith("/specialists/timeseries/invoke")){
+      const count=++runs;
+      if(count===1){started();await releaseFirst;}
+      return route.fulfill({json:{result:{marker:count===1?"STALE_FIRST_RESULT":"CURRENT_SECOND_RESULT"},execution_mode:"local"}});
+    }
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/specialists");
+  await page.getByRole("button",{name:/Time-Series Forecaster/}).click();
+  const values=page.getByRole("textbox",{name:/Values/});
+  const run=page.getByRole("button",{name:"Run Forecast"});
+  await values.fill("10,20,30");
+  await run.click(); await firstStarted;
+  await values.fill("20,40,60");
+  await expect(run).toBeEnabled();
+  await run.click();
+  await expect(page.getByText(/CURRENT_SECOND_RESULT/)).toBeVisible();
+  const firstResponse=page.waitForResponse(response=>response.url().endsWith("/specialists/timeseries/invoke"));
+  release(); await firstResponse;
+  await expect(page.getByText(/CURRENT_SECOND_RESULT/)).toBeVisible();
+  await expect(page.getByText(/STALE_FIRST_RESULT/)).toHaveCount(0);
+  await values.fill("");
+  await expect(run).toBeDisabled();
+  await expect(page.getByText(/CURRENT_SECOND_RESULT/)).toHaveCount(0);
+  await expect(page.getByText("Executed locally",{exact:true})).toHaveCount(0);
+  await page.getByRole("button",{name:"Trend",exact:true}).click();
+  await expect(page.getByText(/STALE_FIRST_RESULT|CURRENT_SECOND_RESULT/)).toHaveCount(0);
+});
