@@ -25,7 +25,6 @@ from app.services.metrictrace_service import MetricTraceService
 from app.services.monthly_document_review import MonthlyReviewInputError, read_monthly_actuals, read_transaction_actuals, validate_actual_selection
 from app.services.pdf_monthly_evidence import SourcePage, extract_monthly_targets
 from app.specialists.monthly_business_review import monthly_business_review
-from app.tools.schema_inspector import SchemaInspector
 
 _LOCK = Lock()
 _RECEIPTS = {}
@@ -117,7 +116,7 @@ async def sources(user, req):
                 or doc.workspace_id != req.workspace_id or doc.content_hash != req.content_hash or doc.file_type != "pdf"):
             raise HTTPException(404, "Review source not found.")
         if (doc.readiness_status != "ready" or doc.extraction_status != "text_based"
-                or any("truncat" in str(w).lower() for w in doc.warnings_json or [])):
+                or any("truncat" in str(w).lower() or "document_text_budget_reached" in str(w).lower() for w in doc.warnings_json or [])):
             raise HTTPException(409, "Incomplete PDF extraction. Re-upload a complete selectable-text PDF.")
         rows = (await db.execute(select(DocumentPage).where(DocumentPage.document_id == doc.id)
                                  .order_by(DocumentPage.page_number))).scalars().all()
@@ -158,15 +157,10 @@ async def preview(db, user, req):
         "context_citations":[asdict(c) for c in candidate.context_citations]}
     if candidate.state != "ready_for_mapping":
         return result
-    try:
-        schema = await SchemaInspector().get_schema(url)
-        result["schema_candidates"] = [{"schema":"public","table":name,
-            "columns":[{"name":c["name"],"type":c["type"]} for c in info["columns"]][:128]}
-            for name,info in list(schema.get("tables",{}).items())[:128]]
-        result["schema_state"] = "bounded_metadata"
-    except Exception:
-        result["schema_state"] = "metadata_unavailable"
-        result["schema_candidates"] = []
+    # Preview only reads persisted application metadata and PDF evidence.
+    # No SQL connection or catalog inspection is opened before confirmation.
+    result["schema_state"] = "manual_mapping_required"
+    result["schema_candidates"] = []
     await recheck(user, req, candidate, url)
     run = uuid4()
     result.update(run_id=run,receipt=issue(user,binding(user,req,run,candidate,url,None)),
