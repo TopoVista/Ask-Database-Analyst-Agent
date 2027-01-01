@@ -17,6 +17,11 @@ from app.services.user_service import ensure_user
 router = APIRouter(prefix="/specialists", tags=["specialists"])
 logger = structlog.get_logger()
 
+# The direct workbench already supports bounded deterministic local execution.
+# Prefer a healthy isolated worker, but do not spend its entire global timeout
+# waiting for a cold free-tier instance when the same calculation is local.
+_DIRECT_WORKER_TIMEOUT_SECONDS = 3.0
+
 
 class InvokeRequest(BaseModel):
     skill: str = Field(min_length=1, max_length=100)
@@ -218,7 +223,8 @@ async def invoke_specialist(
     if remote_url:
         try:
             result = await SpecialistWorkerClient(remote_url).invoke(
-                specialist_id, body.skill, body.params
+                specialist_id, body.skill, body.params,
+                timeout_seconds=_DIRECT_WORKER_TIMEOUT_SECONDS,
             )
         except WorkerUnavailableError:
             logger.warning("specialist_worker_fallback", specialist_id=specialist_id, skill=body.skill)
