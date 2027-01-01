@@ -58,7 +58,7 @@ jobs:
             sleep 1
           done
           curl --silent --fail --max-time 5 "$PLAYWRIGHT_BASE_URL/" >/dev/null || { cat /tmp/metrictrace-public-entry.log; exit 1; }
-          npx --no-install playwright test e2e/public-entry.spec.ts e2e/public-navigation.spec.ts --workers=1
+          npx --no-install playwright test e2e/public-entry.spec.ts e2e/public-navigation.spec.ts e2e/kpi-review.spec.ts --workers=1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
