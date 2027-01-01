@@ -180,9 +180,9 @@ async def test_direct_worker_budget_and_local_fallback_parity(client, monkeypatc
 
     monkeypatch.setattr("app.services.worker_client.specialist_worker_url", lambda _: "https://worker.example.test")
 
-    async def unavailable(self, specialist_id, invocation_skill, invocation_params, *, timeout_seconds=None):
+    async def unavailable(self, specialist_id, invocation_skill, invocation_params, *, timeout_seconds=None, cooldown_scope="shared"):
         assert (specialist_id, invocation_skill, invocation_params) == (specialist, skill, params)
-        assert timeout_seconds == 3.0
+        assert timeout_seconds == 3.0 and cooldown_scope == "direct-short"
         raise WorkerUnavailableError("synthetic timeout")
 
     monkeypatch.setattr("app.services.worker_client.SpecialistWorkerClient.invoke", unavailable)
@@ -196,9 +196,9 @@ async def test_direct_worker_budget_and_local_fallback_parity(client, monkeypatc
 async def test_direct_worker_preserves_fast_remote_result(client, monkeypatch):
     monkeypatch.setattr("app.services.worker_client.specialist_worker_url", lambda _: "https://worker.example.test")
 
-    async def available(self, specialist_id, skill, params, *, timeout_seconds=None):
-        assert (specialist_id, skill, params, timeout_seconds) == (
-            "nlp_text_analyst", "sentiment", {"text": "Synthetic input."}, 3.0
+    async def available(self, specialist_id, skill, params, *, timeout_seconds=None, cooldown_scope="shared"):
+        assert (specialist_id, skill, params, timeout_seconds, cooldown_scope) == (
+            "nlp_text_analyst", "sentiment", {"text": "Synthetic input."}, 3.0, "direct-short"
         )
         return {"label": "remote fixture"}
 
@@ -276,3 +276,48 @@ async def test_direct_worker_budget_actually_bounds_slow_worker(client, monkeypa
     finally:
         reset_worker_cooldowns()
         get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("horizon", [0, -1, 251, 1_000_000, 1.5, "2", True, None])
+async def test_direct_forecast_rejects_unbounded_horizon_before_dispatch(client, monkeypatch, horizon):
+    monkeypatch.setattr("app.services.worker_client.specialist_worker_url", lambda _: "https://worker.example.test")
+    async def unexpected(*args, **kwargs):
+        pytest.fail("Unsafe horizon must not reach a worker")
+    monkeypatch.setattr("app.services.worker_client.SpecialistWorkerClient.invoke", unexpected)
+    response = await client.post(
+        "/api/v1/specialists/time_series_forecaster/invoke",
+        json={"skill": "forecast", "params": {"values": [2, 4, 6], "horizon": horizon}},
+    )
+    assert response.status_code == 422
+    assert "Forecast horizon" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_larger_valid_direct_forecast_retains_normal_worker_budget(client, monkeypatch):
+    monkeypatch.setattr("app.services.worker_client.specialist_worker_url", lambda _: "https://worker.example.test")
+    async def available(self, specialist_id, skill, params, **kwargs):
+        assert kwargs == {}
+        return {"fixture": "normal worker budget"}
+    monkeypatch.setattr("app.services.worker_client.SpecialistWorkerClient.invoke", available)
+    response = await client.post(
+        "/api/v1/specialists/time_series_forecaster/invoke",
+        json={"skill": "forecast", "params": {"values": [2, 4, 6], "horizon": 250}},
+    )
+    assert response.status_code == 200
+    assert response.json()["execution_mode"] == "isolated_worker"
+
+
+def test_fast_direct_budget_excludes_expensive_or_non_numeric_inputs():
+    from app.api.v1.specialists import _fast_direct_worker_options
+    for identity, params in [
+        (("time_series_forecaster", "forecast"), {"values": [1] * 251, "horizon": 5}),
+        (("time_series_forecaster", "forecast"), {"values": [True, 2], "horizon": 5}),
+        (("time_series_forecaster", "forecast"), {"values": [1, 2], "horizon": 101}),
+        (("time_series_forecaster", "forecast"), {"values": [10**500, 2], "horizon": 1}),
+        (("nlp_text_analyst", "sentiment"), {"text": "a" * 16_385}),
+        (("nlp_text_analyst", "summarize"), {"text": "short"}),
+        (("anomaly_advanced", "iqr_detect"), {"data": [{"field": "3"}], "column": "field"}),
+        (("anomaly_advanced", "iqr_detect"), {"data": [{"field": 3, "nested": [1]}], "column": "field"}),
+    ]:
+        assert _fast_direct_worker_options(*identity, params) == {}
