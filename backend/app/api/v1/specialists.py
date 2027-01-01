@@ -275,7 +275,10 @@ async def invoke_specialist(
         specialist_worker_url,
     )
 
-    remote_url = specialist_worker_url(specialist_id)
+    # This evidence-bearing review stays in-process; no worker receives its
+    # observation references or scope. The older generic skills are unchanged.
+    local_evidence_review = (specialist_id, body.skill) == ("time_series_forecaster", "monthly_actual_forecast")
+    remote_url = None if local_evidence_review else specialist_worker_url(specialist_id)
     if remote_url:
         try:
             result = await SpecialistWorkerClient(remote_url).invoke(
