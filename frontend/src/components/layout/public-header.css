@@ -1,0 +1,13 @@
+/* One public navigation shell, separate from signed-in workspace navigation. */
+.mt-public-header{padding:0 28px;min-height:65px;border-bottom:1px solid var(--border);background:var(--bg);color:var(--fg)}
+.mt-public-header-inner{width:min(100%,1320px);margin-inline:auto;display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:64px}
+.mt-public-brand{display:inline-flex;align-items:center;gap:9px;min-height:44px;font-size:21px;letter-spacing:-.035em;font-weight:600}
+.mt-public-brand svg{color:var(--accent)}
+.mt-public-header nav{display:flex;align-items:center;gap:20px;flex-wrap:wrap;font-size:13px;color:var(--fg-secondary)}
+.mt-public-header nav a{display:inline-flex;align-items:center;min-height:44px}
+.mt-public-workspace-link{gap:8px;color:var(--fg);font-weight:600}
+.mt-public-header a[aria-current="page"]{text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:6px}
+.mt-public-header a:hover{color:var(--accent)}
+.mt-public-header a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:480px){.mt-public-header{padding-inline:16px}.mt-public-header-inner{gap:8px}.mt-public-brand{font-size:18px;gap:6px}.mt-public-brand svg{width:20px;height:20px}.mt-public-header nav{gap:12px;font-size:12px}.mt-public-workspace-link{gap:3px}.mt-public-workspace-link svg{width:13px}}
+@media(max-width:350px){.mt-public-header-inner{flex-wrap:wrap;gap:2px;padding-block:8px}.mt-public-header nav{width:100%;justify-content:space-between}}
