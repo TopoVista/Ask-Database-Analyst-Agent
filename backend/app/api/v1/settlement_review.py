@@ -86,3 +86,61 @@ async def observed_settlement_review(request: Request, current_user: Authenticat
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/settlement-review/database", summary="Review selected PostgreSQL payment and payout base tables")
+async def observed_database_settlement_review(request: Request, current_user: AuthenticatedUser = Depends(get_current_user)):
+    import asyncio
+    import json
+    from uuid import UUID
+    from app.models.database import get_sessionmaker
+    from app.services.connection_service import ConnectionService
+    from app.services.user_service import ensure_user
+    from app.services.settlement_database import validate_selection, review_database
+
+    fields = {"connection_id", "schema", "payment_table", "payout_table", "window_start",
+              "window_end", "observed_through", "confirm_selected_feeds", "assert_complete_observation"}
+    try:
+        if not request.headers.get("content-type", "").lower().startswith("application/json"):
+            raise ValueError("Expected JSON.")
+        payload = bytearray()
+        async for chunk in request.stream():
+            if len(payload) + len(chunk) > 4096:
+                raise HTTPException(413, "Source selection exceeds the 4 KiB input limit.")
+            payload.extend(chunk)
+        body = json.loads(payload)
+        if not isinstance(body, dict) or set(body) != fields or body.get("confirm_selected_feeds") is not True \
+                or type(body.get("assert_complete_observation")) is not bool:
+            raise ValueError("Confirm the selected successful-payment and settlement feeds and scope.")
+        if not all(isinstance(body[key], str) and len(body[key]) <= 63 for key in fields - {"confirm_selected_feeds", "assert_complete_observation"}):
+            raise ValueError("Invalid source selection or observation scope.")
+        connection_id = str(UUID(body["connection_id"]))
+        validate_selection(body["schema"], body["payment_table"], body["payout_table"],
+                           body["window_start"], body["window_end"], body["observed_through"])
+    except (ValueError, TypeError, KeyError):
+        raise HTTPException(422, "Invalid source selection, confirmation or UTC window.") from None
+    try:
+        async with get_sessionmaker()() as db:
+            user = await ensure_user(db, current_user)
+            if user.id is None:
+                raise HTTPException(403, "Authenticated owner is required.")
+            service = ConnectionService(db)
+            connection = await service.get_connection(connection_id, user.id)
+            if not connection or not connection.is_active or connection.db_type.lower() not in {"postgres", "postgresql"}:
+                raise HTTPException(404, "Owned PostgreSQL connection not found.")
+            connection_string = service.build_connection_string(connection)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(422, "Selected connection is not usable for this review.") from None
+    try:
+        async with _WORKERS:
+            result = await review_database(connection_string, connection_id=connection_id,
+                **{key: body[key] for key in fields - {"connection_id", "confirm_selected_feeds"}})
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+    except asyncio.TimeoutError:
+        raise HTTPException(504, "Selected database review timed out. Narrow the indexed window.") from None
+    except ValueError:
+        raise HTTPException(422, "Selected feed fields, values, time window or 500-row combined limit are invalid.") from None
+    except Exception:
+        raise HTTPException(503, "Selected database review could not complete. No partial results were returned.") from None

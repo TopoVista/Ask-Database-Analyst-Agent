@@ -39,3 +39,5 @@ jobs:
         run: PYTHONPATH=backend python backend/scripts/check_monthly_transaction_postgres.py
       - name: Verify concurrent direct and integrated metric receipt API
         run: PYTHONPATH=backend python backend/scripts/check_unified_receipt_postgres.py
+      - name: Verify selected PostgreSQL settlement feeds and strict row bounds
+        run: PYTHONPATH=backend python backend/scripts/check_settlement_database_postgres.py

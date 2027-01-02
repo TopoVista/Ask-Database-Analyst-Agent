@@ -71,3 +71,42 @@ test("signed-in fixture reviews explicitly selected exact settlement exports at 
   await expect(page.getByLabel(/I selected successful payments and payouts/)).not.toBeChecked();
   await expect(panel.getByRole("alert")).toHaveCount(0);
 });
+
+test("owned database settlement review confirms selected source and refuses mismatched database receipt", async ({page})=>{
+  await page.setViewportSize({width:320,height:900});
+  const selected={connection_id:"11111111-1111-4111-8111-111111111111",schema:"public",payment_table:"captured",payout_table:"settled"};
+  let calls=0;
+  await page.route("**/api/v1/**",async route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith("/specialists"))return route.fulfill({json:{specialists:[],count:0}});
+    if(path.endsWith("/connections"))return route.fulfill({json:[{id:selected.connection_id,name:"Synthetic PostgreSQL",db_type:"postgresql",is_active:true},{id:"other",name:"SQLite rejected",db_type:"sqlite",is_active:true}]});
+    if(path.endsWith("/analytics/settlement-review/database")){
+      calls++;
+      expect(route.request().postDataJSON()).toEqual({...selected,window_start:scope.window_start,window_end:scope.window_end_exclusive,observed_through:scope.observed_through_exclusive,confirm_selected_feeds:true,assert_complete_observation:false});
+      return route.fulfill({json:{...fixture,source_evidence:{...fixture.source_evidence,...selected,kind:"selected_postgresql_tables",calendar_timezone:"UTC",snapshot:"repeatable_read_read_only",payment_table:calls===1?selected.payment_table:"wrong"}}});
+    }
+    expect(path).not.toMatch(/\/specialists\/[^/]+\/invoke$/);
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/specialists");
+  await page.getByText("Payment & settlement review",{exact:true}).click();
+  await page.getByLabel("Source type").selectOption("db");
+  await page.getByLabel("Owned PostgreSQL connection").selectOption(selected.connection_id);
+  await expect(page.getByLabel("Owned PostgreSQL connection").getByRole("option",{name:"SQLite rejected"})).toHaveCount(0);
+  await page.getByLabel("Successful payment table").fill(selected.payment_table);
+  await page.getByLabel("Successful payout table").fill(selected.payout_table);
+  await page.getByLabel("Payment window start (UTC)").fill("2025-01-01T00:00");
+  await page.getByLabel("Payment window end, exclusive (UTC)").fill("2025-02-01T00:00");
+  await page.getByLabel("Payout observed-through, exclusive (UTC)").fill("2025-02-10T00:00");
+  const run=page.getByRole("button",{name:"Review observed settlements"});
+  await expect(run).toBeDisabled();
+  await page.getByLabel(/I confirm these tables/).check();
+  await run.click();
+  const result=page.getByRole("region",{name:"Observed settlement results"});
+  await expect(result).toContainText("public.captured / public.settled");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await run.click();
+  await expect(result).toHaveCount(0);
+  await expect(page.locator("details").filter({hasText:"Payment & settlement review"}).getByRole("alert")).toContainText("Result evidence does not match");
+  expect(calls).toBe(2);
+});
