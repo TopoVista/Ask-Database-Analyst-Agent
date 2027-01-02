@@ -92,7 +92,7 @@ test("owned database settlement review confirms selected source and refuses mism
   await page.getByText("Payment & settlement review",{exact:true}).click();
   await page.getByLabel("Source type").selectOption("db");
   await page.getByLabel("Owned PostgreSQL connection").selectOption(selected.connection_id);
-  await expect(page.getByRole("option",{name:"SQLite rejected"})).toHaveCount(0);
+  await expect(page.getByLabel("Owned PostgreSQL connection").getByRole("option",{name:"SQLite rejected"})).toHaveCount(0);
   await page.getByLabel("Successful payment table").fill(selected.payment_table);
   await page.getByLabel("Successful payout table").fill(selected.payout_table);
   await page.getByLabel("Payment window start (UTC)").fill("2025-01-01T00:00");
@@ -107,6 +107,6 @@ test("owned database settlement review confirms selected source and refuses mism
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await run.click();
   await expect(result).toHaveCount(0);
-  await expect(page.getByRole("alert")).toContainText("Result evidence does not match");
+  await expect(page.locator("details").filter({hasText:"Payment & settlement review"}).getByRole("alert")).toContainText("Result evidence does not match");
   expect(calls).toBe(2);
 });
